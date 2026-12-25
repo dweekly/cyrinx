@@ -379,7 +379,7 @@ struct cyrinx_link {
     inflight_t inflight[TX_QUEUE_MESSAGES];
     interval_t history[CYRINX_LINK_TX_HISTORY];
     uint32_t hist_next;
-    interval_t heard[HEARD_CONTROL]; /* control frames received from others */
+    interval_t heard[HEARD_CONTROL]; /* control frames read, our own heard back too */
     interval_t peer_control;         /* the last one that was the connected peer's */
     uint32_t heard_next;
     /* Control events waiting to be handled in order with the bulk frames. */
@@ -1285,10 +1285,10 @@ static bool self_gated(const cyrinx_link_t *link, uint64_t first, uint64_t end) 
     return false;
 }
 
-/* True when a bulk chirp found at `start` belongs to a control frame we received; *out_end is where a
- * real one can start. The control and bulk signals share frequencies, so the bulk receiver sometimes
- * takes one, or the echo after it, for its chirp. A sender leaves its tail and lead-in between frames;
- * what is found early in that silence is an echo. (The peer's padding is not known: this uses the
+/* True when a bulk chirp found at `start` belongs to a control frame we read, a peer's or our own; *out_end
+ * is where a real one can start. The control and bulk signals share frequencies, so the bulk receiver
+ * sometimes takes one, or the echo after it, for its chirp. A sender leaves its tail and lead-in between
+ * frames; what is found early in that silence is an echo. (The peer's padding is not known: this uses the
  * shorter of our own and the default, which allows for a sender that skipped its lead-in.) */
 static bool in_heard_control(const cyrinx_link_t *link, uint64_t start, uint64_t *out_end) {
     uint64_t silence = (uint64_t)link->cfg.tail_samples + link->cfg.lead_in_samples;
@@ -2148,21 +2148,11 @@ static bool known_chirp(const cyrinx_link_t *link, uint32_t r, uint64_t start) {
 }
 
 /* Where to search on from when the bulk chirp at `chirp` is known not to be a bulk frame: it lies in a
- * control frame, received or our own, or the peer has sent one since. False when it may be one. */
+ * control frame that was read, whoever sent it, or the peer has sent one since. False when it may be one:
+ * lying where we expect our own sound does not show that, because the place can be wrong and the frame would
+ * be lost. An own control frame that nobody could read only costs time. */
 static bool false_chirp(const cyrinx_link_t *link, uint64_t chirp, uint64_t *out_resume) {
-    if (in_heard_control(link, chirp, out_resume) || peer_spoke_since(link, chirp, out_resume)) {
-        return true;
-    }
-    if (!self_gated(link, chirp, chirp + 1u)) {
-        return false;
-    }
-    /* Not past the gate: a peer's frame may start right after it. */
-    uint64_t resume = chirp + CYRINX_BULK_CHIRP_LEN;
-    while (resume > chirp + 1u && !self_gated(link, resume - 1u, resume)) {
-        resume--;
-    }
-    *out_resume = resume;
-    return true;
+    return in_heard_control(link, chirp, out_resume) || peer_spoke_since(link, chirp, out_resume);
 }
 
 /* The bulk receiver, before it gives up a frame that a gap in the capture cut off. A false chirp is

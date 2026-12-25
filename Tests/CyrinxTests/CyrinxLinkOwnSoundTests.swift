@@ -67,6 +67,37 @@ struct CyrinxLinkOwnSoundTests {
         }
     }
 
+    @Test("A data sound that follows our own is read, also right after recording was lost")
+    func dataBehindAnOwnSound() throws {
+        let pair = try makeLinkPair(
+            seed: 7, configureA: ControlSound.byDefault.apply, configureB: ControlSound.byDefault.apply)
+        pair.a.start()
+        pair.b.start()
+        try #require(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
+        pair.a.send([UInt8](repeating: 1, count: 600))
+        try #require(
+            pair.run(seconds: 60) { !pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).isEmpty })
+        let data = try #require(pair.sounds.filter { $0.end == 0 }.max { $0.to - $0.from < $1.to - $1.from })
+        let sound = Array(pair.a.rendered[data.from...data.to]) + [Float](repeating: 0, count: 9600)
+
+        // The recording is lost while the device plays, so its sound seems to be where the data is.
+        for lost in testCases([0, 400, 600, 800], reduced: { $0 == 800 }) {
+            let alone = try makeLinkPair(
+                seed: 9, options: .init(selfGain: 0), configureB: ControlSound.byDefault.apply)
+            alone.b.start()
+            try #require(alone.run(seconds: 60) { alone.sounds.contains { $0.end == 1 } })
+            alone.b.microphoneStalled = true
+            alone.run(seconds: Double(lost) / 1000)
+            alone.b.microphoneStalled = false
+            alone.run(seconds: 5) { alone.b.rendered.suffix(12_000).allSatisfy { $0 == 0 } }  // for 250 ms
+            let before = alone.b.snapshot()
+            alone.injectIntoB = sound
+            alone.run(seconds: 8)
+            let after = alone.b.snapshot()
+            #expect(after.frames_received == before.frames_received + 1, "\(lost) ms lost")
+        }
+    }
+
     @Test("A beacon heard after 16 other sounds, whose bytes are forgotten, is recognised by sender id")
     func forgottenSelfEchoCaughtById() throws {
         let pair = try makeLinkPair(

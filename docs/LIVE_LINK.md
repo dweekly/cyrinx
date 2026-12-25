@@ -126,8 +126,9 @@ again in the next turn.
 
 The link hears its own transmissions too, and does not take them for a peer's. It
 remembers a checksum of what was in each of its last 16. A frame that was read is
-its own when its bytes match one of them (`self_frames_gated`); no two devices send
-the same bytes, because a message carries its sender or its direction. Only for a
+its own when its bytes match one of them (`self_frames_gated`). Two devices do not send
+the same bytes, because a message carries its sender or its direction; that the 32-bit
+checksums of different bytes agree by chance is possible but rare, and costs that frame. Only for a
 frame whose bytes could not be read does its place decide: it is dropped when it
 overlaps an own transmission, widened by `self_gate_margin_samples` (default 9600,
 200 ms) on each side. An older own beacon is dropped by sender id and nonce
@@ -216,9 +217,10 @@ time, because the start does not say which of the two it is.
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them
 have finished by then is handled in the order the frames ended. With two bulk receivers each is treated this way. A bulk chirp found inside a
-control frame the link has heard, or is playing, is dismissed, and the bulk
+control frame the link has read, a peer's or its own, is dismissed, and the bulk
 receiver goes back to searching, so a real bulk frame just behind the control
-frame is still found. A bulk chirp that no control frame has explained yet
+frame is still found. One that only lies where the link expects its own sound is not
+dismissed: that place can be wrong, and a peer's frame would be lost. A bulk chirp that no control frame has explained yet
 holds the channel only for as long as a control frame could last; after that
 it is taken for a bulk frame. If the audio system reports lost samples in the
 middle of a bulk frame, the frame cannot be decoded, but the link still keeps
