@@ -11,6 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatWaitingTextTest {
+    private val message =
+        ChatMessage(
+            ByteArray(16) { 1 }, 1, ChatMessage.Direction.INCOMING, ChatContent.Text("hi"), "b1a2c3d4", 0,
+            ChatMessageDisplayStatus.Delivered,
+        )
+
     private fun live(reason: String?) =
         ChatUiState(liveTransport = true, connection = ChatConnectionState.Disconnected(reason))
 
@@ -42,11 +48,6 @@ class ChatWaitingTextTest {
 
     @Test
     fun whatWasSaidStaysOnTheScreen() {
-        val message =
-            ChatMessage(
-                ByteArray(16) { 1 }, 1, ChatMessage.Direction.INCOMING, ChatContent.Text("hi"), "b1a2c3d4", 0,
-                ChatMessageDisplayStatus.Delivered,
-            )
         for (reason in listOf("remoteClose", "timeout", "userInitiated", "stopped")) {
             assertFalse(reason, live(reason).showsConversation)
             assertTrue(reason, live(reason).copy(messages = listOf(message)).showsConversation)
