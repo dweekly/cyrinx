@@ -299,8 +299,8 @@ is due first and decodes it in vain. A frame of 12 is read before the receiver
 for 14 is due, so that one only looks for chirps.
 
 - **Memory:** the link's own contexts grow from 3.4 to 6.6 MB, and the program's
-  peak from about 26 to 30 MB. (Since then each receiver keeps six seconds of input,
-  not two: 0.8 MB more per receiver and microphone.)
+  peak from about 26 to 30 MB. (Since then each receiver keeps three seconds of
+  input, not two: 0.2 MB more per receiver and microphone.)
 - **Held on the four slow cores:** at most 16% of real time for one format and
   34% for both (Moto).
 - **Simulated room with 24 strong echoes:** a receiver tries most early echoes
@@ -403,8 +403,10 @@ twice (docs/SESSION_MESSAGES.md); the link's own share is its command and
 mailbox buffers, each `max_message_bytes`. The total has not been measured.
 
 Captured audio waits in each receiver while a service call runs. There is room for
-six seconds. If one call takes longer than that, the sound that did not fit is lost
-and counted in `receiver_overflows`.
+three seconds, the engine's turn latency. If one call takes longer than that, the sound
+that did not fit is lost and counted in `receiver_overflows`. More room would do harm: a
+turn offered longer ago than the turn latency may have been taken back, and answering it
+could cover the peer's next sound.
 
 ## Tests
 

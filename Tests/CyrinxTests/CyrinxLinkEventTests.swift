@@ -263,12 +263,12 @@ extension CyrinxLinkEventTests {
         #expect(responder.snapshot().transmissions == sent)
     }
 
-    @Test("Nothing heard is lost while the worker is held up for five seconds")
+    @Test("Nothing heard is lost while the worker is held up for almost three seconds")
     func heldUpWorkerLosesNoSound() throws {
         let pair = try makeLinkPair(seed: 11)
         try #require(Self.connect(pair))
         pair.b.stalled = true
-        pair.run(seconds: 5)
+        pair.run(seconds: 2.9)
         pair.b.stalled = false
         pair.run(seconds: 1)
         #expect(pair.b.snapshot().receiver_overflows == 0)

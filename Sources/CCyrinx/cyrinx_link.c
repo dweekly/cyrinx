@@ -76,8 +76,9 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define DEFAULT_REASSEMBLY_TIMEOUT 60000u
 #define DEFAULT_TURN_GUARD 500u
 /* Captured audio that waits while the worker is busy: a hard frame can take a slow phone seconds to
- * decode, all within one service call. */
-#define INGRESS_SAMPLES (6u * CYRINX_LINK_SAMPLE_RATE)
+ * decode, all within one service call. As much as the engine allows for between a frame's end and its
+ * delivery: a turn offered longer ago than that may have been taken back, so older sound is better lost. */
+#define INGRESS_SAMPLES (ENGINE_TURN_LATENCY / 1000u * CYRINX_LINK_SAMPLE_RATE)
 #define DEFAULT_RESPONDER_HOLDOFF 8000u
 #define DEFAULT_SELF_GATE_MARGIN 9600u
 #define DEFAULT_LEAD_IN 4800u
