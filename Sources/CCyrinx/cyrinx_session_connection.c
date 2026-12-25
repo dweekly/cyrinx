@@ -569,9 +569,9 @@ static void open_inbound(cyrinx_session_engine_t *session, const session_assoc_t
     conn->deadline = session_add_ticks(session->now, session->link_timeout_ticks);
 }
 
-/* An application learns of the connection when we do. Before this endpoint's
- * first transmission on it, a moment's wait lets a message the application
- * sends in answer go along, instead of waiting for the next turn. */
+/* An application learns of the connection, or of a receipt, when we do. Before
+ * this endpoint's first transmission after it, a moment's wait lets a message
+ * the application sends in answer go along, instead of waiting for the next turn. */
 static uint64_t first_moment(const cyrinx_session_engine_t *session) {
     return session->lbt_guard_ticks < session->idle_poll_ticks ? session->lbt_guard_ticks
                                                                : session->idle_poll_ticks;
@@ -654,6 +654,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
             return;
         }
         session_connection_heard(session);
+        uint64_t first = session_add_ticks(session->now, first_moment(session));
         /* The initiator missed that this turn was in use, and lends it anew: go on where we are. */
         bool going_on = speaks_up(session) && conn->turn == CYRINX_SESSION_TURN_LOCAL && !conn->spoke_up &&
                         session->now < conn->lease_end;
@@ -670,6 +671,8 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
             session_transfer_turn_renewed(session);
         } else {
             session_transfer_turn_started(session);
+            /* It came with a receipt: the application's next message may follow at once. */
+            conn->hold_until = session_transfer_settled(session) ? first : conn->hold_until;
         }
         return;
     }
