@@ -1,7 +1,10 @@
 package com.dweekly.cyrinx.chat.app.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Alignment
@@ -66,6 +69,9 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
     val keepScreenOn = uiState.liveTransport && !uiState.liveEnded
     SideEffect { view.keepScreenOn = keepScreenOn }
 
+    // As the arrow does: end the chat, and keep the messages on the screen until the next "back".
+    BackHandler(enabled = isOpen) { viewModel.disconnect() }
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -93,10 +99,11 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
             )
         },
     ) { innerPadding ->
-        Column(modifier = Modifier.padding(innerPadding)) {
+        // Above the keyboard, so that the screen shrinks and is not pushed off at the top.
+        Column(modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding).imePadding()) {
             UnauthenticatedNotice()
 
-            uiState.banner?.let { banner -> ConnectionBanner(text = banner) }
+            uiState.banner?.let { banner -> ConnectionBanner(text = banner, isWarning = !uiState.endedByPerson) }
             if (uiState.eventSeqGapDetected) {
                 uiState.gapCaption?.let { caption -> GapCaption(text = caption) }
             }
@@ -116,6 +123,14 @@ fun ChatScreen(viewModel: ChatViewModel, modifier: Modifier = Modifier, onLeave:
                             Modifier.padding(horizontal = 16.dp, vertical = 6.dp).size(16.dp)
                                 .semantics { contentDescription = "Connecting" },
                         strokeWidth = 2.dp,
+                    )
+                }
+                if (uiState.liveTransport && uiState.connection is ChatConnectionState.Connected) {
+                    Text(
+                        "Connected",
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

@@ -57,6 +57,13 @@ class ChatWaitingTextTest {
     }
 
     @Test
+    fun anEndingThatThePersonChoseIsNoWarning() {
+        assertTrue(live("userInitiated").endedByPerson)
+        assertFalse(live("userInitiated").copy(clientFailedReason = "audio").endedByPerson)
+        assertFalse(live("remoteClose").endedByPerson)
+    }
+
+    @Test
     fun theDemonstrationKeepsItsText() {
         val ended = live("stopped").copy(liveTransport = false)
         assertFalse(ended.liveEnded)

@@ -146,6 +146,12 @@ data class ChatUiState(
             liveTransport &&
                 (clientFailedReason != null || (connection as? ChatConnectionState.Disconnected)?.reason in ENDED)
 
+    /** The person ended the chat: nothing to warn about. */
+    val endedByPerson: Boolean
+        get() =
+            clientFailedReason == null &&
+                (connection as? ChatConnectionState.Disconnected)?.reason == ChatReasonStrings.USER_INITIATED
+
     /** Another device than the one the person was writing to has connected. A message begun before must not
      * go there unasked. A device whose app was started anew counts as another. */
     val otherDeviceConnected: Boolean
