@@ -47,8 +47,8 @@ def compile_probes(build, backend, java_home, jar):
     library = build / ("libbatch" + suffix)
     includes = ["-I", CORE / "include", "-I", CORE / "kissfft"]
     sources = [CORE / name for name in (
-        "cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_echo.c",
-        "cyrinx_fft.c", "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c",
+        "cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_combine.c",
+        "cyrinx_bulk_echo.c", "cyrinx_fft.c", "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c",
     )]
     fft = ["-DCYRINX_FFT_ACCELERATE", "-framework", "Accelerate"] if backend == "Accelerate" else []
     run(["clang", "-std=c11", "-O2", "-fPIC", shared, "-Dkiss_fft_scalar=double",
