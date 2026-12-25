@@ -124,10 +124,13 @@ described below. Nothing else was being sent:
   build older still, the slowest of 12 took 51 s, because both phones had greeted at the same moment.
 - **With another message still waiting for its confirmation**, 300 or 700 bytes took 4.7 to 10.6 s, with the earlier
   build.
-- **The Android chat app**, between the same two phones, in 14 runs: 42 of 42 texts, contact cards and pictures
-  confirmed. A picture of 5,078 bytes took 12.6 to 14.8 s, one of 21,318 bytes about 43 s. In two runs the goodbye was
-  not heard. Distance, noise and whether the phones moved were not recorded
-  ([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
+- **The Android chat app**, between the same two phones, as of December 25: 42 of 42 texts, contact cards and pictures
+  confirmed in each of three trials of 14 runs. In the newest one, with #382, texts and cards took 3.0 to 3.1 s until
+  confirmed, and all 14 goodbyes were heard. Pictures from the Moto, which used the denser sound, took 9.4 to 11.7 s
+  for 5,078 bytes and 17.6 s for 21,318 (once). The Pixel mostly kept to the sturdier sound: 14.5 to 17.0 s, once 9.5
+  with the denser one, and 44.8 s for the large one (once). These include the app's own check of the picture, and are
+  not final. Distance, noise and whether the phones moved were not recorded
+  ([every trial](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
 
 **With a Mac**, on one desk on 2026-12-02, a text each way with a phone was confirmed within 90 seconds in 15 of 20
 starts: 10 of 10 at the volume as found, near full, and 5 of 10 at about half
@@ -151,14 +154,18 @@ These come from computer models of rooms. They show where to look, not what a re
   40 of 40 with both still. Most of the others had already stopped at a message of 600 or 2,000 bytes.
 - **The same trouble, after a later change** that follows moving echoes when a long sound arrives damaged
   ([#380](https://github.com/dweekly/cyrinx/pull/380)): in 24 other simulated rooms, with both phones held or one
-  carried at 3 cm/s, 48 of 48 photos of 10,800 bytes were confirmed, against 38 of 48 without it. The slowest took 41 s.
+  carried at 3 cm/s, 48 of 48 photos of 10,800 bytes were confirmed
+  within two minutes, against 38 of 48 without it. The slowest took 41 s. Walking is far faster than 3 cm/s.
 - **A phone moved at 10 cm/s:** 7 of 40 pairs never finished their first exchange of texts (same study).
 - **Longer messages**, in a direct connection with no noise, echo or loss: once connected, 10,000 bytes take about
-  7.4 s from a Mac and 7.9 s from a phone ([times](ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
+  5.8 s from a Mac and 6.3 s from a phone ([times](ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
 - **A denser sound for long messages from a phone** ([#370](https://github.com/dweekly/cyrinx/pull/370)) is why the
-  phone's time fell from 20.8 s. A phone uses it only while it hears the other device clearly. In 20 simulated rooms
+  phone's time fell from 20.8 s to 7.9. A phone uses it only while it hears the other device clearly. In 20 simulated rooms
   with echoes and still phones, 10,800 bytes were confirmed sooner in 27 of 40 tries and later in 6. The
   `SoundMessenger` runs above had it, but which sounds the phones chose was not recorded.
+- **Fewer sounds for each message** ([#382](https://github.com/dweekly/cyrinx/pull/382)): when a message fits in one
+  data sound with room to spare, what announces it and what hands over the turn travel in that sound. This took the
+  phone's time from 7.9 to 6.3 s, and a text of 300 bytes from 4.8 to 3.2.
 - **Recovery after lost sounds, broken audio or a restarted app** has been worked on and tested in simulation only.
 
 ### The 65.9 kbps of 2.0
