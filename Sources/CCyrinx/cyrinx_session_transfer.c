@@ -1917,7 +1917,9 @@ static void rx_complete(cyrinx_session_engine_t *session, transfer_t *transfer) 
     transfer->slot = slot;
     transfer->flags |= CYRINX_SESSION_TRANSFER_IN_MAILBOX;
     finish(session, transfer, CYRINX_SESSION_OUTCOME_RECEIVED, CYRINX_SESSION_REASON_NONE);
-    msg->delivered_at = transfer->profile_id != 0 ? session->now : msg->delivered_at;
+    if (transfer->profile_id != 0 && msg->rx.reliable) { /* not a text, and it needs a receipt */
+        msg->delivered_at = session->now;
+    }
 }
 
 /* One CRC-valid data block: admitted only at its exact place. `again` says that the same frame already

@@ -90,7 +90,7 @@ typedef struct session_messages {
     uint64_t listed[SESSION_SEGMENT_WORDS]; /* and those that acknowledgements since said anything about */
     bool own_flight;                        /* the frame on the air is one of them */
     uint64_t settled_at;                    /* tick at which a receipt or refusal last arrived */
-    uint64_t delivered_at;                  /* tick at which a message from data frames was last complete */
+    uint64_t delivered_at;                  /* tick at which one that needs a receipt last came */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
     bool loss_proven;                       /* reliable: every frame was decoded and a segment is missing */
     bool planned;                           /* the head's plan for this turn is made */
@@ -577,7 +577,7 @@ void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks);
 void session_frame_unread(cyrinx_session_engine_t *session);
 /* An outcome of a message of ours arrived at this tick, and nothing is owed to the peer. */
 bool session_transfer_settled(const cyrinx_session_engine_t *session);
-/* Whether a message from data frames was completed at this very tick. */
+/* Whether a reliable message from data frames was completed at this very tick. */
 bool session_transfer_delivered(const cyrinx_session_engine_t *session);
 /* The peer says or shows that it could not read the frame sent last: the next round repeats it without asking
  * first what arrived. */

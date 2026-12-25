@@ -652,10 +652,17 @@ static bool awaiting_reply(cyrinx_session_engine_t *session) {
         conn->reply_until =
             session_add_ticks(session->now, first_moment(session) + first_moment(session) / 3u);
     }
-    if (!answered && !conn->close_pending && session->now < conn->reply_until) {
+    /* What a responder says then must still fit in its turn: the receipt with a message, and the return. */
+    const uint64_t text = session->text_airtime_ticks > session->control_airtime_ticks
+                              ? session->text_airtime_ticks
+                              : session->control_airtime_ticks;
+    const bool room =
+        conn->role != CYRINX_SESSION_ROLE_RESPONDER ||
+        conn->lease_end >= session_add_ticks(conn->reply_until, session->control_airtime_ticks + text);
+    if (!answered && !conn->close_pending && room && session->now < conn->reply_until) {
         return true;
     }
-    conn->replies_missed = answered ? 0u : conn->replies_missed + 1u;
+    conn->replies_missed = answered ? 0u : conn->replies_missed + (room ? 1u : 0u);
     conn->reply_from = 0;
     conn->reply_until = 0;
     return false;
@@ -1985,7 +1992,9 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
                 next = held; /* a waiting message goes as soon as the hold-off ends */
             }
             act = next > held ? next : held;
-            act = conn->reply_until != 0 ? conn->reply_until : act;
+            if (conn->reply_until != 0) {
+                act = conn->reply_until > held ? conn->reply_until : held;
+            }
         }
     } else if (conn->close_pending && conn->turn == CYRINX_SESSION_TURN_LOCAL && idle) {
         /* Responder: CLOSE waits inside the lease. A tick already due stays
