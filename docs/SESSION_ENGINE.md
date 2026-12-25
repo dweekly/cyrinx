@@ -213,7 +213,10 @@ zero). Connection ids are unique within an epoch.
   `establish_retry_ticks` plus a jitter span that starts at
   `establish_retry_ticks` and doubles after each unanswered request, up to
   eight times, so two requesters whose requests collided drift apart) until one
-  is accepted, failing with `ASSOCIATION_TIMEOUT` after
+  is accepted. A beacon of the target that comes `turn_latency_ticks` and one control message
+  after a request says that the request was lost, as a target that read it would answer and
+  send no beacon: the next request then follows within half of `establish_retry_ticks`, except
+  while two others are heard talking. The attempt fails with `ASSOCIATION_TIMEOUT` after
   `establish_attempts`, or once another request could not be delivered
   within the association lifetime (300,000 ticks from `CONNECT`, the same on
   every endpoint). It fails sooner, with the same reason, when the peer seems
