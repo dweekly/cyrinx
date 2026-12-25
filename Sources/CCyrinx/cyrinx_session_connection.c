@@ -45,7 +45,7 @@ static bool request_newer(uint8_t number, uint8_t than) {
 /* Of a responder in a row, without hearing the peer (speak_up). */
 #define MAX_SPEAK_UPS 2u
 /* Unanswered questions in a row after which a peer seems gone, when a new device is heard. */
-#define MAX_QUESTIONS 3u
+#define MAX_QUESTIONS 4u
 /* The responder tells newer from older over half the numbers. A late copy
  * arrives within one latency bound, so each block of numbers takes longer
  * than that, and 127 turns always span a whole block. Real turns take over a
