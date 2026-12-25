@@ -1272,9 +1272,13 @@ static bool surely_in_heard_control(const cyrinx_link_t *link, uint64_t chirp) {
 }
 
 /* True when the control receiver's own chirp, wherever it is finally found, lies in the silence right after
- * a control frame it has just decoded. Between two phones such echoes were found up to 133 ms after the end,
- * and the next real sound 168 ms after it or later (docs/LIVE_LINK.md). */
+ * a control frame it has just decoded, and is faint. A clear one is a device that has not heard the frame.
+ * Between two phones such echoes were found up to 133 ms after the end, at most a sixth above the detection
+ * threshold, where every frame that could be read was at almost four times it (docs/LIVE_LINK.md). */
 static bool echo_of_heard_control(const cyrinx_link_t *link, uint64_t chirp) {
+    if (cyrinx_internal_control_rx_clear(link->crx)) {
+        return false;
+    }
     for (uint32_t i = 0; i < HEARD_CONTROL; i++) {
         const interval_t *h = &link->heard[i];
         if (h->used && chirp >= h->first &&
