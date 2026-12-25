@@ -148,7 +148,12 @@ for a chirp 8 times, 19 to 133 ms after the other phone's frame, and the sender'
 sound began 168 ms after its last at the earliest. All false chirps there scored at most 0.14
 (the threshold is 0.12), all frames that were read at least 0.46. So one that scores twice
 the threshold is taken for a device that had not heard the frame, and holds the
-channel. Any other chirp may be another station's, also one
+channel. (A chirp that is ignored may prove to begin a little later than that, up to
+about 190 ms after the frame, because finding its exact start takes longer.)
+The start of a sound holds the channel for as long as the sound may last. Once
+the frame that began there has been read, that hold is over and only the guard is
+left, counted from the frame's end; what the channel is held for on account of any
+other sound stays. Any other chirp may be another station's, also one
 that starts during this link's transmission, and holds the channel. So does a
 control frame that the receiver has found to be longer than this link's own: it
 is taken for another station's, though it can also be this link's, damaged.
@@ -188,6 +193,14 @@ a cold start to both receipts (mean of 20 of 20, worst 19.4 s), against 21.3 s
 with the compact frame alone and 53.4 s on the frame bearer. Of the 13.6 s,
 about 9 pass before the two are connected. Both ends must use the same
 `control_geometry`: a frame-bearer link does not hear these.
+
+**The short data sound.** A link with a control receiver that listens for profile 14 also
+listens for profile 17, the same kind of sound a third as long, and tells the peer so.
+Between two such links the last 744 bytes of a message, or up to 1,488, travel in one or
+two sounds of 1.41 seconds ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The short data
+frame"). One receiver reads both, with the same memory. When it finds the start of a data
+sound, the channel is held for the short one's length at first and then a little at a
+time, because the start does not say which of the two it is.
 
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them
@@ -307,7 +320,8 @@ is due first and decodes it in vain. A frame of 12 is read before the receiver
 for 14 is due, so that one only looks for chirps.
 
 - **Memory:** the link's own contexts grow from 3.4 to 6.6 MB, and the program's
-  peak from about 26 to 30 MB.
+  peak from about 26 to 30 MB. (Since then each receiver keeps three seconds of
+  input, not two: 0.2 MB more per receiver and microphone.)
 - **Held on the four slow cores:** at most 16% of real time for one format and
   34% for both (Moto).
 - **Simulated room with 24 strong echoes:** a receiver tries most early echoes
@@ -408,6 +422,13 @@ worker, as their own documents say. The engine's message memory is
 `max_message_bytes * (1 + outbound + mailbox)` plus 16,832 bytes, allocated
 twice (docs/SESSION_MESSAGES.md); the link's own share is its command and
 mailbox buffers, each `max_message_bytes`. The total has not been measured.
+
+Captured audio waits in each receiver while a service call runs. There is room for
+three seconds, the engine's turn latency. If one call takes longer than that, the sound
+that did not fit is lost and counted in `receiver_overflows`. That is room, not an age
+limit: after several slow calls in a row, older sound may still be read. More room would do harm: a
+turn offered longer ago than the turn latency may have been taken back, and answering it
+could cover the peer's next sound.
 
 ## Tests
 
