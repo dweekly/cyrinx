@@ -133,7 +133,8 @@ on the air is not interrupted: in simulation, the receipt for a text queued
 behind a four-frame part from a phone took up to 22 seconds. The app
 offers three sizes. From a phone, "small", the first choice, fits two sound frames,
 "medium" one part of four frames, and "large" three parts. A Mac's frames hold more:
-there the sizes are one, two and three frames, always in one part.
+there the sizes are one, two and three frames, always in one part. Two phones that hear each other clearly and
+steadily use a dense sound instead, which holds "small" or "medium" whole; the times below are older than that.
 
 A picture goes only to the device that was connected when you began to choose it. If
 another one is connected by then, the picture waits and asks.
@@ -186,6 +187,21 @@ At an acoustic bench only (plays and records):
 ```console
 .venv/bin/python scratch/garage/chat_smoke.py --serial 38291JEHN00306 --speakers right
 ```
+
+Two devices at once, with the results of both compared, is `scratch/chat_trial/chat_trial.py`. It and its earlier versions made the
+runs [below](#two-phones-in-a-garage-2026-12-25), and the test planned for January uses it. Without `--run`
+it only prints its plan:
+
+```console
+cd scratch/chat_trial
+python3 chat_trial.py --apk app-debug.apk --picture photo.jpg --run        # text, card and picture, 3 runs each way
+python3 chat_trial.py --bar --directions pixel-moto --apk app-debug.apk \
+    --room NAME --distance "50 cm, both lying flat" --commit ID --run      # 10 cold runs of one text each way
+python3 -m unittest test_chat_trial                                        # pretend phones, no sound; 16 minutes
+```
+
+It needs a Mac with `adb`, and `devicectl` for an iPhone. The two Android phones' serial numbers are written
+into it. With an iPhone it has been tried only against a pretend one.
 
 To try the Android app, you need an Android phone and a second device: another Android phone with the same
 version of the app, or a Mac running Cyrinx Chat in live mode, built from this repository (below). Two phones
