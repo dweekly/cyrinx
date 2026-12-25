@@ -266,17 +266,24 @@ microphone / two (SIMULATED, no wrong message accepted):
 
 In whole conversations at 10 cm/s with one microphone it matters more, because a
 lost sound costs seconds. In 40 rooms that the method was not tuned on, 39 cold
-starts succeeded instead of 35, and 23 of 320 texts were lost or took over 5
-seconds instead of 95; no room got worse (SIMULATED, rows
+starts succeeded instead of 35; no room got worse. Of 320 planned texts, 23 were
+lost, late (over 5 seconds) or never sent instead of 95. A text is never sent
+when the phones have not connected or an earlier step stalled: that was 53 of the
+95 and 8 of the 23. Of the texts that were sent, 15 of 312 were lost or late
+instead of 42 of 267 (SIMULATED, rows
 `conversation-fast-before` and `-after` in `scratch/sim/results/`). Messages of 600
 bytes and more did not gain, because the data sounds that carry them break first.
 
-It costs about 4 ms of processor time for each microphone in a cloud container
-(not timed on a phone), and only after a chirp whose frame could not be read. It
+It costs about 4 ms of processor time for each microphone, in a cloud container
+and on an M4 Mac (not timed on a phone), and only after a chirp whose frame could not be read. It
 does not help while a steady tone inside the band is as loud as the signal: of 40
 texts at 10 cm/s with a tone at 3 kHz, 23 were read with it and without (SIMULATED).
 A short frame is read later this way, because the receiver first waits for the
-longest class it tries: up to 0.5 s for a beacon with the text classes on.
+longest class it tries: up to 0.5 s for a beacon with the text classes on. If the
+recording has a gap before that length has passed, there is no second attempt.
+A sound that starts within about 20 ms of the end of one read this way can be
+missed if the first sound's loudest path was an echo more than 10 ms late. The
+receiver has the same fault after a sound the first attempt reads (SIMULATED).
 How far a phone is taken to have moved by each symbol was measured on the
 simulator's own 10 cm/s movement, so the numbers may flatter it.
 

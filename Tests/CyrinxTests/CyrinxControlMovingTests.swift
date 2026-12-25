@@ -35,7 +35,7 @@ import Testing
     }
 
     /// A phone moved by hand: each echo changes at its own rate, so the channel the training symbols
-    /// showed is gone before the last symbol. The first attempt reads few of these, the second all.
+    /// showed is gone before the last symbol. The first attempt reads few of these, the second nearly all.
     @Test func textsFromAMovingPhoneAreRead() throws {
         var random = Control.Random(state: 0x30E1)
         var delivered = 0
