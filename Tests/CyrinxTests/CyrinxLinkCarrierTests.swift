@@ -117,6 +117,15 @@ struct CyrinxLinkCarrierTests {
         try #require(Control.encode(CYRINX_CONTROL_GEOMETRY_COMPACT, messageClass, [1, 2, 3, 4]))
     }
 
+    /// The start of a sound under noise six times as strong: a receiver only just finds it.
+    static func faintChirp(_ sound: [Float]) -> [Float] {
+        let chirp = sound.prefix(4_096)
+        let power = chirp.reduce(0) { $0 + $1 * $1 } / Float(chirp.count)
+        let noise = 6 * power.squareRoot()
+        var random = Control.Random(state: 11)
+        return chirp.map { 0.2 * ($0 + noise * Float(random.gaussian())) }
+    }
+
     static func silence(ms: Int) -> [Float] { [Float](repeating: 0, count: ms * 48) }
 
     @Test("Another device that starts soon after this one is not taken for its own late sound")
@@ -125,6 +134,25 @@ struct CyrinxLinkCarrierTests {
         let gap = try Self.sixthAfterFifth(
             delayMs: 200, sound: Self.silence(ms: 280) + beacon, configure: Self.busyCompact)
         #expect(gap >= 200 + 280 + 640)
+    }
+
+    /// Soon after the other device's sound comes what a receiver takes for the start of another: an echo
+    /// of its end. Nobody who heard it begins so soon. What begins 160 ms later is a new sound.
+    @Test("A faint echo of the end of another device's sound does not hold the channel")
+    func theTailOfAPeerHoldsNothing() throws {
+        let beacon = try Self.compactSound(CYRINX_CONTROL_CLASS_BEACON)
+        func gap(chirpAfterMs: Int?, faint: Bool = true) throws -> Int {
+            let start = faint ? Self.faintChirp(beacon) : Array(beacon.prefix(6_144))
+            let chirp = chirpAfterMs.map { Self.silence(ms: $0) + start } ?? []
+            return try Self.sixthAfterFifth(
+                delayMs: 200, sound: Self.silence(ms: 280) + beacon + chirp, configure: Self.busyCompact)
+        }
+        let quiet = try gap(chirpAfterMs: nil)
+        for afterMs in [20, 60, 133] {
+            #expect(try gap(chirpAfterMs: afterMs) <= quiet + 100, "\(afterMs) ms")
+        }
+        #expect(try gap(chirpAfterMs: 160) > quiet + 400)
+        #expect(try gap(chirpAfterMs: 60, faint: false) > quiet + 400, "a device that has not heard it")
     }
 
     /// So close together that the start cannot tell them apart, but the other one lasts longer.

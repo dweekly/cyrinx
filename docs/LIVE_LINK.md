@@ -140,7 +140,15 @@ heard where its own are expected move the measurement by at most 1 ms each, to
 follow the two sample clocks. Carrier sense then ignores a pending chirp, of
 either receiver or of the control receiver, that starts within about 30 ms of
 where the link's own sound is expected, and a bulk receiver's chirp inside its
-own control frame as heard. Any other chirp may be another station's, also one
+own control frame as heard. It also ignores a chirp inside a control frame it has
+just decoded or soon after its end, up to about 90 ms for a bulk receiver's chirp and
+140 ms for a faint one of the control receiver: that is an echo of the frame. In 51
+recorded runs with two phones in one garage, the control receiver took such an echo
+for a chirp 8 times, 19 to 133 ms after the other phone's frame, and the sender's next
+sound began 168 ms after its last at the earliest. All false chirps there scored at most 0.14
+(the threshold is 0.12), all frames that were read at least 0.46. So one that scores twice
+the threshold is taken for a device that had not heard the frame, and holds the
+channel. Any other chirp may be another station's, also one
 that starts during this link's transmission, and holds the channel. So does a
 control frame that the receiver has found to be longer than this link's own: it
 is taken for another station's, though it can also be this link's, damaged.

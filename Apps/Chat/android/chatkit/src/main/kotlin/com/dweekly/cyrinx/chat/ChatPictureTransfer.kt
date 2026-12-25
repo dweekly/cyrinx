@@ -10,7 +10,7 @@ import java.io.ByteArrayOutputStream
  * The link's receipt moves [sentLength] forward only provisionally. The receiving app's
  * [ChatPictureStatus] is what says the picture was kept.
  *
- * @param partLength the data of one full turn of the local link
+ * @param partLength the most data to put in one message
  * @param peerIdHex the device the person chose the picture for
  */
 class ChatPictureSender(val picture: ChatPicture, partLength: Int, peerIdHex: String) {
@@ -79,7 +79,7 @@ class ChatPictureSender(val picture: ChatPicture, partLength: Int, peerIdHex: St
 
     fun disconnected() {
         currentPeer = null
-        applyCorrection()
+        if (!state.isFinal) applyCorrection()
         outstanding = null
         if (!state.isFinal) state = State.DISCONNECTED
     }
@@ -116,9 +116,12 @@ class ChatPictureSender(val picture: ChatPicture, partLength: Int, peerIdHex: St
         state = if (delivered) stateFromProgress() else State.STALLED
     }
 
-    /** The other app's word on this picture. Ignored unless it comes from the peer the parts went to. */
+    /** The other app's word on this picture. Ignored unless it comes from the peer the parts went to. The
+     * end of the connection can be reported before a last message that came over it, so a final word also
+     * counts after it. */
     fun received(status: ChatPictureStatus, peerIdHex: String) {
-        if (status.pictureId != picture.id || peerIdHex != peer || peerIdHex != currentPeer) return
+        if (status.pictureId != picture.id || peerIdHex != peer) return
+        if (peerIdHex != currentPeer && status.state == ChatPictureStatus.State.HOLDING) return
         if (state.isFinal || furthest == 0) return
         when (status.state) {
             ChatPictureStatus.State.COMPLETE -> {
@@ -246,6 +249,9 @@ class ChatPictureReceiver(private val sha256: (ByteArray) -> ByteArray) {
     /** Least recently extended first. */
     private val partials = LinkedHashMap<Key, Partial>()
     private val finished = LinkedHashMap<Key, Finished>()
+
+    /** Bytes held of an unfinished picture, and null for a finished one. */
+    internal fun heldLength(key: Key): Int? = if (key in finished) null else partials[key]?.bytes?.size() ?: 0
 
     fun receive(part: ChatPicturePart, senderIdHex: String): Result {
         val key = Key(senderIdHex, part.pictureId)

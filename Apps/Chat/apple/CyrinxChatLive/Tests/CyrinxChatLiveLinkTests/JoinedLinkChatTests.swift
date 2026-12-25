@@ -117,7 +117,7 @@ struct JoinedLinkChatTests {
             .appendingPathComponent("../../../../fixtures/picture-16x12.jpg").standardized
         let jpeg = try Data(contentsOf: fixture)
         // One full part of a Mac and a short one.
-        let data = jpeg.dropLast(2) + Data(repeating: 0x55, count: 22_000) + jpeg.suffix(2)
+        let data = jpeg.dropLast(2) + Data(repeating: 0x55, count: 32_000) + jpeg.suffix(2)
         let picture = ChatPicture(
             id: Data(repeating: 9, count: 16), digest: Data(SHA256.hash(data: data)), width: 16, height: 12, data: data)
         let deadline = Date().addingTimeInterval(150)

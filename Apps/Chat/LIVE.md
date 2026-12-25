@@ -118,8 +118,9 @@ A picture goes as one to a few large messages ([`ENVELOPE.md`](ENVELOPE.md) §12
 The app sends one at a time and lets any waiting text go first, but a part already
 on the air is not interrupted: in simulation, the receipt for a text queued
 behind a four-frame part from a phone took up to 22 seconds. The app
-offers three sizes. "Small", the first choice, fits two sound frames from a phone;
-"medium" fits one part of four frames, and "large" three parts.
+offers three sizes. From a phone, "small", the first choice, fits two sound frames,
+"medium" one part of four frames, and "large" three parts. A Mac's frames hold more:
+there the sizes are one, two and three frames, always in one part.
 
 A picture goes only to the device that was connected when you began to choose it. If
 another one is connected by then, the picture waits and asks.
@@ -129,10 +130,12 @@ mild echo and no loss. They count from the connection to the receipt. No picture
 
 | Picture | Phone to phone | Mac to phone |
 |---|---|---|
-| 5,361 bytes (small), one part | 12 s | 9 s |
-| 10,800 bytes, one part | 21 s | 13 s |
-| 32,400 bytes, three parts of 10,800 | 61 s | 44 s |
-| 32,400 bytes as one link message, more than the chat's format allows | 60 s | 21 s |
+| 5,361 bytes, small from a phone | 12 s | 9 s |
+| 10,321 bytes, small from a Mac | | 9 s |
+| 10,817 bytes, medium from a phone | 21 s | |
+| 20,737 bytes, medium from a Mac | | 13 s |
+| 31,153 bytes, large from a Mac | | 17 s |
+| 32,451 bytes in three parts, large from a phone | 61 s | |
 
 In an open conversation that is quiet, from sending to arrival, SIMULATED in the same way between two phones:
 mean and worst of 20 sends at different moments. On average the receipt follows 1 to 2 seconds after

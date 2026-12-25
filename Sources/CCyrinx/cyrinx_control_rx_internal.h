@@ -15,4 +15,7 @@
 bool cyrinx_internal_control_rx_candidate(const cyrinx_control_rx_t *rx, uint64_t *out_start,
                                           uint64_t *out_awaited);
 
+/* Worker. That chirp has been located and is far above the detection threshold: twice or more. */
+bool cyrinx_internal_control_rx_clear(const cyrinx_control_rx_t *rx);
+
 #endif /* CYRINX_CONTROL_RX_INTERNAL_H */
