@@ -469,7 +469,10 @@ struct CyrinxLinkTwoProfileListenerTests {
     @Test("Destroyed frames close together are each counted once", arguments: [UInt32(12), 14])
     func destroyedRun(profile: UInt32) throws {
         var hit = frame(profile, seed: 2)
-        for k in 6000..<hit.count { hit[k] = 0 }
+        // Under noise, so that it is still seen where the sound's guard intervals are. Silence could be the start
+        // of a longer sound, and the next chirp an echo inside that.
+        var noise = TestRandom(state: 5)
+        for k in 6000..<hit.count { hit[k] += Float.random(in: -0.3...0.3, using: &noise) }
         let gap = [Float](repeating: 0, count: 2400)
         let audio = pause + frame(profile, seed: 1) + gap + hit + gap + hit + gap + frame(profile, seed: 3)
         let alone = try listen(rx: profile, second: 0, to: audio)

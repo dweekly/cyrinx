@@ -609,3 +609,29 @@ extension CyrinxStreamRXShapesTests {
         return out
     }
 }
+
+extension CyrinxStreamRXShapesTests {
+    /// The tone repeats itself as a guard interval does, so the frame looks like a longer one. It is read all
+    /// the same, also when a gap ends the wait.
+    @Test(arguments: [14, 17] as [UInt32], [false, true])
+    func aLoudToneBesideAFrameDoesNotHideIt(profile: UInt32, cut: Bool) throws {
+        let profiles = try Self.family()
+        let index = try #require(profiles.firstIndex { $0.id == profile })
+        let (clean, sent) = try Self.air(profiles, order: [index], silence: 220_000)
+        let span = sent[0].start..<sent[0].end
+        let power = clean[span].reduce(0) { $0 + $1 * $1 } / Float(span.count)
+        for from in profile == 17 ? [45_000] : [39_000, 75_000, 87_000, 135_000] {
+            var air = clean
+            for i in 0..<12_480 {
+                air[span.upperBound - from + i] +=
+                    4 * (2 * power).squareRoot() * Float(sin(2 * .pi * 1_500 * Double(i) / 48_000))
+            }
+            let frames = try Self.listen(profiles, air, gapAt: cut ? span.upperBound + 5_000 : nil).frames
+            #expect(frames.map(\.payload) == sent.map(\.payload), "\(from)")
+            // A short frame is not kept waiting: what the sender says next could end the wait.
+            if profile == 17, !cut, let frame = frames.first {
+                #expect(frame.at - span.upperBound <= Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES) + 480)
+            }
+        }
+    }
+}
