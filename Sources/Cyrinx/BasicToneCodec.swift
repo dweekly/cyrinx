@@ -29,6 +29,9 @@ struct BasicToneCodec {
     private let preambleBits: [UInt8]
     private let minPreambleScore: Int
     private var rxBuffer: [Float] = []
+    /// What each window of `rxBuffer` was found to hold, by its first sample. The search comes back to
+    /// the same windows many times.
+    private var classified: [(bit: UInt8, strength: Float)?] = []
 
     init(config: Config, symbolSamples: Int) {
         sampleRateHz = Int(min(max(config.sampleRateHz, 8_000), 192_000))
@@ -87,6 +90,7 @@ struct BasicToneCodec {
             return []
         }
         rxBuffer.append(contentsOf: samples)
+        classified.append(contentsOf: repeatElement(nil, count: samples.count))
         return decodeAvailable()
     }
 
@@ -183,7 +187,7 @@ struct BasicToneCodec {
         return decoded
     }
 
-    private func findLeaderStart() -> Int? {
+    private mutating func findLeaderStart() -> Int? {
         let maxStart = rxBuffer.count - ((leaderSymbols + gapSymbols + preambleBits.count) * symbolSamples)
         if maxStart <= 0 {
             return nil
@@ -218,7 +222,7 @@ struct BasicToneCodec {
         return bestScore >= leaderSymbols ? bestStart : nil
     }
 
-    private func scoreLeader(at start: Int) -> Int {
+    private mutating func scoreLeader(at start: Int) -> Int {
         var score = 0
         for symbolIndex in 0..<leaderSymbols {
             let windowStart = start + (symbolIndex * symbolSamples)
@@ -235,7 +239,7 @@ struct BasicToneCodec {
         return score
     }
 
-    private func scorePreamble(at start: Int) -> Int {
+    private mutating func scorePreamble(at start: Int) -> Int {
         var score = 0
         for (index, expectedBit) in preambleBits.enumerated() {
             guard let bit = decodeBit(at: start, bitIndex: index) else {
@@ -248,7 +252,7 @@ struct BasicToneCodec {
         return score
     }
 
-    private func refinePayloadStart(near nominalStart: Int) -> Int? {
+    private mutating func refinePayloadStart(near nominalStart: Int) -> Int? {
         let maxStart = rxBuffer.count - (preambleBits.count * symbolSamples)
         if maxStart <= 0 {
             return nil
@@ -272,7 +276,7 @@ struct BasicToneCodec {
         return bestScore >= minPreambleScore ? bestStart : nil
     }
 
-    private func decodeByte(at start: Int, startBit: Int) -> UInt8? {
+    private mutating func decodeByte(at start: Int, startBit: Int) -> UInt8? {
         var value: UInt8 = 0
         for bitOffset in 0..<8 {
             guard let bit = decodeBit(at: start, bitIndex: startBit + bitOffset) else {
@@ -283,7 +287,7 @@ struct BasicToneCodec {
         return value
     }
 
-    private func decodeBit(at start: Int, bitIndex: Int) -> UInt8? {
+    private mutating func decodeBit(at start: Int, bitIndex: Int) -> UInt8? {
         let nominalStart = start + (bitIndex * symbolSamples)
         guard nominalStart >= 0 else {
             return nil
@@ -300,9 +304,8 @@ struct BasicToneCodec {
         var candidateStart = searchFrom
         while candidateStart <= searchTo {
             let result = classifyBit(windowStart: candidateStart)
-            let strength = abs(result.highMag - result.lowMag)
-            if strength > bestScore {
-                bestScore = strength
+            if result.strength > bestScore {
+                bestScore = result.strength
                 bestBit = result.bit
             }
             candidateStart += symbolSearchStep
@@ -310,7 +313,10 @@ struct BasicToneCodec {
         return bestBit
     }
 
-    private func classifyBit(windowStart: Int) -> (bit: UInt8, lowMag: Float, highMag: Float) {
+    private mutating func classifyBit(windowStart: Int) -> (bit: UInt8, strength: Float) {
+        if let known = classified[windowStart] {
+            return known
+        }
         var lowI: Float = 0
         var lowQ: Float = 0
         var highI: Float = 0
@@ -324,7 +330,9 @@ struct BasicToneCodec {
         }
         let lowMag = sqrt((lowI * lowI) + (lowQ * lowQ))
         let highMag = sqrt((highI * highI) + (highQ * highQ))
-        return (highMag > lowMag ? 1 : 0, lowMag, highMag)
+        let result: (bit: UInt8, strength: Float) = (highMag > lowMag ? 1 : 0, abs(highMag - lowMag))
+        classified[windowStart] = result
+        return result
     }
 
     private mutating func dropFront(_ count: Int) {
@@ -333,6 +341,7 @@ struct BasicToneCodec {
         }
         let clamped = min(count, rxBuffer.count)
         rxBuffer.removeFirst(clamped)
+        classified.removeFirst(clamped)
     }
 
     private func windowRms(start: Int) -> Float {
