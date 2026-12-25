@@ -1,5 +1,8 @@
 # Bulk-PHY golden vectors
 
+These files hold known inputs and the outputs that the Python reference modem gives for them. Tests compare the C
+modem with them, exactly or within a small stated difference.
+
 Fresh as of 2026-11-22. The cross-implementation **contract** for the wideband
 bulk PHY (docs/PUBLICATION.md PR 1.1). The Python modem
 (`scratch/hw20k/modem.py`) is the semantic oracle; the portable-C core and the

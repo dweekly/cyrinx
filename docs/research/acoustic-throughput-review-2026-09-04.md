@@ -1,5 +1,17 @@
 # Acoustic throughput: capacity, receiver limits, and research direction
 
+## In plain English
+
+How much faster could Cyrinx go, and what should be tried first? This review from September 2026 answers from
+theory and from recordings that already existed; nothing new was played or measured. Its advice: keep the
+present kind of signal as the one to beat, and first collect representative recordings. Then compare receivers
+that follow changes in the sound path and use several microphones, and after that better error correction and
+other kinds of signal. It warns that theoretical limits are not forecasts, and that the best
+results then came from a phone lying next to a laptop's speaker. Terms are in the
+[glossary](../GLOSSARY.md).
+
+## The review
+
 Research review dated 2026-09-04. Repository inspected at `2370fe2`. This is an analysis and proposal, not a hardware qualification or an amendment to existing experiment gates. No audio was emitted, no new OTA measurement was made, and no shipping source was modified. The historical capacity arithmetic was independently reproduced from the committed JSON using the repository virtual environment. Literature searches included recent 2024–2026 work; the most directly applicable evidence also includes older terrestrial acoustic experiments and foundational coding theory.
 
 The follow-up [garage-scale execution plan](garage-throughput-plan.md) turns these recommendations into ordered experiments using the available phones, household placement fixtures, and short operator sessions.

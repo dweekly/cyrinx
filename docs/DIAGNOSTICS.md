@@ -79,6 +79,8 @@ A producer call does not allocate, lock, wait, log or call back into the applica
 
 **Overflow policy: drop the newest.** A record that does not fit in the free space is not stored, but its sequence number is used, so the sequence numbers missing from a drained stream are exactly the dropped records. The snapshot counts them (`records_dropped`, `bytes_dropped`, `first_dropped_sequence`, `last_dropped_sequence`). The producer never overwrites a record the consumer has not drained. `reset` discards buffered records into `records_discarded` and keeps the sequence numbering, so `records_written = records_drained + records_discarded + ring contents` always holds. `ring_high_water_bytes` is an occupancy that occurred, read just after a store: at most the true peak, and equal to it when nothing is drained during a producer call.
 
+This differs from [ADR 0002](adr/0002-executor-and-thread-ownership.md), whose table asks for a full diagnostic ring to overwrite its oldest record. Nobody has yet changed the code or the decision to match the other. In practice, a recorder that is not drained keeps the start of an incident and loses the end, so drain it often enough.
+
 A call with a bad argument (a NULL pointer, an unaccepted structure prefix, a time with domain 0 that is not 0, text that is too long or not valid UTF-8, a key outside its alphabet) records nothing and uses no sequence number.
 
 ## What is never recorded

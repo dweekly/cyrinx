@@ -1,5 +1,11 @@
 # Cyrinx Publication — Work Journal
 
+## In plain English
+
+This is the diary, from June 2026, of the work to turn Cyrinx from a private experiment into a public library
+with a website and a paper. It is kept as history: later work has overtaken many of its plans and numbers. For
+results read [RESULTS.md](RESULTS.md), and for what is planned now the [roadmap](../ROADMAP.md).
+
 Fresh as of 2026-06-10. A running, dated log of the work to publish Cyrinx
 (portable-C bulk PHY → public Apache-2.0 library + cyrinx.org + arXiv paper).
 This is **raw material for the Phase 3 paper update** — decisions, measurements,

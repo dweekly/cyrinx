@@ -58,7 +58,7 @@ public struct ChatPictureSender: Sendable {
     /// How often the last part is sent again to ask for an answer.
     static let maxQuestions = 2
 
-    /// `partLength` is the data of one full turn of the local link; `peerIdHex` is the device the person
+    /// `partLength` is the most data to put in one message; `peerIdHex` is the device the person
     /// chose the picture for.
     public init(picture: ChatPicture, partLength: Int, to peerIdHex: String) {
         self.picture = picture
@@ -76,7 +76,7 @@ public struct ChatPictureSender: Sendable {
 
     public mutating func disconnected() {
         currentPeer = nil
-        applyCorrection()
+        if !state.isFinal { applyCorrection() }
         outstanding = nil
         if !state.isFinal { state = .disconnected }
     }
@@ -112,9 +112,11 @@ public struct ChatPictureSender: Sendable {
     }
 
     /// The other app's word on this picture. Ignored unless it comes from the peer the parts went to.
+    /// The end of the connection can be reported before a last message that came over it, so a final word
+    /// also counts after it.
     public mutating func received(_ status: ChatPictureStatus, from peerIdHex: String) {
-        guard status.pictureId == picture.id, peerIdHex == peer, peerIdHex == currentPeer, !state.isFinal,
-            furthest > 0
+        guard status.pictureId == picture.id, peerIdHex == peer, !state.isFinal, furthest > 0,
+            peerIdHex == currentPeer || status.state != .holding
         else { return }
         switch status.state {
         case .complete:
@@ -252,6 +254,11 @@ public struct ChatPictureReceiver: Sendable {
     /// `sha256` is the platform's own; this package has no cryptography of its own.
     public init(sha256: @escaping @Sendable (Data) -> Data) {
         self.sha256 = sha256
+    }
+
+    /// Bytes held of an unfinished picture, and nil for a finished one.
+    func heldLength(of key: Key) -> Int? {
+        finished[key] == nil ? partials[key]?.bytes.count ?? 0 : nil
     }
 
     public mutating func receive(_ part: ChatPicturePart, from senderIdHex: String) -> Result {

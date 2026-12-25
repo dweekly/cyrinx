@@ -1,6 +1,21 @@
 # Cyrinx Android HIL
 
-This is an Android HIL companion app for `cyrinx` with:
+## In plain English
+
+This is the test app that turns an Android phone into one end of an experiment. It is for people
+measuring Cyrinx, not a finished app: scripts on a computer start it over USB and collect what it logs.
+"HIL" means hardware in the loop, tests on real devices. To send messages from your own app, start with
+[ADD_TO_YOUR_APP.md](../../../docs/ADD_TO_YOUR_APP.md) instead.
+
+Two generations live in this app:
+
+- **The original protocol,** written in Kotlin, slow and up to near-ultrasonic. The buttons and most of the
+  commands on this page belong to it, or to the first fast tests at touching distance.
+- **The current C code,** the same as on a Mac. Its commands, in debug builds only, are in
+  [ANDROID_AUDIO.md](../../../docs/ANDROID_AUDIO.md) (sending frames and listening for them) and
+  [LIVE_LINK.md](../../../docs/LIVE_LINK.md) (two devices that find each other and exchange messages).
+
+## What is in it
 
 - Kotlin transport core compatible with `cyrinx` framing/CRC/fragment/ACK behavior
 - Acoustic PHY bridge (preamble + D-CSS header/body)

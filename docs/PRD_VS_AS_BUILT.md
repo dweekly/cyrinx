@@ -113,10 +113,10 @@ roughly: Mac→phone ~15–25 kbps possible in principle (that band measured
 ultrasonic band with this phone hardware**; asymmetric design would be
 required.
 
-Also out of scope vs. the PRD: encryption (the predecessor stack's
-An experimental X25519 plus custom SHA-256 XOR/HMAC envelope exists on the old
-PHY and is not yet integrated
-with the bulk PHY), discovery/wake-up, and rate-adaptation hysteresis.
+Also out of scope vs. the PRD: encryption (an experimental
+X25519 plus custom SHA-256 XOR/HMAC envelope exists on the old PHY and is not
+integrated with the bulk PHY), discovery/wake-up, and rate-adaptation
+hysteresis.
 
 ## The meta-lesson
 

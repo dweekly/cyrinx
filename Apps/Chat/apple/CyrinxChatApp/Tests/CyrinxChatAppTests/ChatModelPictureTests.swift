@@ -129,12 +129,12 @@ struct ChatModelPictureTests {
         }
     }
 
-    /// Two or three parts, by platform.
+    /// Two parts from a Mac, four from a phone.
     private func picture() -> ChatPicture {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../../fixtures/picture-16x12.jpg").standardized
         let jpeg = try! Data(contentsOf: fixture)
-        let data = jpeg.dropLast(2) + Data(repeating: 0x55, count: 25_000) + jpeg.suffix(2)
+        let data = jpeg.dropLast(2) + Data(repeating: 0x55, count: 32_000) + jpeg.suffix(2)
         return ChatPicture(
             id: Data(repeating: 9, count: 16), digest: ChatPictureImages.sha256(data), width: 16, height: 12, data: data)
     }
@@ -159,6 +159,9 @@ struct ChatModelPictureTests {
         #expect(two.a.messages.map(\.body) == ["hello"])
         #expect(two.b.messages.map(\.body) == ["hello"])
         #expect(two.transportA.sent[1] == .text("hello"))
+        let parts = two.transportA.sent.compactMap { if case .picturePart(let part) = $0 { part.offset } else { nil } }
+        #expect(parts == Array(stride(from: 0, to: picture.data.count, by: ChatPictureImages.partLength)))
+        #expect(parts.count > 1)
         #expect(two.b.conversationRows.count == 2)
         #expect(two.a.droppedStatusUpdates == 0)
         await wait { two.a.pictureTurns == nil && two.b.pictureTurns == nil }
@@ -178,8 +181,15 @@ struct ChatModelPictureTests {
     @Test("a lost connection pauses a picture, and the same peer resumes it")
     func resumes() async throws {
         let two = Two()
+        // The connection breaks while the second part is on its way.
+        var taken = 0
+        two.transportA.whileTaking = {
+            taken += 1
+            two.transportA.isSilent = taken == 2
+        }
         two.a.sendPicture(picture(), to: two.transportB.id)
-        await wait { two.a.pictures.rows[0].length > 0 }
+        await wait { two.transportA.sent.count == 2 }
+        #expect(two.a.pictures.rows[0].length == ChatPictureImages.partLength)
         for transport in [two.transportA, two.transportB] {
             transport.emit(.connectionChanged(.disconnected(reason: "timeout")))
         }
@@ -324,6 +334,22 @@ struct ChatModelPictureTests {
     }
 
     #if canImport(ImageIO)
+        @Test("each size fills whole sound frames of this platform")
+        func sizes() {
+            #if os(macOS)
+                let (frame, parts) = (42, [1, 2, 3])
+                #expect(ChatPictureImages.partLength == ChatPictureImages.Size.large.maxLength)
+            #else
+                let (frame, parts) = (11, [2, 4])
+                #expect(ChatPictureImages.partLength == ChatPictureImages.Size.medium.maxLength)
+                #expect(ChatPictureImages.Size.large.maxLength == 3 * ChatPictureImages.partLength)
+            #endif
+            // 248 bytes in a segment; 95 of the message are the headers of the envelope and the part.
+            for (size, frames) in zip([ChatPictureImages.Size.small, .medium, .large], parts) {
+                #expect(size.maxLength == frames * frame * 248 - 95)
+            }
+        }
+
         @Test("a large, see-through picture is made small enough, plain, and decodes at its stated size")
         func encodes() throws {
             let side = 1500
@@ -347,7 +373,7 @@ struct ChatModelPictureTests {
             #expect(CGImageDestinationFinalize(destination))
             for size in [ChatPictureImages.Size.small, .medium, .large] {
                 let picture = try #require(ChatPictureImages.encode(png as Data, size: size))
-                #expect(picture.data.count <= size.rawValue)
+                #expect(picture.data.count <= size.maxLength)
                 #expect(ChatJPEG.check(picture.data)! == (picture.width, picture.height))
                 #expect(ChatPictureImages.decode(picture) != nil)
                 #expect(abs(picture.width - 2 * picture.height) <= 1)
