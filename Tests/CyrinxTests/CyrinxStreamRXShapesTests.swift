@@ -310,6 +310,20 @@ extension CyrinxStreamRXShapesTests {
         }
     }
 
+    /// The link's audio waits while a frame is decoded, so a live receiver gives up on one that would take
+    /// long: after 55 estimates of the channel, and at most the round that it is in.
+    @Test func aLiveReceiverEndsAfterAFixedAmountOfWork() throws {
+        let profile = try #require(SRX.profile(14))
+        let (clean, sent) = try Self.air([profile], order: [0], silence: 0)
+        var air = Self.withMovingEcho(clean, sent[0], metresPerSecond: 0.1)
+        var rng = SRX.Rng(state: 7)
+        for i in sent[0].start..<sent[0].end { air[i] += 0.2 * rng.unit() }
+        let free = cyrinx_test_echo_solves([profile], air, air.count, false)
+        let live = cyrinx_test_echo_solves([profile], air, air.count, true)
+        #expect(free > 70, "the frame is meant to take long, \(free)")
+        #expect(live > 0 && live <= 60, "\(live) of \(free)")
+    }
+
     /// The same beside a format hardly longer, or just as long: there is no time to hear whether the sound
     /// goes on.
     @Test(arguments: [[12, 14], [12, 11]] as [[UInt32]])
