@@ -1224,7 +1224,6 @@ static bool transmit_planned_text(cyrinx_session_engine_t *session, uint64_t bud
 }
 
 bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget) {
-    session_messages_t *msg = &session->msg;
     /* An acknowledgement owed goes first in the turn. */
     /* One acknowledgement per turn (its fragments together): one that falls
      * due later in the turn, say for a frame decoded after the grant, waits
