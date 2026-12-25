@@ -121,7 +121,7 @@ def check(root, version):
             line = page.count("\n", 0, found.start()) + 1
             left.append(f"{name}:{line}: still true after the release? {found[0]}")
     if f'"library_version":"{version}"' not in (root / FIXTURE).read_text():
-        left.append(f"{FIXTURE}: written by another version. On a Mac or Linux: "
+        left.append(f"{FIXTURE}: written by another version. On a Mac: "
                     "CYRINX_DIAG_WRITE_FIXTURES=1 swift test --filter exportMatchesTheCommittedFixture")
     waiting = entries(root)
     if waiting:

@@ -29,7 +29,8 @@ The commands say `3.0.0`; write your number, without a `v` where there is none h
    - `python3 scripts/release/prepare.py collect 3.0.0` sets the version in the C core, its test, the README
      and the website, and moves the files of `changelog.d` into `CHANGELOG.md`. Run it again when more arrive.
    - `CYRINX_DIAG_WRITE_FIXTURES=1 swift test --filter exportMatchesTheCommittedFixture` writes the stored
-     diagnostic file anew: it names the version, and a test compares it.
+     diagnostic file anew: it names the version, and a test compares it. On Linux, first run
+     `swift build --product cyrinxPackageTests` and add `--skip-build`.
    - Read the new changelog section. Put the most important entries first.
    - Write `docs/releases/v3.0.0.md`: what is new, what was measured and how, and the known limits.
    - `python3 scripts/release/prepare.py check 3.0.0` lists what is left, such as text that calls a library

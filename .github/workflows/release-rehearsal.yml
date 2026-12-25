@@ -79,7 +79,8 @@ jobs:
         run: *prepare
       - name: Write the diagnostic file that names the version anew
         run: |
-          CYRINX_DIAG_WRITE_FIXTURES=1 swift test --filter exportMatchesTheCommittedFixture
+          swift build --product cyrinxPackageTests # on Linux not everything in the package builds
+          CYRINX_DIAG_WRITE_FIXTURES=1 swift test --skip-build --filter exportMatchesTheCommittedFixture
           git add --all && git commit --quiet --allow-empty --message "Rehearse its diagnostic file"
       - name: Use the package from an outside project
         run: python3 scripts/release/outside_projects.py swift "$VERSION"
