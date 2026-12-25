@@ -98,7 +98,10 @@ data class LinkMailboxEntry(
  * and two that differ do not hear each other's greetings. Leave both alone unless you need another sound.
  */
 data class LinkConfig(
-    /** The signal format of this device's long data sounds: 14 on a phone, 12 on a Mac. */
+    /**
+     * The signal format this device prefers for long data sounds: 14 on a phone, 12 on a Mac. The link may also
+     * send a shorter or a sturdier one that the other device listens for.
+     */
     val txProfile: Int,
     /** A format to listen for. Name the other of the two in [secondRxProfile], to hear Macs and phones. */
     val rxProfile: Int,
@@ -188,7 +191,7 @@ class LiveLink(val config: LinkConfig) : LinkPcm, AutoCloseable {
     /** Asks to stop. The other device may not be told and can go on waiting until it times out. */
     fun stop(): Int = LinkNative.linkStop(handle)
 
-    /** Close the connection after this end's next turn, which carries any receipt still owed. */
+    /** Asks to close the connection once this end may speak and has sent any receipt it still owes. */
     fun disconnect(): Int = LinkNative.linkDisconnect(handle)
 
     /**

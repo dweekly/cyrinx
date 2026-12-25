@@ -126,9 +126,9 @@ internal class PhoneSound(private val context: Context) : MessengerSound {
 }
 
 /**
- * The perfect, silent air of [SoundMessenger.pair]: each end hears exactly what the other played 10 ms
- * before. One coroutine carries the sound and serves both messengers in turn, so how fast the machine is
- * does not matter. It ends when both have stopped.
+ * The perfect, silent air of [SoundMessenger.pair]: each end hears exactly what the other plays, without
+ * delay, in steps of 10 ms. One coroutine carries the sound and serves both messengers in turn, so
+ * how fast the machine is does not matter. It ends when both have stopped.
  */
 internal class JoinedAir {
     private class Side(val link: LiveLink) {

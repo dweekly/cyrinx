@@ -97,9 +97,9 @@ struct NoSound: MessengerSound {
     func problem() -> String? { nil }
 }
 
-/// The perfect, silent air of `SoundMessenger.pair`: each end hears exactly what the other played 10 ms
-/// before. One task carries the sound and serves both messengers in turn, so how fast the machine is does
-/// not matter. It ends when both have stopped or were let go.
+/// The perfect, silent air of `SoundMessenger.pair`: each end hears exactly what the other plays, without
+/// delay, in steps of 10 ms. One task carries the sound and serves both messengers in turn, so how fast the
+/// machine is does not matter. It ends when both have stopped or were let go.
 final class JoinedAir: @unchecked Sendable {
     private static let step = 480  // 10 ms
 

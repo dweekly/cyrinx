@@ -267,12 +267,60 @@ suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray) {
 }
 ```
 
-Call it with `SoundMessenger(context)`, and catch `SoundMessenger.StartException` around it: it is thrown when the
-microphone is not allowed or cannot be opened. Messages end in the same four ways as on a Mac.
+Messages end in the same four ways as on a Mac.
 
-**5. Stop when your app leaves the screen,** because Android then takes the microphone away. Call
-`messenger.stop()` from a coroutine scope that outlives the screen. Nothing else stops it: a messenger that
-you let go of keeps the microphone and the speaker.
+**5. Call it, and stop when your app leaves the screen,** because Android then takes the microphone away. This
+activity asks for the microphone, swaps cards and stops:
+
+```kotlin
+import android.Manifest.permission.RECORD_AUDIO
+import android.app.Activity
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import com.dweekly.cyrinx.messaging.SoundMessenger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class SwapActivity : Activity() {
+    // Not tied to the screen, so that stopping can finish after the person has left it.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var messenger: SoundMessenger? = null
+    private val myCard = "MYAPP1 Sam Example, sam@example.com".toByteArray() // begins with a mark of your own
+
+    /** Call this from your button. */
+    fun swap() {
+        if (checkSelfPermission(RECORD_AUDIO) != PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(RECORD_AUDIO), 1) // the answer arrives below
+            return
+        }
+        if (messenger != null) return // still running, or still stopping
+        val current = SoundMessenger(this)
+        messenger = current
+        scope.launch {
+            try {
+                swapCards(current, myCard)
+            } catch (e: SoundMessenger.StartException) {
+                println(e.message) // the microphone is not allowed, or cannot be opened
+            } finally {
+                runOnUiThread { messenger = null }
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (results.firstOrNull() == PERMISSION_GRANTED) swap()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        messenger?.let { scope.launch { it.stop() } }
+    }
+}
+```
+
+Nothing else stops a messenger: one that you let go of keeps the microphone and the speaker.
 
 ## How long a message takes
 
@@ -324,9 +372,9 @@ each part it is sent in; the largest one here went in two parts.
 "Seen" compares two phones' clocks, matched to within 0.06 seconds. Nobody has tried this with phones in the hand, in
 a noisy room, or with a Mac.
 
-With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
-of a second of delay in each direction. Expect real rooms to be slower. These are 30 simulated runs for each
-figure, on 2026-12-25, with the formats that the library uses. They stop at the link's receipt, so they leave out
+With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no echo
+and no noise, and a quarter of a second of delay in each direction. Expect real rooms to be slower. These are 30
+simulated runs for each figure, on 2026-12-25, with the formats that the library uses. They stop at the link's receipt, so they leave out
 the chat app's own check of a picture
 ([program and every run](../scratch/message_times/README.md)):
 
@@ -342,9 +390,10 @@ Connecting took under 13 seconds in 167 of those 180 runs. The longest took 35.
 of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
 sound of 1.4 seconds, and up to 1,488 bytes can take two. More than that takes sounds of about 4 seconds, each with up
 to 10,416 bytes from a Mac or 2,728 from a phone, and the last part can go in short ones.
-A Mac also uses the phones' sound, which carries less but breaks less easily, for messages of up to 2,728 bytes, and
-for the rest of a longer one when much of it was lost. In simulation that helped with a device held in the hand; it
-has [not been tried on real devices](SESSION_MESSAGES.md#the-sturdy-data-frame).
+A Mac can also send the phones' long sound, which carries less but breaks less easily. It does so for messages of up
+to 2,728 bytes that do not go in short sounds, and it may for the rest of a longer one after much of it was lost. In
+simulation that helped with a device held in the hand; it has [not been tried on real
+devices](SESSION_MESSAGES.md#the-sturdy-data-frame).
 
 **Why is this slower than the headline speed?** The 65.9 kbps benchmark is a phone resting on the laptop, sending
 one way without a pause for replies. The simulated picture above moves at about 4 kbps from a phone and 11 kbps from

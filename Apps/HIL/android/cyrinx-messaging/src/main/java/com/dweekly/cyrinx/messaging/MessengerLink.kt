@@ -83,8 +83,9 @@ internal class LiveMessengerLink(val link: LiveLink, private val stopSound: () -
 
     companion object {
         /**
-         * The only place that knows the sound formats. A computer sends 12 and a phone 14, and both listen
-         * for both, so that any two devices can find each other (docs/LIVE_LINK.md).
+         * The only place that knows the sound formats. A computer prefers to send 12 and a phone 14, and both
+         * listen for both, so that any two devices can exchange messages. The link adds the short format 17 by
+         * itself (docs/LIVE_LINK.md).
          */
         fun config(configuration: SoundMessenger.Configuration, channels: Int): LinkConfig {
             val (send, other) = when (configuration.device) {

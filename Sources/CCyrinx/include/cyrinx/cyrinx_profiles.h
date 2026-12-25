@@ -166,12 +166,15 @@ typedef enum {
      * released pilot timing fit and no clock-offset correction. */
     CYRINX_RECEIVER_RELEASED_V1 = 0,
     /* Estimate the sample-clock offset between the two devices from the
-     * frame's two training symbols (two passes, searching +/-150 ppm), resample
+     * frame's two training symbols (two passes, searching +/-150 ppm; where
+     * that does not settle, as with a moving device, a wider search of six
+     * passes and +/-1000 ppm is kept if it fits better), resample
      * every channel by it, then run the released automatic two-input selection
      * with a coherent pilot timing fit that searches for the per-symbol slope
      * at which all pilots add in phase. A two-input frame still missing blocks
      * is decoded again from the second input alone, and blocks valid there are
-     * added. */
+     * added when the two decodes started at about the same place and agree on
+     * every block that both read. */
     CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 = 1,
     /* Experimental: no profile names it, and its results may change between
      * releases. The clock-corrected receiver first. A frame it leaves

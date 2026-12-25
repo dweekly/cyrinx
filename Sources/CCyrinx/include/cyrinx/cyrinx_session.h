@@ -127,13 +127,13 @@ typedef struct cyrinx_session_allocator {
 /* association_flags */
 #define CYRINX_SESSION_ACCEPT_INBOUND 1u /* answer association requests from discovered peers */
 /* Set it on both endpoints. It needs short texts (text_max_bytes not 0). Once
- * the connection is quiet, the responder sends without waiting for a grant: a
- * short text, or a longer message whose frames all fit in one turn. Quicker,
- * but the two can now and then speak at once; the frames lost that way are sent
- * again. The initiator also takes most turns back early when it hears no
- * answer, so a host must report sound it senses but cannot read yet, as an
- * empty CONTROL_RECEIVED
- * (docs/SESSION_ENGINE.md, "Speaking up"). */
+ * the connection is quiet, the responder may send without waiting for a grant: a
+ * short text, or on its first try a longer message whose frames all fit in one
+ * turn, but never a message with one round left. Quicker, but the two can now
+ * and then speak at once; what is lost that way goes again only as after any
+ * other loss, so a best-effort message does not. The initiator also
+ * takes most turns back early when it hears no answer, so a host must report
+ * sound it senses but cannot read yet, as an empty CONTROL_RECEIVED (docs/SESSION_ENGINE.md, "Speaking up"). */
 #define CYRINX_SESSION_SPEAK_UP 2u
 /* Send a receipt, a short text and the change of turn in one control frame
  * where they fit (docs/SESSION_MESSAGES.md, "Bundles"). Needs short texts, and
@@ -158,7 +158,8 @@ typedef struct cyrinx_session_config {
     uint64_t generation_limit;
     /* Discovery (docs/SESSION_ENGINE.md): a beacon every interval plus a
      * random 0..jitter ticks; a peer not heard for peer_expiry_ticks is lost;
-     * no beacon starts within lbt_guard_ticks of a received control message.
+     * no beacon starts within lbt_guard_ticks of a received control message,
+     * unless it was put off so three times in a row.
      * Each of these is at most CYRINX_SESSION_MAX_DURATION_TICKS, and the
      * jitter must be at least a quarter of the interval (and nonzero) so that
      * two endpoints whose beacons collide drift apart. */
@@ -179,7 +180,8 @@ typedef struct cyrinx_session_config {
     uint64_t turn_latency_ticks;       /* bound on TX_DONE to the peer's decode, sink buffering included */
     uint64_t idle_poll_ticks;          /* initiator: an idle turn is offered this often */
     uint64_t link_timeout_ticks;       /* nothing valid from the peer this long fails the connection */
-    uint64_t establish_retry_ticks;    /* association request spacing, plus 0..this much jitter */
+    uint64_t establish_retry_ticks;    /* association request spacing, plus 0..this much jitter; the
+                                          jitter's limit doubles after each try, up to 8 times */
     uint64_t control_airtime_ticks;    /* upper bound on one control message's airtime */
     uint64_t bulk_airtime_ticks;       /* upper bound on one bulk frame's airtime (C3-19) */
     uint64_t reassembly_timeout_ticks; /* inbound: no new block, nor a repeated
@@ -191,7 +193,7 @@ typedef struct cyrinx_session_config {
     uint32_t mailbox_capacity;         /* received, unclaimed messages: 1 to MAX_OUTBOUND */
     uint32_t frames_per_turn;          /* bulk frames sent per turn, so per acknowledgement: 1 to 16 */
     uint32_t max_rounds;               /* reliable: turns spent on one message before failing: 1 to 64 */
-    /* A message whose bytes and 10-byte header fit in text_max_bytes goes
+    /* A message whose bytes, 8-byte header and 2-byte checksum fit in text_max_bytes goes
      * whole in one control frame (docs/SESSION_MESSAGES.md, "Short texts") of
      * at most text_airtime_ticks, no more than bulk_airtime_ticks. Both 0
      * when the control bearer carries no such class; text_max_bytes is at
@@ -236,8 +238,10 @@ typedef enum {
     CYRINX_SESSION_INPUT_REBASE = 9,          /* handle: cursor; output: cyrinx_session_snapshot_t */
     CYRINX_SESSION_INPUT_RELEASE_CURSOR = 10, /* handle: cursor */
     /* CONTROL_RECEIVED: epoch of the receiving bearer; data, data_len: one
-     * decoded message (0 bytes: an empty frame that only marks the channel
-     * busy); arg0: its airtime in ticks, 0 if unknown. */
+     * decoded message; arg0: its airtime in ticks, 0 if unknown. 0 bytes mark
+     * the channel busy; with an airtime they also say that a sound is coming in
+     * which cannot be read yet, and with SPEAK_UP nothing new is then started
+     * on a connection until it is read or that airtime is over. */
     CYRINX_SESSION_INPUT_CONTROL_RECEIVED = 11,
     /* TX_DONE: epoch + token of a TX_CONTROL or TX_BULK; status. */
     CYRINX_SESSION_INPUT_TX_DONE = 12,
@@ -330,7 +334,8 @@ typedef struct cyrinx_session_effect {
     uint64_t epoch;
     uint64_t token;
     uint64_t deadline;      /* ARM_TIMER; TX_*: last tick it may start, 0 for any */
-    uint32_t length;        /* TX_CONTROL: bytes of control[] to send */
+    uint32_t length;        /* TX_CONTROL: bytes to send, in control[] or, for a text class, from
+                             * cyrinx_session_read_tx; TX_BULK: bytes of the frame */
     uint32_t control_class; /* TX_CONTROL: control bearer message class */
     uint8_t control[CYRINX_SESSION_CONTROL_MAX];
     /* ---- Version 3 ---- */
