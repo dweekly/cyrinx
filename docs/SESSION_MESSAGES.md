@@ -487,7 +487,13 @@ Reliable delivery (C3-22):
   `CANCEL_AFTER_RENDER`.
 - **Receiver.** It owes an acknowledgement after any announcement or valid
   block of a reliable message, and sends it first in its next turn: a cumulative fragment from the first missing segment, then bitmaps up to
-  the last held one. When the message is admitted to the mailbox it owes a
+  the last held one. It also owes one when a turn arrives with nothing heard of an
+  incomplete reliable message since the last acknowledgement: the data before
+  that turn was probably lost (or is still being decoded), and the sender need
+  not spend a turn on asking. Such a reminder restarts the reassembly timeout
+  and counts against the receiver's rounds, as the announcement it saves would. There are at most four after each
+  announcement or new block, because the sender may have given the message up,
+  and none in a turn taken without a grant. When the message is admitted to the mailbox it owes a
   receipt; when it ends any other way (`INTEGRITY`, `MAILBOX_FULL`,
   `BLOCK_CONFLICT`) a refusal. It keeps the identity of the last reliable
   message that ended (id and four-byte digest) and repeats the same receipt
@@ -534,9 +540,9 @@ Reliable delivery (C3-22):
   then refuses, since part of it may have played. The only time bound used is
   `turn_latency_ticks`; there is no bound on how long a link waits for the
   channel, and none is needed. The cost: the answer to the last data round is
-  normally composed too soon to count, so a message really lost in that round
-  ends `unconfirmed`. A round that only asks, or a grace turn answered late,
-  gives the proof. One condition is the host's: a frame still waiting for
+  normally composed too soon to count. A round that only asks, or a grace turn
+  answered late, gives the proof; without either, a message really lost in
+  that round ends `unconfirmed`. One condition is the host's: a frame still waiting for
   the channel when its connection ends must never play. A refusal held over
   into a later connection that drew the same 24-bit id could end a delivered
   message `failed`; the live link drops such frames (#263).
@@ -717,7 +723,7 @@ Reliable delivery, `Tests/CyrinxTests/CyrinxSessionReliableTests.swift`:
   and channel waits, in which no message the receiver
   admitted is reported `failed` or `partial`;
 - lost acknowledgements, lost receipts (asked for again, one mailbox entry),
-  the round limit (`unconfirmed` and `partial`), a full mailbox (refused, never
+  the round limit (`failed` and `partial`), a full mailbox (refused, never
   confirmed), cancellation while awaiting the receipt;
 - forged acknowledgements for another message id, replayed ones from an
   earlier message, another digest, association or direction, cumulative
