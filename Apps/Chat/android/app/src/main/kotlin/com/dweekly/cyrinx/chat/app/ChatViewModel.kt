@@ -18,6 +18,7 @@ import com.dweekly.cyrinx.chat.VirtualTimeSource
 import com.dweekly.cyrinx.chat.app.live.LiveChatBench
 import com.dweekly.cyrinx.chat.app.live.LiveChatTransportClient
 import com.dweekly.cyrinx.chat.toHexString
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -101,7 +102,7 @@ class ChatViewModel(
      * is granted ([startLive]). Null without a trusted launch: live mode then only shows
      * [LIVE_TRANSPORT_NOT_YET_AVAILABLE_REASON]. Apps/Chat/LIVE.md.
      */
-    private val liveTransportFactory: ((CoroutineScope) -> LiveChatTransportClient)? = null,
+    private val liveTransportFactory: (suspend (CoroutineScope) -> LiveChatTransportClient)? = null,
     /** Bench automation for live mode, from intent extras; see [LiveChatBench]. */
     private val liveBench: LiveChatBench? = null,
     private val liveResultWriter: (name: String, json: String) -> Boolean = { _, _ -> false },
@@ -191,7 +192,7 @@ class ChatViewModel(
             // Waits for startLive() (microphone permission) or liveUnavailable().
             transportClient = null
             localPeerIdHex = null
-            _uiState.value = ChatUiState(liveTransport = true)
+            _uiState.value = ChatUiState(liveTransport = true, gettingReady = true)
         } else {
             transportClient = null
             localPeerIdHex = null
@@ -406,6 +407,7 @@ class ChatViewModel(
     @Volatile private var liveClient: LiveChatTransportClient? = null
     private var liveStarted = false
     private var liveEnded = false
+    @Volatile private var liveStart: kotlinx.coroutines.Job? = null
 
     /**
      * Live mode, after the microphone permission was granted: opens the audio and the link and
@@ -414,13 +416,15 @@ class ChatViewModel(
     fun startLive() {
         val factory = liveTransportFactory ?: return
         synchronized(this) {
-            if (liveStarted) return
+            if (liveStarted || liveEnded) return
             liveStarted = true
         }
-        ownedScope.launch(Dispatchers.IO) {
+        liveStart = ownedScope.launch(Dispatchers.IO) {
             val client =
                 try {
                     factory(ownedScope)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     liveUnavailable(AUDIO_UNAVAILABLE_REASON)
                     return@launch
@@ -442,6 +446,7 @@ class ChatViewModel(
                 liveUnavailable(AUDIO_UNAVAILABLE_REASON)
                 return@launch
             }
+            _uiState.update { it.copy(gettingReady = false) }
             liveBench?.run(uiState, client, benchSender, { pictures.command.withLock { client.disconnect() } }, liveResultWriter, liveLog)
         }
     }
@@ -484,6 +489,7 @@ class ChatViewModel(
                     kotlinx.coroutines.delay(graceMs)
                     val client = synchronized(this@ChatViewModel) { liveEnded = true; liveClient }
                     if (client == null) {
+                        liveStart?.cancel() // or it would still open the microphone
                         // Still opening the audio, or it never opened: nothing else will say it ended.
                         _uiState.update {
                             if (it.liveEnded) return@update it
