@@ -146,13 +146,7 @@ import Testing
     @Test func aShortFrameWithAMovingEchoIsReadWhenEchoesAreFollowed() throws {
         let profiles = try Self.family()
         let (clean, sent) = try Self.air(profiles, order: [1, 0], silence: 9_600)
-        let end = sent[0].end + 4_800
-        var air = clean
-        let moved = DeskChannel.addMovingEcho(
-            Array(clean[sent[0].start..<end]), metresPerSecond: 0.1, seed: 21)
-        for (i, sample) in moved.dropFirst(DeskChannel.leadIn).prefix(end - sent[0].start).enumerated() {
-            air[sent[0].start + i] = sample
-        }
+        let air = Self.withMovingEcho(clean, sent[0], metresPerSecond: 0.1)
         let without = try Self.listen(profiles, air).frames
         #expect(without.first?.payload != sent[0].payload, "the echo is meant to be too much")
         let frames = try Self.listen(profiles, air, follow: 0b10).frames
@@ -166,13 +160,59 @@ import Testing
         #expect(cut.map(\.payload) == sent.map(\.payload))
     }
 
+    /// A receiver of one format follows echoes on its own frames. A frame of another format, which has its
+    /// guard intervals elsewhere, is reported unread as it would be without.
+    @Test(arguments: [(12, 0.04), (14, 0.03)] as [(UInt32, Double)])
+    func aFrameOfItsOwnFormatIsFollowed(_ id: UInt32, _ speed: Double) throws {
+        let profiles = try [id, 26 - id].map { try #require(SRX.profile($0)) }
+        for index in 0...1 {
+            let (clean, sent) = try Self.air(profiles, order: [index], silence: 0)
+            let air = Self.withMovingEcho(clean, sent[0], metresPerSecond: speed)
+            let without = try Self.listen([profiles[0]], air).frames
+            let frames = try Self.listen([profiles[0]], air, follow: 1).frames
+            #expect(without.first?.payload != sent[0].payload, "the echo is meant to be too much")
+            #expect(index == 0 ? frames.map(\.payload) == sent.map(\.payload) : frames == without)
+        }
+    }
+
+    /// A tone that goes on after a short frame is not the rest of a longer one.
+    @Test func aToneAfterAFrameDoesNotKeepItFromBeingFollowed() throws {
+        let profiles = try Self.family()
+        let (clean, sent) = try Self.air(profiles, order: [1], silence: 0)
+        var air = Self.withMovingEcho(clean, sent[0], metresPerSecond: 0.1)
+        for i in (sent[0].end + 2_000)..<air.count {
+            air[i] += 0.1 * Float(sin(2 * Double.pi * 1_000 * Double(i) / 48_000))
+        }
+        #expect(try Self.listen(profiles, air).frames.first?.payload != sent[0].payload)
+        #expect(try Self.listen(profiles, air, follow: 0b10).frames.first?.payload == sent[0].payload)
+    }
+
+    /// Two senders at once, each louder on another microphone. The second chirp lies inside the first frame,
+    /// which arrives whole, but is louder than the first on one side, so it is no echo.
+    @Test(arguments: [0, 2, 3])
+    func aSecondSenderOnTheOtherMicrophoneIsHeard(_ second: Int) throws {
+        let profiles = try Self.family()
+        let (one, first) = try Self.air(profiles, order: [1], silence: 0)
+        let (two, other) = try Self.air(profiles, order: [second], silence: 0)
+        let late = 12_000
+        let count = max(one.count, two.count + late)
+        let a = one + [Float](repeating: 0, count: count - one.count)
+        let b = [Float](repeating: 0, count: late) + two + [Float](repeating: 0, count: count - late - two.count)
+        let frames = try Self.listen(
+            profiles, zip(a, b).map { $0 + 0.1 * $1 }, second: zip(a, b).map { 0.1 * $0 + $1 }
+        ).frames
+        let payloads = Set(frames.map(\.payload))
+        #expect(payloads.contains(first[0].payload))
+        #expect(payloads.contains(other[0].payload))
+    }
+
     /// The echoes of a short frame that arrived whole are not tried at all, so they cost no decoding.
     @Test func echoesInsideAWholeFrameAreLeftAlone() throws {
         let profiles = try Self.family()
         let (clean, sent) = try Self.air(profiles, order: [1], silence: 0)
         let heard = try Self.listen(profiles, Self.echo(clean, delay: 5_200, gain: 0.35))
         #expect(heard.frames.map(\.payload) == sent.map(\.payload))
-        #expect(heard.snapshot.suppressed_candidates + heard.snapshot.suppressed_duplicates == 0)
+        #expect(heard.snapshot.suppressed_duplicates == 0)
         #expect(try #require(heard.awaiting.last) <= sent[0].end + 960)
     }
 
@@ -390,6 +430,15 @@ extension CyrinxStreamRXShapesTests {
             drain(rx, at: position, frames: &frames, gapsAfter: &gapsAfter)
         }
         return Listened(frames: frames, awaiting: awaiting, gapsAfter: gapsAfter, snapshot: snapshot)
+    }
+
+    /// `air` with a moving echo of one frame, and noise until a tenth of a second after it.
+    static func withMovingEcho(_ air: [Float], _ sent: Sent, metresPerSecond: Double) -> [Float] {
+        let end = sent.end + 4_800
+        let moved = DeskChannel.addMovingEcho(
+            Array(air[sent.start..<end]), metresPerSecond: metresPerSecond, seed: 21)
+        let heard = moved.dropFirst(DeskChannel.leadIn).prefix(end - sent.start)
+        return Array(air[..<sent.start] + heard + air[end...])
     }
 
     struct Sent {

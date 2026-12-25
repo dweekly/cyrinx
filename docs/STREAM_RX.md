@@ -181,18 +181,31 @@ a cleaner copy.
 An echo costs computing too, so the receiver leaves alone what can only be one.
 When every block of a frame is valid, at least as many coded bits arrived as
 there are data bits, so the sender cannot have broken it off before that point
-(profile 17: 0.9 of its 1.4 seconds). A chirp before it is not tried.
+(profile 17: 0.9 of its 1.4 seconds). A chirp before it is not tried, unless a
+microphone heard it louder than the frame's own chirp: then it is another
+sender's, whose frame that microphone may hold.
 
 The caller can mark profiles whose frames are to be decoded again with the
 echo-following receiver (`docs/DESK_PROFILES.md`) when their own leaves blocks
-missing. If some blocks were read, that happens at once. If none was, the
-audio may as well be the start of a longer frame, and trying would waste a
-second or more of processor time on every one of those. So the receiver first
-listens whether the sound goes on: whether, where a longer profile would have
-its next guard interval, the audio repeats itself with at least 0.15 of the
-power of the frame's first guard. It tries only if not. A wrong guess costs
-computing or a later report, never a frame that would have been read
-otherwise. Nothing marks a profile yet; it is meant for profile 17.
+missing. If some blocks were read, that happens at once. If none was, it may
+not be a frame of this profile at all, and trying would waste a second or more
+of processor time. So the receiver first compares the audio with itself one
+transform length later. A guard interval repeats its symbol's end, so in a frame
+of this profile that agrees inside the guard intervals and not outside them; in
+one with other guard intervals it agrees as much outside as inside. In a
+receiver for several profiles, a shorter frame may also be the start of a longer
+one. There the receiver also listens whether the sound goes on: whether, where
+a longer profile would have its next guard interval, the audio repeats itself
+with at least 0.15 of the power of the frame's first guard, and only after the
+transform length, as a steady tone does not. It tries only if not. The longest
+profile and one other can be marked. Nothing marks a profile yet.
+
+A wrong guess never costs a frame that the profile's own receiver reads, but it
+can cost one that only echo-following would. Known cases: a tone louder than the
+frame, a frame that starts inside the nominal length of one that was broken off,
+and a quieter frame that starts inside a louder one tried in vain. When the
+audio itself stops after a frame, the second try waits until more arrives or a
+gap is declared.
 
 One valid block names the profile, so the profiles must be ones that cannot be
 read as each other: guard intervals at least 1,024 samples apart, or equal ones

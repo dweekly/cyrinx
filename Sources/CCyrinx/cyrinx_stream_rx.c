@@ -107,6 +107,10 @@ _Static_assert(SRX_SCAN_BEHIND >= SRX_CHIRP_LEN + 2u * SRX_PEAK_LAGS, "the peak 
  * one. Being wrong about it costs computing time or a later report, not a frame. */
 #define SRX_GUARD_SHARE 0.15
 
+/* A frame may be of this shape when what repeats outside the guard intervals is at most this share of what
+ * repeats inside them. Being wrong costs computing time, or a frame that only following echoes would read. */
+#define SRX_OUTSIDE_SHARE 0.5
+
 typedef struct {
     uint64_t stored_index; /* ring frames stored before the gap */
     uint64_t start;        /* first missing absolute index */
@@ -131,7 +135,7 @@ typedef struct {
 typedef struct {
     uint64_t peak;    /* its chirp's first sample */
     uint64_t preroll; /* extra decode lead, SRX_PREROLL when the primary did not confirm the chirp */
-    double strength;  /* how loud its chirp was received, relative to the chirp as sent */
+    double heard[2];  /* how loud each microphone received its chirp, relative to the chirp as sent */
     uint32_t shape;   /* the one to try next */
     uint32_t unread;  /* 1 + the `follow` shape to try again if the sound ended with it, or 0 */
     int quiet;        /* not reported when no block is valid: it starts inside a frame that was reported,
@@ -211,6 +215,8 @@ struct cyrinx_stream_rx {
     srx_located vain; /* its shape is the one that was tried */
     uint64_t last_frame_start;
     uint64_t last_frame_end;
+    uint64_t last_uncut;  /* samples from its start in which its sender cannot have begun another, or 0 */
+    double last_heard[2]; /* its chirp */
     cyrinx_internal_stream_rx_cut_fn on_cut;
     void *on_cut_context;
     uint64_t suppressed_candidates;
@@ -407,6 +413,13 @@ static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *const *pro
             plan->block_stride = shape.n_blocks;
         }
     }
+    uint32_t waits = 0; /* a listed frame remembers one shape to try again */
+    for (uint32_t i = 0; i + 1 < count; ++i) {
+        waits += (uint32_t)plan->shapes[i].follow;
+    }
+    if (waits > 1) {
+        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    }
     if (!cyrinx_abi_accepts(config, CYRINX_STREAM_RX_CONFIG_V1_SIZE, CYRINX_STREAM_RX_CONFIG_ABI_VERSION) ||
         config->reserved0 != 0 || config->reserved1 != 0 || config->channel_count < 1 ||
         config->channel_count > CYRINX_STREAM_RX_MAX_CHANNELS ||
@@ -528,6 +541,7 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->last_shape = 0;
     rx->last_frame_start = 0;
     rx->last_frame_end = 0;
+    rx->last_uncut = 0;
     rx->suppressed_candidates = 0;
     rx->suppressed_duplicates = 0;
     rx->reacquiring = 0;
@@ -1012,18 +1026,23 @@ static void srx_cut_off(cyrinx_stream_rx_t *rx, srx_located *frame) {
     srx_give_up(rx, frame);
 }
 
+/* How loud a frame's chirp was where it was louder. */
+static double srx_loudness(const srx_located *frame) {
+    return fmax(frame->heard[0], frame->heard[1]);
+}
+
 /* List a frame for its next shape. */
 static void srx_list(cyrinx_stream_rx_t *rx, const srx_located *frame) {
     if (rx->waiting_count == SRX_WAITING) {
         srx_located *faintest = &rx->waiting[0];
         for (uint32_t i = 1; i < SRX_WAITING; ++i) {
             const srx_located *other = &rx->waiting[i];
-            if (other->strength < faintest->strength ||
-                (other->strength == faintest->strength && other->peak > faintest->peak)) {
+            if (srx_loudness(other) < srx_loudness(faintest) ||
+                (srx_loudness(other) == srx_loudness(faintest) && other->peak > faintest->peak)) {
                 faintest = &rx->waiting[i];
             }
         }
-        if (frame->strength <= faintest->strength) {
+        if (srx_loudness(frame) <= srx_loudness(faintest)) {
             if (frame->quiet) {
                 rx->suppressed_candidates += 1;
             } else {
@@ -1218,39 +1237,36 @@ static int srx_inside_last(const cyrinx_stream_rx_t *rx, uint64_t peak) {
     return rx->has_last_frame && peak >= rx->last_frame_start && peak + SRX_LEAD < rx->last_frame_end;
 }
 
-/* Samples of the frame delivered last, from its chirp on, in which no other frame can have begun: what
- * starts there is its echo. */
-static uint64_t srx_uncut(const cyrinx_stream_rx_t *rx, uint32_t valid) {
-    const srx_shape *shape = &rx->shapes[rx->last_shape];
-    /* What starts inside a frame that was read in part can add to it: another microphone may hold a cleaner
-     * copy that starts there. A whole one has nothing to gain, and went on well past its preamble. */
-    return valid == shape->n_blocks ? shape->certain : 0;
+/* Whether a chirp can only be an echo of the frame delivered last: that one was whole, its sender cannot have
+ * stopped before this chirp, and no microphone heard this one louder. Another sender's chirp is louder on at
+ * least one, or its frame could not be read. What starts inside a frame that was read in part is not passed
+ * over, since it can add to it: another microphone may hold a cleaner copy that starts there. */
+static int srx_only_echo(const cyrinx_stream_rx_t *rx, const srx_located *frame) {
+    return rx->has_last_frame && frame->peak >= rx->last_frame_start &&
+           frame->peak - rx->last_frame_start < rx->last_uncut && frame->heard[0] <= rx->last_heard[0] &&
+           frame->heard[1] <= rx->last_heard[1];
+}
+
+/* Go on from the chirp just located without trying it. */
+static void srx_pass_over_found(cyrinx_stream_rx_t *rx) {
+    rx->suppressed_candidates += 1;
+    srx_resume_after(rx, rx->found.peak + SRX_LOBE_SKIP);
 }
 
 /* The frame rx->last_* was just reported, with `valid` valid blocks. What that says about the others. */
 static void srx_mark_others(cyrinx_stream_rx_t *rx, uint32_t valid) {
-    if (rx->shape_count == 1) {
-        return;
+    if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING && srx_inside_last(rx, rx->found.peak)) {
+        rx->found.quiet = 1;
+        if (srx_only_echo(rx, &rx->found)) {
+            srx_pass_over_found(rx);
+        }
     }
     const uint64_t start = rx->last_frame_start;
-    const uint64_t uncut = srx_uncut(rx, valid);
-    const uint64_t at = rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING  ? rx->found.peak
-                        : rx->state == CYRINX_STREAM_RX_STATE_PEAK_PENDING ? rx->trigger_lag
-                                                                           : rx->search_pos;
-    if (at >= start && at - start < uncut) {
-        if (rx->state != CYRINX_STREAM_RX_STATE_SEARCHING) {
-            rx->suppressed_candidates += 1;
-        }
-        rx->found.peak = at;
-        srx_resume_after(rx, start + uncut);
-    } else if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING && srx_inside_last(rx, rx->found.peak)) {
-        rx->found.quiet = 1;
-    }
     for (uint32_t i = rx->waiting_count; i-- > 0;) {
         srx_located *frame = &rx->waiting[i];
         if (srx_inside_last(rx, frame->peak)) {
             frame->quiet = 1;
-            if (frame->peak - start < uncut) {
+            if (srx_only_echo(rx, frame)) {
                 srx_give_up(rx, frame);
             }
         } else if (valid > 0 && frame->peak < start &&
@@ -1343,10 +1359,48 @@ static cyrinx_abi_status_t srx_run_decoder(cyrinx_stream_rx_t *rx, uint32_t inde
     return status;
 }
 
+/* What the `count` samples from `at` have in common with those one transform length later, summed over the
+ * channels: the power received in a guard interval, which repeats the end of its symbol, and about zero, of
+ * either sign, elsewhere in a symbol. */
+static double srx_repeated(const cyrinx_stream_rx_t *rx, uint64_t at, uint32_t count, uint32_t later) {
+    double sum = 0.0;
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        const float *x = rx->hist[c] + (at - rx->hist_start);
+        for (uint32_t i = 0; i < count; ++i) {
+            sum += srx_finite(x[i]) * srx_finite(x[i + later]);
+        }
+    }
+    return sum / fmax((double)count, 1.0);
+}
+
+/* The power received in the guard interval that starts at `at`. */
+static double srx_guard_power(const cyrinx_stream_rx_t *rx, uint64_t at, const cyrinx_profile_v2_t *profile) {
+    return srx_repeated(rx, at, profile->cyclic_prefix, profile->fft_size);
+}
+
+/* Whether a frame's symbols up to `end` have their guard intervals where this shape has them. A shape with
+ * other guard intervals has as much in common with itself outside those places as inside them. */
+static int srx_keeps_time(const cyrinx_stream_rx_t *rx, const srx_located *frame, const srx_shape *shape,
+                          uint64_t end) {
+    const cyrinx_profile_v2_t *p = &shape->profile;
+    const uint64_t symbol = (uint64_t)p->cyclic_prefix + p->fft_size;
+    const uint32_t count = p->cyclic_prefix < p->fft_size ? p->cyclic_prefix : p->fft_size;
+    double inside = 0.0, outside = 0.0;
+    /* From the second symbol, since the first two are alike, to the last but one: what follows the last
+     * cannot be compared. */
+    const uint64_t first = frame->peak + SRX_TRAINING + symbol;
+    for (uint64_t at = first; at + 2 * symbol <= end && at + symbol < frame->peak + shape->frame_samples;
+         at += symbol) {
+        inside += srx_repeated(rx, at, count, p->fft_size);
+        outside += srx_repeated(rx, at + p->cyclic_prefix, count, p->fft_size);
+    }
+    return end < first + 2 * symbol || (inside > 0.0 && outside <= SRX_OUTSIDE_SHARE * inside);
+}
+
 /* Decode a located frame as shape `index` over [peak - LEAD, end) and queue the FRAME event. With
  * `follow` only the echo-following receiver is tried; otherwise the profile's own, and after it the
  * echo-following one if the shape asks for that and either some blocks were read, so that this is the right
- * shape, or there is no longer one to wait for.
+ * shape, or there is no longer one to wait for and the guard intervals are where this shape has them.
  * *out_settled is 0, and nothing is queued, when no block is valid and either a longer shape is left to
  * try or, with `cut_short`, the audio ended before the frame's nominal length (only a CRC-valid block
  * proves a frame then). *out_valid is the number of valid blocks.
@@ -1369,6 +1423,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
     const uint32_t own = result.blocks_ok;
     if (!follow && shape->follow && own < shape->n_blocks && !frame->quiet &&
         !srx_inside_last(rx, frame->peak) && (own > 0 || index + 1 == rx->shape_count) &&
+        (own > 0 || srx_keeps_time(rx, frame, shape, end)) &&
         (status == CYRINX_STATUS_OK || status == CYRINX_STATUS_ERR_DECODE)) {
         status = srx_run_decoder(rx, index, 1, start, end, slot, &result);
         if ((status == CYRINX_STATUS_OK || status == CYRINX_STATUS_ERR_DECODE) && result.blocks_ok <= own) {
@@ -1433,6 +1488,8 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
     rx->has_last_frame = 1;
     rx->last_frame_start = frame->peak;
     rx->last_frame_end = frame_end;
+    rx->last_uncut = rx->shape_count > 1 && valid == shape->n_blocks ? shape->certain : 0;
+    memcpy(rx->last_heard, frame->heard, sizeof(rx->last_heard));
     rx->last_shape = index;
     memcpy(rx->last_payload, payload, (size_t)shape->payload_bytes);
     memcpy(rx->last_validity, validity, shape->n_blocks);
@@ -1487,18 +1544,18 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
     return CYRINX_STATUS_OK;
 }
 
-/* The power received in the guard interval that starts at `at`, summed over the channels: the guard repeats
- * the end of its symbol, one transform length later, and noise does not. About zero, of either sign, where
- * there is no guard interval. */
-static double srx_guard_power(const cyrinx_stream_rx_t *rx, uint64_t at, const cyrinx_profile_v2_t *profile) {
-    double sum = 0.0;
-    for (uint32_t c = 0; c < rx->channels; ++c) {
-        const float *x = rx->hist[c] + (at - rx->hist_start);
-        for (uint32_t i = 0; i < profile->cyclic_prefix; ++i) {
-            sum += srx_finite(x[i]) * srx_finite(x[i + profile->fft_size]);
+/* Whether what looks like a guard interval of this power is a steady tone, which repeats after any time that
+ * holds a whole number of its waves. A guard interval repeats after the transform length alone. */
+static int srx_is_hum(const cyrinx_stream_rx_t *rx, uint64_t at, const cyrinx_profile_v2_t *profile,
+                      double power) {
+    static const uint32_t sooner[] = {97, 151, 211, 307};
+    for (size_t i = 0; i < sizeof(sooner) / sizeof(sooner[0]); ++i) {
+        if (sooner[i] < profile->fft_size &&
+            fabs(srx_repeated(rx, at, profile->cyclic_prefix, profile->fft_size - sooner[i])) > 0.5 * power) {
+            return 1;
         }
     }
-    return sum / fmax((double)profile->cyclic_prefix, 1.0);
+    return 0;
 }
 
 /* Whether a frame has a symbol of a longer shape where one of shape `ended` would have ended. */
@@ -1509,7 +1566,8 @@ static int srx_goes_on(const cyrinx_stream_rx_t *rx, const srx_located *frame, c
         if (longer->frame_samples > ended->frame_samples) {
             const double found =
                 srx_guard_power(rx, frame->peak + srx_next_symbol(ended, longer), &longer->profile);
-            if (found > 0.0 && found >= SRX_GUARD_SHARE * power) {
+            if (found > 0.0 && found >= SRX_GUARD_SHARE * power &&
+                !srx_is_hum(rx, frame->peak + srx_next_symbol(ended, longer), &longer->profile, found)) {
                 return 1;
             }
         }
@@ -1522,7 +1580,7 @@ static int srx_goes_on(const cyrinx_stream_rx_t *rx, const srx_located *frame, c
 static int srx_followed_already(const cyrinx_stream_rx_t *rx, const srx_located *frame) {
     return rx->has_vain && frame->peak >= rx->vain.peak &&
            frame->peak - rx->vain.peak < rx->shapes[rx->vain.shape].frame_samples &&
-           frame->strength <= rx->vain.strength;
+           srx_loudness(frame) <= srx_loudness(&rx->vain);
 }
 
 /* Do the next thing with a listed frame: decode it as its next shape, or, if the sound ended with the one
@@ -1535,6 +1593,7 @@ static cyrinx_abi_status_t srx_try_waiting(cyrinx_stream_rx_t *rx, srx_located *
     int settled = 0;
     uint32_t valid = 0;
     if (asks && (listed->quiet || srx_followed_already(rx, listed) ||
+                 !srx_keeps_time(rx, listed, &rx->shapes[index], srx_hist_end(rx)) ||
                  (after >= srx_goes_on_needs(rx, &rx->shapes[index]) &&
                   srx_goes_on(rx, listed, &rx->shapes[index])))) {
         listed->unread = 0;
@@ -1567,6 +1626,14 @@ static cyrinx_abi_status_t srx_try_waiting(cyrinx_stream_rx_t *rx, srx_located *
     return CYRINX_STATUS_OK;
 }
 
+/* The chirp rx->found is located: wait for its frame, unless there can be none. */
+static void srx_await_found(cyrinx_stream_rx_t *rx) {
+    rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
+    if (srx_only_echo(rx, &rx->found)) {
+        srx_pass_over_found(rx);
+    }
+}
+
 /* PEAK_PENDING: locate the chirp once its lags are in history. Returns 1 when
  * it made progress. A peak found on a secondary channel is checked against the
  * primary, which is the channel the batch decoder synchronizes on: when the
@@ -1583,17 +1650,17 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
         double score = 0.0, strength = 0.0;
         rx->found.peak = rx->trigger_lag + srx_direct_peak(rx, x, SRX_PEAK_LAGS, &score, &strength);
         rx->found.preroll = 0;
-        rx->found.strength = strength;
+        rx->found.heard[rx->trigger_channel] = strength;
+        rx->found.heard[1 - rx->trigger_channel] = 0.0;
         rx->found.shape = 0;
         rx->found.quiet = 0;
         rx->found.unread = 0;
         if (rx->trigger_channel == 0) {
             if (rx->shape_count > 1 && rx->channels > 1) { /* how loud it is counts, wherever it is louder */
                 x = rx->hist[1] + (rx->trigger_lag - rx->hist_start);
-                (void)srx_direct_peak(rx, x, SRX_PEAK_LAGS, &score, &strength);
-                rx->found.strength = fmax(strength, rx->found.strength);
+                (void)srx_direct_peak(rx, x, SRX_PEAK_LAGS, &score, &rx->found.heard[1]);
             }
-            rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
+            srx_await_found(rx);
         } else {
             rx->secondary_peak = 1;
         }
@@ -1615,14 +1682,14 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
         lo + srx_direct_peak(rx, rx->hist[0] + (lo - rx->hist_start), count, &score, &strength);
     if (score >= rx->threshold) {
         rx->found.peak = primary;
-        rx->found.strength = fmax(strength, rx->found.strength);
+        rx->found.heard[0] = strength;
     } else {
         /* The primary does not confirm the chirp: decode from further back, so a
          * weak primary chirp earlier than the secondary's is still in the window. */
         rx->found.preroll = SRX_PREROLL;
     }
     rx->secondary_peak = 0;
-    rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
+    srx_await_found(rx);
     return 1;
 }
 
@@ -1674,6 +1741,7 @@ void cyrinx_internal_stream_rx_read_elsewhere(cyrinx_stream_rx_t *rx, uint64_t s
     rx->has_last_frame = 1;
     rx->last_frame_start = start;
     rx->last_frame_end = end;
+    rx->last_uncut = 0;
     rx->last_shape = rx->shape_count - 1; /* read by another receiver: its length is not one of these */
     memset(rx->last_validity, 0, rx->block_stride); /* nothing of it was delivered here: no duplicates */
     srx_mark_others(rx, 1);
@@ -1851,6 +1919,7 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
             rx->search_pos = rx->hist_start;
             rx->reacquiring = 1;
             rx->reacquire_from = rx->hist_start;
+            rx->has_vain = 0;
             atomic_store_explicit(&rx->gap_read, gap_read + 1, memory_order_release);
             continue;
         }
