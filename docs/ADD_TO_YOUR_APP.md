@@ -31,8 +31,8 @@ but have never been tried with real sound. You do not choose signal formats: the
 
 **It is not instant.** Two still phones in one garage needed about 12 seconds from the start until both first
 texts were confirmed. In separate conversations, a text took about 3 seconds. The sample chat app needed 13 to 18
-seconds for a picture of at most 5,361 bytes. In simulation, a message of 10,000 bytes takes about 10 seconds from
-a Mac and 24 from a phone. Other rooms may be slower, so let people see that your app is still trying.
+seconds for a picture of at most 5,361 bytes. In simulation, a message of 10,000 bytes takes about 7 seconds from
+a Mac and 21 from a phone. Other rooms may be slower, so let people see that your app is still trying.
 [All the times](#how-long-a-message-takes) are further down.
 
 ## Before you ship it
@@ -318,25 +318,26 @@ room, with a larger picture, or with a Mac.
 
 Larger messages, and a Mac at one end, have only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
 of a second of delay in each direction. Expect real rooms to be slower. These are 30 simulated runs for each
-figure, on 2026-12-24, with the formats that the library uses. They stop at the link's receipt, so they leave out
+figure, on 2026-12-25, with the formats that the library uses. They stop at the link's receipt, so they leave out
 the chat app's own check of a picture
 ([program and every run](../scratch/message_times/README.md)):
 
-| Simulated, median (range), in seconds | Mac to phone | Phone to Mac |
+| Simulated, in seconds, the same in all 30 runs | Mac to phone | Phone to Mac |
 |---|---|---|
-| A contact card (90 bytes), from connected to confirmed | 3.2 (3.2 to 3.2) | 3.2 (3.2 to 3.2) |
-| A long text (300 bytes), the same | 10.2 (7.6 to 10.2) | 10.4 (7.9 to 10.4) |
-| 10,000 bytes, such as a small picture, the same | 10.2 (7.6 to 10.2) | 23.5 (20.9 to 23.5) |
+| A contact card (90 bytes), from connected to confirmed | 3.0 | 3.0 |
+| A long text (300 bytes), the same | 4.8 | 4.8 |
+| 10,000 bytes, such as a small picture, the same | 7.4 | 20.8 |
 
-Connecting took 4 to 13 seconds in most of those runs. The longest took 35.
+Connecting took under 13 seconds in nine of ten of those runs. The longest took 35.
 
 **Keep short messages short.** A message of up to 238 bytes, counting anything your app adds, travels in one sound
-of 0.8 or 1.2 seconds. A longer one is announced first and then travels in sounds of about 4 seconds. Each of those
-carries up to 10,416 bytes from a Mac or 2,728 from a phone, and takes as long when it is nearly empty. That is why
-300 bytes from a Mac take as long as 10,000.
+of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one sound of 1.4 seconds.
+More than that takes sounds of about 4 seconds, each with up to 10,416 bytes from a Mac or 2,728 from a phone, and
+short ones for what is left when that is quicker. The 1.4-second sound has not been tried between real phones in a
+conversation yet.
 
 **Why is this slower than the headline speed?** The 65.9 kbps benchmark is a phone resting on the laptop, sending
-one way without a pause for replies. The simulated picture above moves at about 3 kbps from a phone and 8 kbps from
+one way without a pause for replies. The simulated picture above moves at about 4 kbps from a phone and 11 kbps from
 a Mac. The devices take turns, and the desk formats carry less than the benchmark one, partly because they have
 long guard times for echoes: by calculation, at most about 21 kbps from the Mac and 5 kbps from a phone.
 
