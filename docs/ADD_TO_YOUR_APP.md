@@ -29,9 +29,10 @@ A Mac can talk to an Android phone, and two Android phones can talk to each othe
 but have never been tried with real sound. You do not choose signal formats: the library does. If you copied
 `SoundLink.swift` from an earlier version of this guide, the library replaces it.
 
-**It is not instant.** Two still phones in one garage needed about 10.5 seconds from the start until both first
-texts were confirmed. After that a text took about 3 seconds, and 5,000 bytes about 12. In simulation, a message of 10,000 bytes
-takes about 7 seconds from a Mac and 21 from a phone. Other rooms may be slower, so let people see that your app is still trying.
+**It is not instant.** Two still phones in one garage needed about 10.5 seconds from starting the second one until
+both first texts were confirmed. In separate conversations, a text took about 3 seconds and 5,000 bytes about 12. In
+simulation, a message of 10,000 bytes takes about 7 seconds from a Mac and 21 from a phone. Other rooms may be slower,
+so let people see that your app is still trying.
 [All the times](#how-long-a-message-takes) are further down.
 
 ## Before you ship it
@@ -281,14 +282,17 @@ still in one garage, at full volume:
 
 | Measured, median (range), in seconds from sending to confirmed | The phone that opened the connection | The other phone |
 |---|---|---|
-| 40 bytes | 3.0 (2.9 to 3.0), 18 texts | 2.6 (2.6 to 2.7), 18 texts |
-| 700 bytes | 4.9 (4.9 to 4.9), 4 messages | 4.0 (4.0 to 5.5), 8 messages |
-| 5,000 bytes | 12.1 (12.1 to 12.7), 4 messages | 11.3 (11.2 to 12.4), 4 messages |
+| 40 bytes | 3.0 (2.9 to 3.0), 18 texts, earlier build | 2.6 (2.6 to 2.7), 18 texts, earlier build |
+| 700 bytes | 4.9 (4.9 to 4.9), 4 messages, later build | 4.0 (4.0 to 5.5), 8 messages, later build |
+| 5,000 bytes | 12.1 (12.1 to 12.7), 4 messages, earlier build | 11.3 (11.2 to 12.4), 4 messages, later build |
 
 From starting the second phone until a text each way was confirmed took 10.5 seconds (8.8 to 12.7, 6 starts).
 
-These are messages sent while nothing else was being sent. With another message under way, 300 or 700 bytes took 4.7
-to 10.6 seconds. The figures come from two builds of that day, both a little older than the current code.
+The later build lets the other phone send a longer message at once. In the earlier one, its 5,000 bytes took 14.5
+seconds. The starts were timed with the earlier build, in separate runs.
+
+These are messages sent while nothing else was being sent. Each 40-byte text went 3 seconds after the other phone's
+text arrived. With another message under way, 300 or 700 bytes took 4.7 to 10.6 seconds in the earlier build.
 
 All 176 messages of the trial were confirmed and none was sent twice, but a failure that happens once in twenty tries
 could have been missed for the longer ones. Starts can also take much longer than these six did: with an earlier
@@ -300,8 +304,8 @@ messages with a Mac using it. An earlier version of the sound was played between
 were decoded afterwards.
 
 Before those speedups, the sample chat app, which also runs on the live link, was tried in six runs between the
-same two phones in a garage, at full volume and with nobody handling them. The distance and the background noise
-were not recorded. In each, one phone sent a text, a made-up contact card and a
+same two phones in a garage, at full volume. The distance, the background noise and whether the
+phones were moved were not recorded. In each, one phone sent a text, a made-up contact card and a
 small picture, each as soon as the one before was confirmed. Each phone was the sender three times. All 18 messages
 were confirmed ([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
 
@@ -317,9 +321,9 @@ were not recorded, only the limit they had to fit. The sizes of the text and the
 chat app adds to each message; a picture needs 95 more than its own size. "Seen" compares two phones' clocks, matched
 to within 0.08 seconds.
 
-Cards and pictures took longer whenever the other phone had opened the connection, probably because that
-phone hands out the turns. Since then a phone sends at once when the channel is quiet, whichever opened the connection. The app has not been
-timed again. Nobody has tried this with phones in the hand, in a noisy
+Cards and pictures took longer whenever the other phone had opened the connection. The reason was not
+measured; it is probably that that phone hands out the turns. Since then a phone sends at once when the channel is
+quiet, whichever opened the connection. The app has not been timed again. Nobody has tried this with phones in the hand, in a noisy
 room, with a larger picture, or with a Mac.
 
 Larger messages, and a Mac at one end, have only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
@@ -355,8 +359,9 @@ swift run -c release cyrinx-air-link --dry-run --send-file photo.jpg
 This is a different simulation, with a little echo and noise, so its times will not match the table.
 The time it prints counts from the start, so it includes connecting, and 6 seconds of waiting at the end.
 
-**Update both devices.** Until 2026-12-24 every "your turn" and "got it" was a sound of about 4 seconds, and the
-two phones needed 57.8 seconds (53.2 to 64.3) instead of 12.4 in the same trial to connect and swap texts. An app on the
+**Update both devices.** Until 2026-12-24 every "your turn" and "got it" was a sound of about 4 seconds. In [a
+trial at about half volume that day](research/garage-short-sounds-2026-12-24.md) the two phones needed 57.8 seconds
+(53.2 to 64.3) with it to connect and swap texts, and 12.4 with the short one. An app on the
 old default and one on the new do not hear each other's control sounds, so they cannot connect. [The live link
 page](LIVE_LINK.md#bearer-mapping-and-airtime) explains the two sounds and how to choose the old one, which
 `SoundMessenger` does not offer.

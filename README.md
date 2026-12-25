@@ -22,8 +22,8 @@ finished file-transfer product.
 **How long does a message take?** Between two phones lying still in one garage, both at full volume, all 176 messages of a
 trial on 2026-12-25 were [confirmed, and none was sent twice](docs/research/garage-quick-turns-2026-12-25.md). On a
 free channel a 40-byte text took about 3 seconds from sending to confirmed, 700 bytes 4 to 5 seconds and 5,000 bytes
-about 12. Starting both apps and getting a text confirmed each way took about 10.5 seconds (median of 6 starts).
-When both phones sent at once it took longer.
+about 12. In separate runs, a text each way was confirmed about 10.5 seconds after the second app started (median
+of 6 starts). When both phones sent at once it took longer.
 The phones ran the live link, the layer below `SoundMessenger`. No Mac has exchanged messages with the short control
 sound yet. Update both devices together: one that uses the old default, a longer control sound, cannot connect to one
 that uses the new.
