@@ -37,8 +37,8 @@ import kotlinx.coroutines.withContext
  * Before you use it:
  * - **Anyone in earshot can receive what you send, and nothing proves who sent what you receive.**
  *   Nothing is encrypted. Check what arrives, and ask the person before you save or open it.
- * - **So far it has only been run in simulation.** The parts below it have carried messages between two
- *   Android phones with real sound.
+ * - **It has hardly been tried.** It ran 14 times with real sound, between two phones in one garage: every
+ *   message arrived and was confirmed.
  * - People hear it. It plays at the media volume the person has set and never changes or checks that. The two
  *   devices have to hear each other, so if nothing connects, look at the volume first.
  * - It takes time. SIMULATED: a Mac and a phone needed 3 to 13 seconds to connect.
