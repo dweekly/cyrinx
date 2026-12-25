@@ -20,19 +20,21 @@ struct CyrinxLinkShortFrameTests {
     /// for the receiver.
     private func send(
         _ bytes: Int, from sender: Int, toMac: Bool = false, secondRx: UInt32 = 0, lost: Range<Int>? = nil,
-        noise: Float = 0.002, control: ControlSound = .byDefault
+        noise: Float = 0.002, control: UInt32 = CYRINX_CONTROL_GEOMETRY_COMPACT
     ) throws -> Sent {
         var options = LinkVirtualChannel.Options()
         options.noiseRMS = noise
         let pair = try makeLinkPair(
             seed: 5, options: options,
             configureA: {
-                control.apply(&$0)
+                ControlSound.byDefault.apply(&$0)
+                $0.control_geometry = control
                 $0.max_message_bytes = 16_384
                 if !toMac { ($0.tx_profile_id, $0.rx_profile_id) = (14, 14) }
             },
             configureB: {
-                control.apply(&$0)
+                ControlSound.byDefault.apply(&$0)
+                $0.control_geometry = control
                 $0.max_message_bytes = 16_384
                 if !toMac { $0.rx_profile_id = 14 }
                 $0.second_rx_profile_id = secondRx
@@ -153,9 +155,11 @@ struct CyrinxLinkShortFrameTests {
         }
     }
 
-    /// Only the compact one is measured. The others say nothing about the path.
-    @Test("With any control sound, a Mac that hears a phone well sends in its own", arguments: ControlSound.allCases)
-    func aMacOnAGoodPath(control: ControlSound) throws {
+    /// Only the compact control sound is measured. The older ones say nothing about the path.
+    @Test(
+        "A Mac that hears a phone well sends in its own sound, whatever the control sound",
+        arguments: [CYRINX_CONTROL_GEOMETRY_COMPACT, CYRINX_CONTROL_GEOMETRY_S120_K45])
+    func aMacOnAGoodPath(control: UInt32) throws {
         let sent = try send(5_000, from: 0, toMac: true, secondRx: 14, control: control)
         let first = try #require(sent.data.first)
         #expect(sent.arrived && Self.dense.contains(first), "\(sent.data)")
