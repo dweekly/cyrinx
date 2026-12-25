@@ -94,7 +94,8 @@ void compact_soft_bits(compact_work_t *work, cyrinx_rfft_plan *plan, const float
 /* Soft bits for a frame that compact_soft_bits could not get through, because the device moved too far
  * while it lasted: the channel is worked out anew for each data symbol. Adds them to llr, so that a second
  * channel's can be put on top. They are on another scale than compact_soft_bits', so never add those.
- * False, with llr unchanged, when the training symbols say nothing. Overwrites the work of compact_soft_bits
+ * False, with llr unchanged, when the training symbols are silent; noise gets soft bits that mean nothing,
+ * and the message's checks refuse it. Overwrites the work of compact_soft_bits
  * but not path. */
 bool compact_rescue_bits(compact_work_t *work, cyrinx_rfft_plan *plan, const float *frame,
                          uint32_t data_symbols, double *llr);
