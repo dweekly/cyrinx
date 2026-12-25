@@ -120,7 +120,7 @@ python3 -m venv .venv
 
 In CI, the Swift suites run on a Mac when files under `Apps/Chat/` change
 (`chat-c3-28.yml`). The `CyrinxChatKit` suite also runs on Linux, with the Kotlin
-suite and the generator's self-test, on every pull request (`linux-gates.yml`).
+suite and the generator's self-test, on every pull request that changes more than documents (`linux-gates.yml`).
 
 See `ENVELOPE.md` §9 for the full regeneration policy (regeneration is
 permitted only alongside a spec change, and the resulting JSON is
