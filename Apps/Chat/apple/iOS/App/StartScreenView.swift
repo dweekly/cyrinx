@@ -24,23 +24,30 @@ struct StartScreenView: View {
                 Text(
                     "Anyone in earshot can receive what you send, and nothing proves who sent what you receive. "
                         + "Don't send secrets.")
-                Button(action: onSound) {
-                    Text("Chat by sound").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .accessibilityIdentifier("chat.start.sound")
-                Button(action: onDemo) {
-                    Text("Try a demo without sound").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .accessibilityIdentifier("chat.start.demo")
                 Text("This is an experiment. Its sound has not been tried on an iPhone yet.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
             .padding(24)
+        }
+        // Always in sight, also when large text fills the screen.
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 12) {
+                Button(action: onSound) {
+                    Text("Chat by sound").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("chat.start.sound")
+                Button(action: onDemo) {
+                    Text("Try a demo without sound").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("chat.start.demo")
+            }
+            .controlSize(.large)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 12)
+            .background(.bar)
         }
     }
 }

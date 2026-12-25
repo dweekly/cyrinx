@@ -102,7 +102,8 @@ struct BenchPathTests {
         let cardAsked = try #require(sent[1]["asked_s"] as? Double)
         #expect(cardAsked - textEnded >= 0.5)
         let signals = try #require(results[0]["signals"] as? [String: Any])
-        #expect((signals["rows"] as? [[Double]])?.isEmpty == false)
+        let rows = try #require(signals["rows"] as? [[Double]])
+        #expect(rows.last?[1] ?? 0 >= 2)  // sounds: at least the text and the card
     }
 
     @Test("a link that never starts fails fast with the reason")

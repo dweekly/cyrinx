@@ -392,8 +392,9 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             terminate(statusReason: "linkEventsLost", connectionReason: "linkEventsLost")
         }
         // Without sound the link's clock stands still, and no timeout of its own would ever end the session.
-        if let why = port.audioProblem(), !terminal {
+        if diagnosticsState.audioProblem == nil, let why = port.audioProblem() {
             diagnosticsState.audioProblem = why
+            guard !terminal else { return }
             emit(.clientFailed(reason: why))
             terminate(statusReason: "audioStopped", connectionReason: "audioStopped")
         }

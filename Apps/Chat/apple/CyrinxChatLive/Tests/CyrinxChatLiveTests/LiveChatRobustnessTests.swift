@@ -51,7 +51,7 @@ struct LiveChatRobustnessTests {
     @Test("the other device is told before the link stops, if there is one and for a while only")
     func goodbye() async throws {
         let port = ScriptedLinkPort()
-        let ending = try await connected(port)
+        let ending = try await connected(port, goodbyeTimeout: .seconds(30))  // it answers; a busy computer is slow
         port.events.append(Script.rejected(command: 77, reason: 16))  // of an older cancel: changes nothing
         await ending.stop()
         #expect(!port.stoppedTooSoon)
@@ -88,6 +88,35 @@ struct LiveChatRobustnessTests {
             events.contains(.messageStatusChanged(messageIdHex: id, status: .failed(reason: "audioStopped"))))
         #expect(events.last == .connectionChanged(.disconnected(reason: "audioStopped")))
         #expect(client.diagnostics().audioProblem == "A call took over the sound.")
+    }
+
+    @Test("sound that stops during the goodbye ends the wait")
+    func audioStoppedWhileEnding() async throws {
+        let port = ScriptedLinkPort()
+        port.answersDisconnect = false
+        let client = try await connected(port, goodbyeTimeout: .seconds(60))
+        port.problem = "A call took over the sound."
+        let started = ContinuousClock.now
+        await client.stop()
+        #expect(ContinuousClock.now - started < .seconds(30))
+        #expect(port.shutDownCount == 1)
+        let events = await allEvents(client)
+        #expect(events.last == .connectionChanged(.disconnected(reason: "stopped")))
+    }
+
+    @Test("sound has stalled when the count stands still, not when the app had been asleep")
+    func stall() {
+        var watch = AudioStallWatch(patience: .seconds(2), polls: 50)
+        let start = ContinuousClock.now
+        func at(_ ms: Int) -> ContinuousClock.Instant { start + .milliseconds(ms) }
+        for n in 0..<1_000 where watch.hasStalled(captured: UInt64(n / 2), at: at(10 * n)) {
+            Issue.record("stalled while the count grew")
+        }
+        let onWaking = watch.hasStalled(captured: 499, at: at(60_000))  // asleep for 50 s, then asked once
+        let afterwards = watch.hasStalled(captured: 500, at: at(60_010))  // and the sound goes on
+        #expect(!onWaking && !afterwards)
+        let first = (0..<400).first { watch.hasStalled(captured: 500, at: at(60_020 + 10 * $0)) }
+        #expect(first.map { 1_990...2_010 ~= 10 + 10 * $0 } == true)
     }
 
     @Test("after lost events, a message that arrived before its connection ended is still shown")

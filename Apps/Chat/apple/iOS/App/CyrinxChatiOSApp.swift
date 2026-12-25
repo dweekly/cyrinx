@@ -16,7 +16,7 @@ struct CyrinxChatiOSApp: App {
             }
         }
         .onChange(of: scenePhase) {
-            if scenePhase == .background { ChatAppSession.live?.leave() }
+            if scenePhase == .background { ChatAppSession.personLeft() }
         }
     }
 

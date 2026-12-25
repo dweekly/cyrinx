@@ -85,10 +85,13 @@ final class ChatAppSession {
             scenario: asked.scenario, seed: asked.seed, simulated: choseSound.map { !$0 } ?? asked.simulated)
     }
 
-    private nonisolated(unsafe) var liveClient: LiveChatTransportClient?
+    private let liveClient: LiveChatTransportClient?
     private let liveBench: ChatLiveLaunchArgs.Bench?
     private var liveFailure: String?
     let speakers: SpeakerRouting
+
+    /// The microphone was refused: only the system's settings can change that.
+    private(set) var needsMicrophone = false
 
     /// The person left the app, which ended this live session.
     private(set) var wasLeft = false
@@ -121,6 +124,9 @@ final class ChatAppSession {
     /// Live mode only: asks for (or reads) microphone permission before any audio opens, then
     /// builds the session. A denial gives a session that shows why and opens nothing.
     static func makeLive() async -> ChatAppSession {
+        isOpening = true
+        leftWhileOpening = false
+        defer { isOpening = false }
         let granted: Bool
         #if os(macOS)
             switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -132,10 +138,33 @@ final class ChatAppSession {
             // The permission that the audio session itself goes by.
             granted = await AVAudioApplication.requestRecordPermission()
         #endif
-        let session = ChatAppSession(microphoneGranted: granted)
+        var port: Result<CLinkPort, DeviceLiveLink.Failure>?
+        if granted {
+            // Not on the main actor: opening the devices takes a moment.
+            let speakers = ChatLiveLaunchArgs.speakers()
+            port = await Task.detached { () -> Result<CLinkPort, DeviceLiveLink.Failure> in
+                do throws(DeviceLiveLink.Failure) {
+                    return .success(try DeviceLiveLink.makePort(.init(speakers: speakers)))
+                } catch { return .failure(error) }
+            }.value
+        }
+        let session = ChatAppSession(livePort: port)
         live = session
+        #if os(iOS)
+            if leftWhileOpening { session.leave() }
+        #endif
         return session
     }
+
+    private static var isOpening = false
+    private static var leftWhileOpening = false
+
+    #if os(iOS)
+        /// The person left the app, perhaps while its sound was still being opened.
+        static func personLeft() {
+            if isOpening { leftWhileOpening = true } else { live?.leave() }
+        }
+    #endif
 
     /// True while a bench run (launch arguments) drives this session; the route stays fixed then.
     var isBench: Bool {
@@ -145,7 +174,7 @@ final class ChatAppSession {
     init(
         options: ChatLaunchArgOptions? = nil,
         attachToB: Bool = ChatAppOnlyLaunchArgs.parseAttachToB(),
-        microphoneGranted: Bool = false
+        livePort: Result<CLinkPort, DeviceLiveLink.Failure>? = nil
     ) {
         let options = options ?? Self.requestedOptions
         self.options = options
@@ -158,18 +187,17 @@ final class ChatAppSession {
             clientA = nil
             clientB = nil
             narratorClient = nil
-            guard microphoneGranted else {
+            switch livePort {
+            case nil:
                 liveClient = nil
+                needsMicrophone = true
                 liveFailure = "Microphone access denied."
                 model = ChatModel(transport: UnavailableTransport(reason: Self.microphoneDenied))
-                return
-            }
-            do {
-                let port = try DeviceLiveLink.makePort(.init(speakers: speakers))
+            case .success(let port):
                 let client = LiveChatTransportClient(port: port)
                 liveClient = client
                 model = ChatModel(transport: client)
-            } catch {
+            case .failure(let error):
                 liveClient = nil
                 liveFailure = "Audio unavailable. \(error)"
                 model = ChatModel(transport: UnavailableTransport(reason: Self.audioUnavailable))
@@ -177,6 +205,7 @@ final class ChatAppSession {
             return
         }
         isLive = false
+        liveClient = nil
         let pair = SimulatedChatTransportClient.makePair(
             scenario: options.scenario, seed: options.seed, clock: clock
         )
@@ -314,6 +343,7 @@ final class ChatAppSession {
     /// Live mode: starts the link, then, with the bench launch arguments, sends what they ask for
     /// once connected, writes the result file and quits (`LiveChatBenchDriver`).
     private func startLive() {
+        guard !wasLeft else { return }
         #if os(iOS)
             UIApplication.shared.isIdleTimerDisabled = true  // a locked phone neither hears nor plays
         #endif

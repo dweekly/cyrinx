@@ -253,7 +253,7 @@ public final class LiveChatBenchDriver {
 
     private func noteSignals(_ counters: [String: UInt64]) {
         // No counters: the link is gone.
-        let counts = Self.signalNames.compactMap { counters[$0].map(Double.init) }
+        let counts = Self.signalNames.compactMap { counters[$0].map { Double($0) } }
         guard counts.count == Self.signalNames.count, signals.count < 5_000,
             signals.last.map({ Array($0.dropFirst()) }) != counts
         else { return }

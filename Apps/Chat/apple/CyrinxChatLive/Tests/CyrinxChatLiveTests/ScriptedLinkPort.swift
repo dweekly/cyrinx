@@ -201,17 +201,20 @@ func allEvents(_ client: LiveChatTransportClient) async -> [ChatEvent.Kind] {
     return out
 }
 
-func makeClient(_ port: ScriptedLinkPort) -> LiveChatTransportClient {
+func makeClient(_ port: ScriptedLinkPort, goodbyeTimeout: Duration = .milliseconds(100))
+    -> LiveChatTransportClient {
     let counter = Counter()
     return LiveChatTransportClient(
-        port: port, pumpInterval: nil, stopTimeout: .milliseconds(200), goodbyeTimeout: .milliseconds(100),
+        port: port, pumpInterval: nil, stopTimeout: .milliseconds(200), goodbyeTimeout: goodbyeTimeout,
         nowWallClockMs: { 1234 },
         randomBytes: { count in [UInt8](repeating: counter.next(), count: count) })
 }
 
 /// Starts the client and scripts discovery and an active connection.
-func connected(_ port: ScriptedLinkPort) async throws -> LiveChatTransportClient {
-    let client = makeClient(port)
+func connected(_ port: ScriptedLinkPort, goodbyeTimeout: Duration = .milliseconds(100)) async throws
+    -> LiveChatTransportClient
+{
+    let client = makeClient(port, goodbyeTimeout: goodbyeTimeout)
     try await client.start()
     port.events += [
         Script.peerFound(), Script.connection(LinkConstants.connectionEstablishing),

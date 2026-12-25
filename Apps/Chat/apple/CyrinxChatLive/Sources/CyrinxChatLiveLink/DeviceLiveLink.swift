@@ -3,6 +3,9 @@
     import Cyrinx
     import CyrinxChatLive
     import Foundation
+    #if os(iOS)
+        import AVFAudio
+    #endif
 
     /// This device's end of a live chat: a C link on the Mac's default input and output devices, or on an
     /// iPhone's built-in microphone and speaker. Plays and records sound once created. On an iPhone it takes
@@ -68,19 +71,30 @@
             }
             port.onShutdown { audio.stop() }
             #if os(iOS)
-                port.watchAudio { audioProblem(notices: audio.takeNotices()) }
+                var stall = AudioStallWatch()
+                port.watchAudio { [unowned port] in
+                    let captured = port.counters()["captured_samples"] ?? 0
+                    if audio.isInterrupted || stall.hasStalled(captured: captured, at: .now) {
+                        return "A call, an alarm or another app took over the sound."
+                    }
+                    if isOnBuiltInRoute() { return nil }
+                    return "The microphone or speaker changed. Disconnect headphones."
+                }
                 port.audioReport = audio.sessionReport()?.summary
             #endif
             return port
         }
 
-        /// Why a session on an iPhone cannot go on, from what its audio session announced; nil when it can.
-        /// Nothing here restarts the audio: the link's clock stood still meanwhile, so the person starts again.
-        static func audioProblem(notices: UInt32) -> String? {
-            // CYRINX_AUDIO_BRIDGE_NOTICE_*: route 1, rate 2, overload 4, interruption 8, device lost 16.
-            if notices & 24 != 0 { return "A call, an alarm or another app took over the sound." }
-            if notices & 3 != 0 { return "The microphone or speaker changed. Disconnect headphones." }
-            return nil
-        }
+        #if os(iOS)
+            /// Whether sound still goes through the iPhone's own microphone and speaker. The system also
+            /// announces changes that leave it so, such as its own settling just after a start: those change
+            /// nothing for the link.
+            private static func isOnBuiltInRoute() -> Bool {
+                let session = AVAudioSession.sharedInstance()
+                let route = session.currentRoute
+                return route.inputs.map(\.portType) == [.builtInMic]
+                    && route.outputs.map(\.portType) == [.builtInSpeaker] && session.sampleRate == 48_000
+            }
+        #endif
     }
 #endif
