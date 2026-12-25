@@ -623,7 +623,7 @@ static cyrinx_link_event_t *emit_connection(cyrinx_link_t *link, uint32_t reason
  * on, fainter and fainter, until a receiver took its own rounding errors for a chirp. */
 #define HIGHPASS_QUIET 1e-9
 
-/* What the microphones hear without the rumble below every sound of ours. The receivers compare a chirp
+/* What the microphones hear without the rumble far below our chirps. The receivers compare a chirp
  * with all the sound in its time, so a fan or a car could hide it from them without covering it. A sample
  * that is no number passes as it is (the receivers know what to do with it) and leaves the filter alone. */
 static void without_rumble(cyrinx_link_t *link, const float *in, float *out, size_t frames) {

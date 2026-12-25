@@ -480,11 +480,12 @@ twice (docs/SESSION_MESSAGES.md); the link's own share is its command and
 mailbox buffers, each `max_message_bytes`. The total has not been measured.
 
 **Rumble.** A receiver finds a frame by comparing its chirp with all the sound in the chirp's
-time, at every pitch. A fan or an engine below 2 kHz, where the link plays nothing, could therefore
+time, at every pitch. A fan or an engine far below the chirps, which begin at 2 kHz, could therefore
 hide a frame that it does not cover: in simulated rooms two phones never connected beside
 noise that grows toward low pitches. The link takes such sound out before its receivers get it, with a
-second-order high-pass at 500 Hz (24 dB less at 125 Hz, 0.02 dB at 2 kHz). After a gap the
-filter starts anew. An app that uses `cyrinx_control_rx` or `cyrinx_stream_rx` without the link has to do
+second-order high-pass at 500 Hz (24 dB less at 125 Hz, 0.02 dB at 2 kHz). The formats a link sends carry
+data from 300 Hz up: about one tone in a hundred lies below 500 Hz and gets up to 9 dB weaker, and the noise
+beside it as much, so little should change for them. After a declared gap the filter starts anew. An app that uses `cyrinx_control_rx` or `cyrinx_stream_rx` without the link has to do
 this itself. Rumble so strong that the microphone clips cannot be repaired.
 
 Captured audio waits in each receiver while a service call runs. There is room for

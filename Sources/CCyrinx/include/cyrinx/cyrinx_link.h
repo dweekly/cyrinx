@@ -359,8 +359,8 @@ CYRINX_API void cyrinx_link_destroy(cyrinx_link_t *link);
 
 /* Capture role, real-time safe. `frames` sample frames of interleaved PCM
  * (channel_count floats each). Returns OK, CYRINX_STATUS_ERR_BUSY when a
- * receiver dropped samples (recorded by it as an overflow gap with an exact
- * range), or INVALID_ARGUMENT for a NULL link or NULL samples with nonzero
+ * receiver dropped samples (recorded by it as overflow gaps with exact
+ * ranges), or INVALID_ARGUMENT for a NULL link or NULL samples with nonzero
  * frames, or a count that would carry the capture clock past 2^62. */
 CYRINX_API cyrinx_abi_status_t cyrinx_link_push_capture(cyrinx_link_t *link, const float *interleaved,
                                                         size_t frames);

@@ -16,9 +16,12 @@ import Testing
         pair.a.start()
         pair.b.start()
         guard pair.run(seconds: 60, until: { pair.a.isConnected && pair.b.isConnected }) else { return nil }
-        pair.a.send(messageBytes(300, seed: 1))
-        let done = pair.run(seconds: 60) {
-            !pair.b.terminal(direction: UInt32(CYRINX_LINK_DIRECTION_INBOUND)).isEmpty
+        let bytes = messageBytes(300, seed: 1)
+        pair.a.send(bytes)
+        let inbound = UInt32(CYRINX_LINK_DIRECTION_INBOUND)
+        let done = pair.run(seconds: 60) { !pair.b.terminal(direction: inbound).isEmpty }
+        if let end = pair.b.terminal(direction: inbound).first {
+            #expect(end.outcome == CYRINX_LINK_OUTCOME_RECEIVED && pair.b.claim(end.transfer) == bytes)
         }
         return done ? Double(pair.position) / 48_000 : nil
     }
