@@ -282,6 +282,10 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
   frame, how the desk receiver now uses the second one alone, and how it avoids
   mixing two senders; mostly simulated (fresh as of 2026-12-24; revisit when a
   real recording has a microphone that turns noisy).
+- [docs/research/garage-quick-turns-2026-12-25.md](docs/research/garage-quick-turns-2026-12-25.md)
+  — how long 40 to 5,000 bytes take from sending to confirmed between two still phones in one
+  garage, before and after the second phone may send a longer message at once, and what echoes
+  still cost (fresh as of 2026-12-25; revisit with other rooms or moving phones).
 - [docs/research/garage-short-sounds-2026-12-24.md](docs/research/garage-short-sounds-2026-12-24.md)
   — every attempt of a day of short texts between two still phones in one garage:
   the short control sounds against the defaults of that day, two quicker ways of taking

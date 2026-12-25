@@ -1,0 +1,14 @@
+# Quick turns, phone to phone (written before the first attempt, 2026-12-24)
+Build Q: debug Android test app from feature/short-bulk (7c51bb8c) merged locally with hil/held-conversation (PR 305, 1eda9776) and one added command, scripted sends (ScriptedSends.kt), merge af88eb19, not pushed. App hash in hashes.txt; every attempt records the installed one.
+Pixel 7a and Moto G, still, same places, media volumes 25 and 15 (an attempt refuses to start at others; read again after it), settings as in ../learned-silence-20261224 (--bearer mfsk --geometry 4, profile 14 both ways).
+1. HQ-1 to HQ-6: held conversations, 6 texts each (36 in all), same command as HL-1 to HL-3 (12 texts each), 3 s after the other's arrived, 4 s start difference, first phone pixel, moto, in turn.
+2. RQ-1, RQ-2: each phone sends one 40-byte text at a set time, then 7 more, each the moment its app is told the one before is confirmed; first one phone, then, from 70 s after the opening, the other. 14 such texts per phone. Opener and second phone by the role each really had.
+3. MQ-1, MQ-2: 4 messages of 300 and 4 of 700 bytes from each phone in each, at times drawn uniformly over 2 to 240 s (seed 20261225, one phone's own at least 12 s apart), sizes shuffled; the two phones' may meet. sizes.txt.
+4. PQ-1, PQ-2: 5,000 bytes, 2 from each phone in each, 70 s apart.
+5. Q-1 to Q-6: cold starts, same start differences, first phones and command as L-1 to L-6.
+Every attempt counts, also a failed one. An attempt in which a link never began on one phone is listed apart and repeated at the end. No settings change between attempts. All recordings kept.
+Reported: medians and ranges by opener and second phone; every failure and its cause where visible; sounds, frames read and lost, false chirps, repeats, overflow.
+
+18:48: another program (decode timing on the Pixel, silent) held the audio lock when RQ-1 was to start; RQ-1 and RQ-2 had touched no phone (not-started/). The series now waits for the lock and takes it before its load check. The first start of each, before this, is not an attempt.
+
+Added before its first attempt, after part 3: 6. RR-1, RR-2 with build R: PR 350 (77296a0f) merged locally with build Q's commands and a script per role (b5966bab, not pushed). Times are chosen so that the channel is free. In each run the second phone sends 4 of 700 bytes, 3 texts of 40 and 2 of 5,000; the opener 2 of 700 and 3 texts. Compared with the messages of parts 2 to 4 that met no other. Part 5 runs before it, with build Q.
