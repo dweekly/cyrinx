@@ -1,6 +1,25 @@
 import CCyrinx
 import Testing
 
+/// Which blocks were valid in each data frame that a link hands to its engine.
+private final class HandedFrames {
+    private(set) var valid: [[Bool]] = []
+    private let endpoint: LinkEndpoint
+
+    init(by endpoint: LinkEndpoint) {
+        self.endpoint = endpoint
+        _ = cyrinx_link_set_rx_filter(
+            endpoint.link,
+            { context, _, validity, blocks, _ in
+                guard let context, let validity else { return }
+                Unmanaged<HandedFrames>.fromOpaque(context).takeUnretainedValue().valid.append(
+                    (0..<Int(blocks)).map { validity[$0] != 0 })
+            }, Unmanaged.passUnretained(self).toOpaque())
+    }
+
+    deinit { _ = cyrinx_link_set_rx_filter(endpoint.link, nil, nil) }
+}
+
 /// The link hears its own sounds and must not take them for a peer's, nor a peer's for its own. Where they
 /// should lie in the capture is only right while the samples captured and rendered are all counted.
 @Suite("Live link: its own sounds, also after audio was lost for an unknown time")
@@ -90,11 +109,71 @@ struct CyrinxLinkOwnSoundTests {
             alone.run(seconds: Double(lost) / 1000)
             alone.b.microphoneStalled = false
             alone.run(seconds: 5) { alone.b.rendered.suffix(12_000).allSatisfy { $0 == 0 } }  // for 250 ms
-            let before = alone.b.snapshot()
+            let handed = HandedFrames(by: alone.b)
             alone.injectIntoB = sound
             alone.run(seconds: 8)
-            let after = alone.b.snapshot()
-            #expect(after.frames_received == before.frames_received + 1, "\(lost) ms lost")
+            #expect(handed.valid.count == 1 && handed.valid.allSatisfy { !$0.contains(false) }, "\(lost) ms")
+        }
+    }
+
+    /// A noisy sound that starts so soon after the device's own that by its place it could be that one. Its
+    /// first block is damaged, and the others still say who sent it.
+    @Test("The good blocks behind a damaged first one are kept")
+    func firstBlockDamaged() throws {
+        var firstLost = 0
+        for level in [Float(0.044), 0.045, 0.046] {
+            let pair = try makeLinkPair(
+                seed: 7, options: .init(selfGain: 0), configureA: ControlSound.byDefault.apply,
+                configureB: {
+                    ControlSound.byDefault.apply(&$0)
+                    $0.self_gate_margin_samples = 96_000
+                })
+            let handed = HandedFrames(by: pair.b)
+            pair.a.start()
+            pair.b.start()
+            try #require(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
+            var state = UInt64(5)
+            pair.injectIntoB = (0..<48_000 * 12).map { _ in
+                state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                return Float(Int64(bitPattern: state) >> 40) / Float(1 << 23) * level
+            }
+            pair.a.send([UInt8](repeating: 1, count: 4_000))
+            pair.run(seconds: 12)
+            print("noise \(level): of each data sound, good blocks", handed.valid.map { $0.count { $0 } })
+            firstLost += handed.valid.count { !$0[0] && $0.contains(true) }
+        }
+        #expect(firstLost > 0)
+    }
+
+    /// The start of a sound where the device's own was: it is not the peer's, but what begins behind it is.
+    @Test("A peer's sound behind a false start keeps the device quiet", arguments: [0.8, 1.2, 1.6])
+    func peerBehindAFalseStart(later: Double) throws {
+        let peers = Array(
+            frameAudio(profile: 14, payload: [0x19] + linkTestPayload(2_000, seed: 3)).dropLast(48_000))
+        for seed in testCases(Array(UInt64(1)...6), reduced: { $0 <= 2 }) {
+            let pair = try makeLinkPair(
+                seed: seed, options: .init(selfGain: 0),
+                configureB: {
+                    let seed = $0.random_seed
+                    $0 = .defaults
+                    $0.random_seed = seed
+                    $0.tx_profile_id = 14
+                    $0.rx_profile_id = 12
+                    $0.second_rx_profile_id = 14
+                    $0.beacon_interval_ticks = 1_000
+                    $0.beacon_jitter_ticks = 500
+                })
+            pair.b.start()
+            try #require(pair.run(seconds: 60) { pair.b.rendered.last != 0 })
+            let start = pair.position
+            let gap = Int(later * 48_000) - 4096
+            pair.injectIntoB = peers[..<4096] + [Float](repeating: 0, count: gap) + peers
+            pair.run(seconds: 0.5) { pair.b.rendered.last == 0 }  // its own greeting ends
+            pair.run(seconds: 10) { !pair.injectionPending }
+            let from = start + 4096 + gap
+            // The start of a sound takes a moment to be found.
+            let spoke = pair.b.rendered[(from + 24_000)..<(from + peers.count)].contains { $0 != 0 }
+            #expect(!spoke, "seed \(seed)")
         }
     }
 

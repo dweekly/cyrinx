@@ -149,8 +149,8 @@ typedef struct cyrinx_link_config {
     uint32_t struct_size;
     uint32_t abi_version;
     uint32_t bearer; /* CYRINX_LINK_BEARER_* */
-    /* The registered v2 profile this endpoint sends data with. With the COMPACT control frame, and if it
-     * listens for profile 14, it also sends some of a message with the shorter 17 or the sturdier 14, to a
+    /* The registered v2 profile this endpoint sends data with. With the MFSK bearer, and if it listens for
+     * profile 14, it also sends some of a message with the shorter 17 or the sturdier 14, to a
      * peer that says it reads them (docs/SESSION_MESSAGES.md, "The short data frame"). */
     uint32_t tx_profile_id;
     uint32_t rx_profile_id;            /* registered v2 profile this endpoint receives; a second one can be
