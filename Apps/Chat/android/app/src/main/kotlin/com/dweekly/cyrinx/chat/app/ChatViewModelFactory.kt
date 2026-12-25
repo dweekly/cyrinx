@@ -50,9 +50,10 @@ class ChatViewModelFactory(
             liveResultWriter = { name, json -> app != null && writeResult(app, name, json) },
             liveLog = { line -> Log.i(LOG_TAG, line) },
             liveBenchPicture = { name ->
-                if (app != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val size = ChatPictureImages.Size.entries.firstOrNull { it.name.lowercase() == liveBench?.pictureSize }
+                if (app != null && size != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     val file = Uri.fromFile(File(app.filesDir, name))
-                    ChatPictureImages.encode(app.contentResolver, file, ChatPictureImages.Size.SMALL)
+                    ChatPictureImages.encode(app.contentResolver, file, size)
                 } else {
                     null
                 }
