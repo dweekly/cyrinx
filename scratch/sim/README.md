@@ -59,8 +59,8 @@ From the repository root, with numpy, scipy and pytest in `.venv` and a C compil
 .venv/bin/python scratch/sim/replay.py check RECORDING_FOLDER /tmp/sim/replay.jsonl
 ```
 
-`conversation.py` manages about 6 conversations a minute on four cores, so its 40 rooms, moved five ways, take
-about half an hour. Use it for a change to the link or the session engine.
+`conversation.py` manages about 6 conversations a minute on four cores, so 40 rooms, held or moved six ways, take
+about 40 minutes. Use it for a change to the link or the session engine.
 
 Use `compare.py` for a change to the receiver. It uses rooms the studies do not report on; pass `--rooms`
 to choose others for a final check, so that a change is not judged on rooms it was tuned on.
