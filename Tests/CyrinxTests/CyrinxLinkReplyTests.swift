@@ -1,0 +1,55 @@
+import CCyrinx
+import Testing
+
+/// SIMULATED: an application that answers a picture, such as "it is good", within a moment of getting it.
+@Suite("Live link: an answer goes along with the receipt")
+struct CyrinxLinkReplyTests {
+    private func connected() throws -> LinkVirtualChannel {
+        let phone = { (config: inout cyrinx_link_config_t) in
+            ControlSound.byDefault.apply(&config)
+            config.max_message_bytes = 16_384
+            (config.tx_profile_id, config.rx_profile_id) = (14, 14)
+        }
+        let pair = try makeLinkPair(seed: 5, configureA: phone, configureB: phone)
+        pair.a.start()
+        pair.b.start()
+        try #require(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
+        return pair
+    }
+
+    private func ended(_ end: LinkEndpoint, _ direction: UInt32) -> Int {
+        end.terminal(direction: direction).count
+    }
+
+    @Test("Sent a tenth of a second after the message, it needs no turn of its own", arguments: [0, 1])
+    func anAnswer(sender: Int) throws {
+        let pair = try connected()
+        let (own, other) = sender == 0 ? (pair.a, pair.b) : (pair.b, pair.a)
+        own.send((0..<2_500).map { UInt8(truncatingIfNeeded: $0) })
+        try #require(pair.run(seconds: 30) { ended(other, CYRINX_LINK_DIRECTION_INBOUND) == 1 })
+        let arrived = pair.position
+        pair.run(seconds: 0.1) { false }
+        other.send([1, 2, 3])
+        try #require(pair.run(seconds: 30) { ended(own, CYRINX_LINK_DIRECTION_INBOUND) == 1 })
+        #expect(ended(own, CYRINX_LINK_DIRECTION_OUTBOUND) == 1)
+        let since = pair.sounds.filter { $0.from >= arrived }
+        #expect(since.count == 1 && since.first?.end == 1 - sender, "\(since)")
+    }
+
+    @Test("An application that does not answer is soon not waited for", arguments: [0, 1])
+    func noAnswer(sender: Int) throws {
+        let pair = try connected()
+        let own = sender == 0 ? pair.a : pair.b
+        var waits: [Int] = []
+        for message in 1...3 {
+            own.send((0..<2_500).map { UInt8(truncatingIfNeeded: $0 &+ message) })
+            try #require(pair.run(seconds: 30) { ended(own, CYRINX_LINK_DIRECTION_OUTBOUND) == message })
+            pair.run(seconds: 3) { false }
+            let data = try #require(pair.sounds.last { $0.end == sender && $0.to - $0.from > 57_600 })
+            let receipt = try #require(pair.sounds.first { $0.end != sender && $0.from >= data.to })
+            waits.append(receipt.from - data.to)
+        }
+        #expect(waits[2] < waits[0] && waits[2] < waits[1], "\(waits)")
+        #expect(waits[0] < 24_000, "\(waits)")
+    }
+}

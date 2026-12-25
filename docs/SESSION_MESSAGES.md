@@ -407,6 +407,12 @@ Receiving:
   counts as `blocks_duplicate`; copies within one frame count once. Blocks that
   fail validation count each time, as `messages_rejected`. A copy with different bytes ends the message `failed`
   with `BLOCK_CONFLICT` and clears its buffer.
+- When a data frame completes a message and this endpoint has the turn, it waits for the application's
+  answer before it sends the receipt: 4/3 of the turn guard, 0.2 s on the live link, or until a message is
+  queued. Then both go in one sound. After two messages without an answer it no longer waits, until the
+  application sends something. SIMULATED: a short answer to 10,800 bytes arrives 6.5 s after sending, before that
+  after 8.1 to 8.6; without an answer the receipt comes up to 0.06 s later. Two phones took 0.03 to 0.09 s to check
+  and unpack a picture.
 - When every segment is held, the SHA-256 prefix of the whole message is
   checked (`failed`, `INTEGRITY` if wrong); then a free mailbox slot takes a
   copy (`failed`, `MAILBOX_FULL` if none); only then is the transfer
