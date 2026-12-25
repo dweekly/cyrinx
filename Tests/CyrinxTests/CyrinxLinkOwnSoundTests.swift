@@ -241,6 +241,8 @@ struct CyrinxLinkOwnSoundTests {
             // The start of a sound takes a moment to be found.
             let spoke = pair.b.rendered[(from + 24_000)..<(from + peers.count)].contains { $0 != 0 }
             #expect(!spoke, "seed \(seed)")
+            let silent = pair.b.snapshot().transmissions
+            #expect(pair.run(seconds: 6) { pair.b.snapshot().transmissions > silent }, "it greets again")
         }
     }
 
