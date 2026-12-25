@@ -60,9 +60,20 @@ flags=(-Xcc -O2 -Xswiftc -O -Xswiftc -assert-config -Xswiftc Debug)
 
 # Building only the test product leaves out the example programs.
 swift build --product cyrinxPackageTests "${flags[@]}"
-swift test --skip-build "${flags[@]}" --xunit-output "$logs/xunit/TEST-root.xml" 2>&1 | tee "$log"
+# Tests with a time limit run by themselves, not in a queue with all the others.
+# shellcheck disable=SC2086 # one word per file
+timed="$(scripts/ci/timed-suites.sh $files)"
+rest=()
+: >"$log"
+if [ -n "$timed" ]; then
+    swift test --skip-build "${flags[@]}" --filter "$timed" --xunit-output "$logs/xunit/TEST-timed.xml" 2>&1 |
+        tee -a "$log"
+    rest=(--skip "$timed")
+fi
+swift test --skip-build "${flags[@]}" ${rest[@]+"${rest[@]}"} --xunit-output "$logs/xunit/TEST-root.xml" 2>&1 |
+    tee -a "$log"
 
-# One line for each test target, or one for all.
+# One line for each run and test target.
 ran="$(sed -nE 's/.*Test run with ([0-9]+) tests.*/\1/p' "$log" | awk '{ sum += $1 } END { print sum + 0 }')"
 if [ "$ran" -ne "$swift_testing" ]; then
     echo "expected $swift_testing Swift Testing tests to run (@Test in Tests), found $ran" >&2

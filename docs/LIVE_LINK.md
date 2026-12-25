@@ -114,7 +114,10 @@ which a full event queue can drop.
 
 Half-duplex. The engine decides turns; the link adds only a guard: it starts
 nothing while a receiver has found a preamble that is not its own (carrier
-sense) or within `turn_guard_ticks` after a frame. A frame still waiting when its
+sense) or within `turn_guard_ticks` after a frame. The engine is told of such a
+preamble and of about how long the frame will still take, and on a connection it
+decides what to send only after that ([SESSION_ENGINE.md](SESSION_ENGINE.md), "Listening first"). A frame
+still waiting when its
 connection ends is dropped, except a beacon or a close message: played minutes
 later, it could be mistaken for part of the next connection. So is a
 responder's frame that waited until it could no longer end inside the turn it

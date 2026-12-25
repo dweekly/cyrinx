@@ -44,7 +44,7 @@ fun StartScreen(
             )
             Text(
                 "Turn the media volume up and keep the two close together. You will hear chirps. " +
-                    "Connecting can take a minute or two, and does not always work. Leaving the app ends " +
+                    "Connecting usually takes less than half a minute, but does not always work. Leaving the app ends " +
                     "the session after about ten seconds.",
                 style = MaterialTheme.typography.bodyMedium,
             )

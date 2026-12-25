@@ -127,7 +127,7 @@ public final class LiveChatBenchDriver {
         if (c["captured_samples"] ?? 0) == 0 { return "no capture audio reached the link" }
         if (c["rendered_samples"] ?? 0) == 0 { return "the link rendered no audio" }
         if (c["transmissions"] ?? 0) == 0 && elapsed >= grace + 30 { return "the link transmitted nothing" }
-        // Discovery over the air took about 16 s on the bench; beacons come every 10 to 20 s.
+        // Beacons come every 2 to 8 s; discovery over the air took about 16 s with the older, longer ones.
         if d.peersHeard == 0 && d.connectionPeerIdHex == nil && elapsed >= grace + 60 {
             return "no peer heard in \(Int(elapsed)) s: tx \(c["transmissions"] ?? 0), frames received "
                 + "\(c["frames_received"] ?? 0), unparsed \(c["frames_unparsed"] ?? 0)"
