@@ -41,8 +41,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Create the Python environment
-        # The Macs' Python version, from the copies on the runner image. The system's is 3.12, and
-        # a file here once hid a module that is new in 3.14.
+        # From the copies on the runner image, whose own Python is 3.12. GitHub's Macs have a newer
+        # one, and a file here once hid a module that is new in 3.14.
         run: |
           pythons=(/opt/hostedtoolcache/Python/3.14.*/*/bin/python3)
           "${pythons[-1]}" --version
