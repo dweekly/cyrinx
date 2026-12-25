@@ -6,13 +6,12 @@ A phone played the same kinds of short messages with three open source sound mod
 phone recorded them. **This is real sound, but one garage, one placement and two phones lying still.** It was
 made by Cyrinx's own developers.
 
-- **Short messages: all three work, and Cyrinx is quickest.** Cyrinx read every 16- and 140-byte message at every
-  loudness, in both directions. ggwave missed a few, only at the loudest setting. For 140 bytes it needs 9.26 s of
-  sound, against 1.15 s for Cyrinx. aicodix/modem sent 128 bytes in 1.09 s and read all of them at the main
-  microphone, and half at the Pixel's second one.
-- **Under speech or music, Cyrinx's 16-byte sound held up best.** At a tenth of the programme's power it was read
-  every time, ggwave in 3 of 16 tries (7 at the Pixel's better microphone), and aicodix's
-  longer message in 3.
+- **Short messages played alone: all three work.** Cyrinx read every 16- and 140-byte message at every loudness, in
+  both directions. ggwave missed a few, only at the loudest setting. For 140 bytes it needs 9.26 s of sound, against
+  1.15 s for Cyrinx. aicodix/modem needs about as long as Cyrinx, 1.09 s for 128 bytes, and read all of them at the
+  main microphone, and half at the Pixel's second one.
+- **Under speech or music, Cyrinx's 16-byte sound held up best.** With the message about 10 dB below the programme, it
+  was read in 16 of 16 tries at the main microphone, ggwave in 3, and aicodix's longer message in 3.
 - **Bigger messages depend on the phone that plays.** Cyrinx's 2,816 bytes failed only at the quietest setting from
   the Moto. Its 5,376 bytes are not dependable here: 14 of 32 arrived whole. aicodix's 1,024 bytes were read every
   time from the Pixel and never from the Moto, and its 5,472 bytes never.
@@ -45,7 +44,9 @@ aicodix's QAM1024 is read from the sound files themselves, so its build works.
 
 ## Messages under speech or music
 
-The message was mixed into the programme and both came from the same phone. Each cell gives the messages read
+The message was mixed into the programme and both came from the same phone. The programme's level was set once for each
+14 s piece, and each modem always played at the same two points in it, so one may have met louder or quieter passages
+than another. Take the ratios as nominal. Each cell gives the messages read
 whole, of 8, with the message as loud as the programme, then 10 and 20 dB below it. Speech and music are added
 together, 4 tries each.
 
@@ -60,16 +61,18 @@ Speech was easier than music for most. The split is in the rows.
 
 ## How the loudness was matched
 
-- Every signal was given the same level by the K weighting of ITU-R BS.1770, which broadcasters use to compare
-  loudness, measured while it sounds. The loudest setting is as loud as the peakiest signal allows without clipping.
-  Less peaky signals could have been played louder than this test did.
+- Every signal was given the same level with the K weighting of ITU-R BS.1770, which broadcasters use, over the 20 ms
+  pieces in which it sounds. That is not the full broadcast measurement. At the loudest setting the peakiest signal
+  reaches 80% of full scale. Less peaky signals could have been played louder than this test did.
 - **They were equal in the files, not in the air.** At the listening phone aicodix arrived 1 to 10 dB weaker than
-  Cyrinx's short sound. The likely reason is that phone speakers are weak at the low pitches it uses, 0.3 to 2.7 kHz. That was
-  not tested. It is a real drawback on phones, but it says little about aicodix with a bigger speaker.
+  Cyrinx's short sound. Weak phone speakers at the
+  low pitches it uses, 0.3 to 2.7 kHz, may be the reason, but the test can't tell that from the microphones or the
+  room. It says little about aicodix with other devices.
 - From the loudest setting to the next, sounds fell by only 4 to 11 dB instead of 12, most of all
-  from the Pixel. The phones probably hold back loud sound. So the labels of the loudest two settings are nominal.
-- At the quietest setting the 16-byte Cyrinx sound still arrived 10 to 20 dB above the room's noise, by the same measure.
-  This garage was too quiet to find where the short messages stop working.
+  from the Pixel. The phones probably hold back loud sound. The next step fell short for some signals too, by up to 3 dB.
+  So all the loudness settings are nominal.
+- At the quietest setting the recording was still 10 to 20 dB louder while the 16-byte Cyrinx sound played than in the
+  quiet at its start, by the same measure. This garage was too quiet to find where the short messages stop working.
 
 ## The test
 

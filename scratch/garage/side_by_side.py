@@ -7,9 +7,10 @@
     side_by_side.py report ROWS                                                 prints the tables of a finished test
     side_by_side.py rehearse FOLDER                                             fakes the recordings, plays nothing
 
-Every signal is made equally loud: the K-weighted level of ITU-R BS.1770, applied to the 20 ms
-pieces in which the signal sounds. It is not the full broadcast measurement. All are then turned down together, in LEVELS steps, to find where each stops working. The phones
-stay at full media volume, and both microphones of the other phone record without processing.
+Every signal is made equally loud: the K-weighted level of ITU-R BS.1770, over the 20 ms pieces in which the signal
+sounds. That is not the full broadcast measurement. All are then turned down together, in LEVELS steps, to find where
+each stops working. The phones stay at full media volume, and both microphones of the other phone record without
+processing.
 
 With --codecs each recording is first compressed and decompressed as a whole, as a voice memo would be, with the
 settings named in scratch/sim/codec_study.py. Needs ffmpeg. A microphone that is only a copy is left out.
@@ -18,8 +19,9 @@ A label test plays short messages mixed into speech or music from the same phone
 
 Sounds go in pieces of about 16 s, the most the phone app plays at once. Each piece starts with a short chirp at a
 fixed level, which only tells `score` where the messages are: every decoder gets the same stretch of the recording,
-from 0.3 s before its message to 0.4 s after it, from each microphone alone. Messages and order are drawn from a
-fixed seed. (In the test of 2026-12-25 the order within a piece was still the same every time.) It needs a Python environment with ggwave.
+from 0.3 s before its message to 0.4 s after it, from each microphone alone. Messages and order come from a fixed
+seed. In the test of 2026-12-25 the order within a piece was still the same every time. It needs a Python environment
+with ggwave.
 """
 import argparse
 import gzip
