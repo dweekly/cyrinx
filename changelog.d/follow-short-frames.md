@@ -11,6 +11,6 @@
   it listens for several formats, that the sound has ended. SIMULATED, 40 rooms: 233
   of 240 frames of profile 17 arrived whole, against 201. Internal, and nothing asks
   for it yet ([docs/STREAM_RX.md](/docs/STREAM_RX.md)).
-- **Echoes of a short frame cost no more decoding.** After a frame that arrived whole,
-  a chirp in its first quarter of a second is passed over as an echo, unless a
-  microphone heard it louder.
+- **With one microphone, echoes of a short frame cost no more decoding.** After a frame
+  that arrived whole, a chirp in its first quarter of a second that is no louder is passed
+  over as an echo.

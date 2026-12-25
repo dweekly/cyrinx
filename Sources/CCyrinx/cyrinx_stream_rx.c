@@ -218,8 +218,8 @@ struct cyrinx_stream_rx {
     srx_located vain; /* its shape is the one that was tried */
     uint64_t last_frame_start;
     uint64_t last_frame_end;
-    uint64_t last_uncut;  /* samples from its start in which its sender cannot have begun another, or 0 */
-    double last_heard[2]; /* its chirp */
+    uint64_t last_uncut; /* samples from its start in which its sender cannot have begun another, or 0 */
+    double last_heard;   /* how loud the first microphone received its chirp */
     cyrinx_internal_stream_rx_cut_fn on_cut;
     void *on_cut_context;
     uint64_t suppressed_candidates;
@@ -1241,15 +1241,13 @@ static int srx_inside_last(const cyrinx_stream_rx_t *rx, uint64_t peak) {
     return rx->has_last_frame && peak >= rx->last_frame_start && peak + SRX_LEAD < rx->last_frame_end;
 }
 
-/* Whether a chirp can only be an echo of the frame delivered last: that one was whole, its sender cannot have
- * stopped before this chirp, this one comes no later than an echo can, and no microphone heard it louder.
- * Another sender's frame that begins there, and is no louder anywhere, has the first one on top of its
- * training symbols and cannot be read. What starts inside a frame that was read in part is not passed
- * over, since it can add to it: another microphone may hold a cleaner copy that starts there. */
+/* Whether a chirp can only be an echo of the frame delivered last: there is one microphone, that frame was
+ * whole, its sender cannot have stopped before this chirp, and this one comes no later than an echo can and
+ * is no louder. Another sender's frame that begins there has the first one on top of its training symbols and
+ * cannot be read. Two microphones can tell two senders apart, so there every chirp is tried. */
 static int srx_only_echo(const cyrinx_stream_rx_t *rx, const srx_located *frame) {
-    return rx->has_last_frame && frame->peak >= rx->last_frame_start &&
-           frame->peak - rx->last_frame_start < rx->last_uncut && frame->heard[0] <= rx->last_heard[0] &&
-           frame->heard[1] <= rx->last_heard[1];
+    return rx->channels == 1 && rx->has_last_frame && frame->peak >= rx->last_frame_start &&
+           frame->peak - rx->last_frame_start < rx->last_uncut && frame->heard[0] <= rx->last_heard;
 }
 
 /* Go on from the chirp just located without trying it. */
@@ -1271,7 +1269,9 @@ static void srx_mark_others(cyrinx_stream_rx_t *rx, uint32_t valid) {
         srx_located *frame = &rx->waiting[i];
         if (srx_inside_last(rx, frame->peak)) {
             frame->quiet = 1;
-            if (srx_only_echo(rx, frame)) {
+            if (srx_only_echo(rx, frame) || (rx->last_uncut > 0 && frame->peak - start < SRX_TRAINING)) {
+                /* This is its echo, and has nothing to add. After a frame that was read in part it can: the
+                 * other microphone may hold a cleaner copy that starts there. */
                 srx_give_up(rx, frame);
             }
         } else if (valid > 0 && frame->peak < start &&
@@ -1508,7 +1508,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
     if (rx->shape_count > 1 && valid == shape->n_blocks) {
         rx->last_uncut = shape->certain < SRX_ECHO_SPAN ? shape->certain : SRX_ECHO_SPAN;
     }
-    memcpy(rx->last_heard, frame->heard, sizeof(rx->last_heard));
+    rx->last_heard = frame->heard[0];
     rx->last_shape = index;
     memcpy(rx->last_payload, payload, (size_t)shape->payload_bytes);
     memcpy(rx->last_validity, validity, shape->n_blocks);

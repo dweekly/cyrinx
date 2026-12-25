@@ -181,10 +181,10 @@ a cleaner copy.
 An echo costs computing too, so the receiver leaves alone what can only be one.
 When every block of a frame is valid, at least as many coded bits arrived as
 there are data bits, so the sender cannot have broken it off before that point
-(profile 17: 0.9 of its 1.4 seconds). A chirp before it, and at most a
-quarter of a second after the frame's own, is not tried. There is one exception:
-a chirp that a microphone heard louder than the frame's own is another
-sender's, whose frame that microphone may hold.
+(profile 17: 0.9 of its 1.4 seconds). With one microphone, a chirp before it, at most a
+quarter of a second after the frame's own and no louder, is not tried. Two
+microphones can tell two senders apart even when the second is quieter on both,
+so there it is.
 
 The caller can mark profiles whose frames are to be decoded again with the
 echo-following receiver (`docs/DESK_PROFILES.md`) when their own leaves blocks
