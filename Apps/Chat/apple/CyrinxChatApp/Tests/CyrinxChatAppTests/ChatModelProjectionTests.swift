@@ -336,6 +336,7 @@ struct ChatModelProjectionTests {
             ("peerSilenceTimeout", "Peer stopped responding. Move the devices closer and reconnect."),
             ("userInitiated", "Disconnected."),
             ("stopped", "Session ended."),
+            ("remoteClose", "The other device ended the chat."),
             ("peerLost", "Peer lost."),
             ("somethingTotallyUnknown", "somethingTotallyUnknown"),
         ]

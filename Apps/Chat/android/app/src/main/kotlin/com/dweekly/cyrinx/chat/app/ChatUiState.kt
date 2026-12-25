@@ -131,6 +131,10 @@ data class ChatUiState(
     /** Live mode before the microphone and speaker are open: nothing is heard yet. An earlier session may
      * still be using them. */
     val gettingReady: Boolean = false,
+    /** The device that is connected now. */
+    val currentPeerIdHex: String? = null,
+    /** The device that the person writes to: the first one, until they choose to write to another. */
+    val chatPeerIdHex: String? = null,
     /** Pictures of this conversation, sent and received, in the order they appeared; not part of
      * [messages] because one picture is many messages. See [ChatPictures]. */
     val pictureRows: List<ChatPictureExchange.Row> = emptyList(),
@@ -142,11 +146,23 @@ data class ChatUiState(
             liveTransport &&
                 (clientFailedReason != null || (connection as? ChatConnectionState.Disconnected)?.reason in ENDED)
 
+    /** Another device than the one the person was writing to has connected. A message begun before must not
+     * go there unasked. A device whose app was started anew counts as another. */
+    val otherDeviceConnected: Boolean
+        get() = currentPeerIdHex != null && currentPeerIdHex != chatPeerIdHex
+
+    /** Whether the conversation is on the screen rather than the list of devices. What was said by sound stays
+     * readable after the connection has ended. */
+    val showsConversation: Boolean
+        get() =
+            connection !is ChatConnectionState.Disconnected ||
+                (liveTransport && (messages.isNotEmpty() || pictureRows.isNotEmpty()))
+
     /** The devices to offer: none once the session has ended, because connecting could only fail. */
     val offeredPeers: List<ChatPeer>
         get() = if (liveEnded) emptyList() else peers
 
-    /** What the empty device list says. */
+    /** What the empty device list says, and the conversation while no device is connected. */
     val waitingText: String
         get() =
             when {
