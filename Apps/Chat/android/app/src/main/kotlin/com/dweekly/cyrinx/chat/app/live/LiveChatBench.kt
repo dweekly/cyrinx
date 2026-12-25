@@ -22,8 +22,9 @@ import org.json.JSONObject
  *
  * With `chat.live.sendCard` and `chat.live.sendPicture` (the name of a picture in the app's files
  * directory) it then sends a made-up contact card and that picture at the smallest size, each once the
- * one before has ended. `chat.live.expect` says how many things have to arrive here. The result's
- * `timeline` has the times of each, by this phone's own clock.
+ * one before has ended and `chat.live.pause` milliseconds (0) have passed. `chat.live.expect` says how
+ * many things have to arrive here. The result's `timeline` has the times of each, by this phone's own
+ * clock, and the size of a picture.
  */
 class LiveChatBench(
     val sendText: String?,
@@ -38,6 +39,8 @@ class LiveChatBench(
     private val sendPicture: String? = null,
     /** Messages and pictures to wait for. */
     private val expect: Int = 1,
+    /** Between the end of one step and the next. */
+    private val pauseMs: Int = 0,
 ) {
     /** The view model's ways to send. Each returns the id of the row it made, or null when refused. */
     interface Sender {
@@ -54,11 +57,13 @@ class LiveChatBench(
         var seen: Double? = null
         var ended: Double? = null
         var state = "refused"
+        var bytes: Int? = null
 
         fun json(): JSONObject =
             JSONObject().put("what", what).put("direction", if (outgoing) "outgoing" else "incoming")
                 .put("asked_s", asked ?: JSONObject.NULL).put("seen_s", seen ?: JSONObject.NULL)
                 .put("ended_s", ended ?: JSONObject.NULL).put("state", state)
+                .put("bytes", bytes ?: JSONObject.NULL)
     }
 
     /** Fills in the times that [s] shows for the first time. */
@@ -83,6 +88,7 @@ class LiveChatBench(
                 }
             val name = if (state is Picture.Sending) state.state.name.lowercase() else state.toString().lowercase()
             note(p.id, "picture", p.direction, name, ended)
+            items[p.id]?.bytes = p.totalLength
         }
     }
 
@@ -133,7 +139,8 @@ class LiveChatBench(
             observe(s, items, elapsed())
             // A refused step (no id) has ended, and failed.
             val lastEnded = sentIds.isEmpty() || sentIds.last().let { it == null || items[it]?.ended != null }
-            if (lastEnded && sentIds.size < steps.size && s.connection == ChatConnectionState.Connected) {
+            val paused = lastEnded && elapsed() - (items[sentIds.lastOrNull()]?.ended ?: -1e9) >= pauseMs / 1e3
+            if (paused && sentIds.size < steps.size && s.connection == ChatConnectionState.Connected) {
                 val (what, step) = steps[sentIds.size]
                 val asked = elapsed()
                 val id = step()
@@ -254,6 +261,7 @@ class LiveChatBench(
         const val SEND_CARD = "chat.live.sendCard"
         const val SEND_PICTURE = "chat.live.sendPicture"
         const val EXPECT = "chat.live.expect"
+        const val PAUSE = "chat.live.pause"
 
         /** Made up: whoever is in earshot can receive it. */
         private val CARD =
@@ -275,6 +283,7 @@ class LiveChatBench(
                 text, result, seconds, resultRejected = requested != null && result == null,
                 sendCard = get(SEND_CARD) == "1", sendPicture = get(SEND_PICTURE),
                 expect = get(EXPECT)?.toIntOrNull()?.coerceIn(0, 100) ?: 1,
+                pauseMs = get(PAUSE)?.toIntOrNull()?.coerceIn(0, 60_000) ?: 0,
             )
         }
     }
