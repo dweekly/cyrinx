@@ -30,8 +30,9 @@ but have never been tried with real sound. You do not choose signal formats: the
 `SoundLink.swift` from an earlier version of this guide, the library replaces it.
 
 **It is not instant.** Two still phones in one garage needed about 12 seconds from the start until both first
-texts were confirmed. In separate conversations, a text took about 3 seconds. A small picture takes roughly 10 to 25 seconds, in
-simulation. Other rooms may be slower, so let people see that your app is still trying.
+texts were confirmed. In separate conversations, a text took about 3 seconds. The sample chat app needed 13 to 18
+seconds for a picture of at most 5,361 bytes. In simulation, a message of 10,000 bytes takes about 10 seconds from
+a Mac and 24 from a phone. Other rooms may be slower, so let people see that your app is still trying.
 [All the times](#how-long-a-message-takes) are further down.
 
 ## Before you ship it
@@ -154,9 +155,10 @@ The loop ends when the messenger has stopped, by your button, by itself, or beca
 
 **4. Look at how each message ended.** Every message that `send` accepts gets exactly one outcome:
 
-- `delivered`: the other device confirmed that it has the whole message. That does not say that its app saved
+- `delivered`: the other device confirmed that it accepted the whole message. That does not say that its app saved
   it or that anybody saw it, and a confirmation can be faked.
-- `notDelivered`: the other device does not have all of it. You can send it again.
+- `notDelivered`: delivery failed, as far as this device can tell. You can send it again, but if the connection
+  has ended, the next one may be with somebody else.
 - `unconfirmed`: it may have arrived. Sending it again could deliver it twice, so put an identifier in your
   messages if that would matter.
 - `cancelled`: it was given up before any of it was played.
@@ -292,16 +294,39 @@ library listens for Macs too. What that difference does to the times was not mea
 sound in another room or with moving devices, or exchanged messages with a Mac using it. An earlier version of the
 sound was played between a Mac and phones, and the recordings were decoded afterwards.
 
-Longer messages have only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
+On 2026-12-25 the sample chat app, which also runs on the live link, was tried in six runs between the
+same two phones in a garage, at full volume and with nobody handling them. The distance and the background noise
+were not recorded. In each, one phone sent a text, a made-up contact card and a
+small picture, each as soon as the one before was confirmed. Each phone was the sender three times. All 18 messages
+were confirmed ([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
+
+| Measured, in seconds, lowest to highest | From sending to seen on the other phone | From sending to confirmed |
+|---|---|---|
+| A text of about 70 bytes, 6 runs | 1.7 to 1.9 | 3.1 to 3.4 |
+| A contact card of 114 bytes, 6 runs | 1.7 to 8.5 | 3.0 to 10.0 |
+| A picture of at most 5,361 bytes, from the phone that opened the connection, 3 runs | 10.4 to 10.5 | 12.7 to 13.0 |
+| The same from the other phone, 3 runs | 15.2 to 15.9 | 17.6 to 18.2 |
+
+A picture counts as confirmed when the other app says that it has checked and opened it. The pictures' real sizes
+were not recorded, only the limit they had to fit. The sizes of the text and the card include the 34 bytes that the
+chat app adds to each message; a picture needs 95 more than its own size. "Seen" compares two phones' clocks, matched
+to within 0.08 seconds.
+
+Cards and pictures took longer whenever the other phone had opened the connection. The reason was not measured. It is
+probably that the two phones take turns, and the one that opened the connection hands them out. Nobody has tried this with phones in the hand, in a noisy
+room, with a larger picture, or with a Mac.
+
+Larger messages, and a Mac at one end, have only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
 of a second of delay in each direction. Expect real rooms to be slower. These are 30 simulated runs for each
-figure, on 2026-12-24, with the formats that the library uses
+figure, on 2026-12-24, with the formats that the library uses. They stop at the link's receipt, so they leave out
+the chat app's own check of a picture
 ([program and every run](../scratch/message_times/README.md)):
 
 | Simulated, median (range), in seconds | Mac to phone | Phone to Mac |
 |---|---|---|
 | A contact card (90 bytes), from connected to confirmed | 3.2 (3.2 to 3.2) | 3.2 (3.2 to 3.2) |
 | A long text (300 bytes), the same | 10.2 (7.6 to 10.2) | 10.4 (7.9 to 10.4) |
-| A small picture (10,000 bytes), the same | 10.2 (7.6 to 10.2) | 23.5 (20.9 to 23.5) |
+| 10,000 bytes, such as a small picture, the same | 10.2 (7.6 to 10.2) | 23.5 (20.9 to 23.5) |
 
 Connecting took 4 to 13 seconds in most of those runs. The longest took 35.
 
@@ -333,10 +358,11 @@ page](LIVE_LINK.md#bearer-mapping-and-airtime) explains the two sounds and how t
 A `SoundMessenger` message can have up to 32,768 bytes. For more, raise `maxMessageBytes` on both devices, to
 at most 65,536.
 
-The sample chat apps can send small pictures, in simulation so far: no picture has crossed the air yet, and
-the iPhone app has only a simulated chat. They shrink each picture to one of three sizes, at most 5,361,
-10,817 or 32,451 bytes, send large ones in parts, and check what arrives before showing it. The smallest
-needs one 4-second data sound from a Mac and two from a phone. The
+The sample chat apps can send small pictures; the iPhone app has only a simulated chat. They shrink each
+picture to one of three sizes and check what arrives before showing it. From a phone the sizes are at most
+5,361, 10,817 or 32,451 bytes, and the largest goes in up to three parts. A Mac's data sounds hold more, so from there
+they are at most 10,321, 20,737 or 31,153 bytes, each in one part. A picture
+that fills the smallest size needs one 4-second data sound from a Mac and two from a phone. The
 [picture format](../Apps/Chat/ENVELOPE.md#12-picture-part-body-kind-0x03) and
 [more times](../Apps/Chat/LIVE.md#pictures) are written down if you want to do the same.
 

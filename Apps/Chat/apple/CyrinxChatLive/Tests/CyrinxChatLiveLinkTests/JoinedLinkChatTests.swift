@@ -21,6 +21,7 @@ struct JoinedLinkChatTests {
         #expect(LinkConstants.eventCommandRejected == CYRINX_LINK_EVENT_COMMAND_REJECTED)
         #expect(LinkConstants.eventEventsLost == CYRINX_LINK_EVENT_EVENTS_LOST)
         #expect(LinkConstants.connectionEstablishing == CYRINX_LINK_CONNECTION_ESTABLISHING)
+        #expect(LinkConstants.reasonNotConnected == CYRINX_LINK_REASON_NOT_CONNECTED)
         #expect(LinkConstants.connectionActive == CYRINX_LINK_CONNECTION_ACTIVE)
         #expect(LinkConstants.connectionClosed == CYRINX_LINK_CONNECTION_CLOSED)
         #expect(LinkConstants.connectionFailed == CYRINX_LINK_CONNECTION_FAILED)
@@ -79,8 +80,10 @@ struct JoinedLinkChatTests {
         let da = a.diagnostics()
         let db = b.diagnostics()
         await a.stop()
+        let told = await waitFor(seconds: 60) { b.connectionState == .disconnected(reason: "remoteClose") }
         await b.stop()
         pair.stop()
+        #expect(told, "the other end learns that this one ended")
         try #require(done, "both messages ended and both arrived")
         #expect(da.outbound.map(\.status) == ["delivered"])
         #expect(db.outbound.map(\.status) == ["delivered"])
@@ -117,7 +120,7 @@ struct JoinedLinkChatTests {
             .appendingPathComponent("../../../../fixtures/picture-16x12.jpg").standardized
         let jpeg = try Data(contentsOf: fixture)
         // One full part of a Mac and a short one.
-        let data = jpeg.dropLast(2) + Data(repeating: 0x55, count: 22_000) + jpeg.suffix(2)
+        let data = jpeg.dropLast(2) + Data(repeating: 0x55, count: 32_000) + jpeg.suffix(2)
         let picture = ChatPicture(
             id: Data(repeating: 9, count: 16), digest: Data(SHA256.hash(data: data)), width: 16, height: 12, data: data)
         let deadline = Date().addingTimeInterval(150)

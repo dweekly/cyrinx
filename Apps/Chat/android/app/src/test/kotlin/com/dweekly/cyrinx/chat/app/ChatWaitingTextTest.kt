@@ -18,6 +18,7 @@ class ChatWaitingTextTest {
         }
         assertTrue(live(null).copy(clientFailedReason = "transportFault").liveEnded)
         assertTrue("ended" in live("stopped").waitingText)
+        assertTrue("ended" in live("stopped").copy(gettingReady = true).waitingText)
     }
 
     @Test
@@ -32,6 +33,7 @@ class ChatWaitingTextTest {
         for (reason in listOf(null, "timeout", "remoteClose", "peerExpired")) {
             assertFalse("$reason", live(reason).liveEnded)
             assertTrue("Listening" in live(reason).waitingText)
+            assertEquals("Getting ready…", live(reason).copy(gettingReady = true).waitingText)
         }
     }
 

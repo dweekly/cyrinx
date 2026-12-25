@@ -60,8 +60,8 @@ From the repository root, with numpy, scipy and pytest in `.venv` and a C compil
 .venv/bin/python scratch/sim/replay.py check RECORDING_FOLDER /tmp/sim/replay.jsonl
 ```
 
-`conversation.py` manages about 6 conversations a minute on four cores, so its 40 rooms, moved five ways, take
-about half an hour. Use it for a change to the link or the session engine.
+`conversation.py` manages about 6 conversations a minute on four cores, so 40 rooms, held or moved six ways, take
+about 40 minutes. Use it for a change to the link or the session engine.
 
 `speed_check.py run FOLDER` plays 24 such conversations in about three minutes and fails if messages take
 clearly longer than the times in `speed_check.json`, or get lost. `.github/workflows/message-speed.yml` runs it
