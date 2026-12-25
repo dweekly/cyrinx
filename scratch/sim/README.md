@@ -62,6 +62,11 @@ From the repository root, with numpy, scipy and pytest in `.venv` and a C compil
 `conversation.py` manages about 6 conversations a minute on four cores, so its 40 rooms, moved five ways, take
 about half an hour. Use it for a change to the link or the session engine.
 
+`speed_check.py run FOLDER` plays 24 such conversations in about three minutes and fails if messages take
+clearly longer than the times in `speed_check.json`, or get lost. `.github/workflows/message-speed.yml` runs it
+after every merge that changes the C core. When a change is meant to alter the times, store the new ones with
+`speed_check.py store FOLDER` in the same pull request.
+
 Use `compare.py` for a change to the receiver. It uses rooms the studies do not report on; pass `--rooms`
 to choose others for a final check, so that a change is not judged on rooms it was tuned on.
 

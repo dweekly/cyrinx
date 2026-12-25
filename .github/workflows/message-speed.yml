@@ -1,0 +1,57 @@
+# Are messages between two phones still as fast and as sure as they were? SIMULATED.
+#
+# Two copies of the C link hold conversations in made-up rooms, and the time from pressing send to
+# confirmed is compared with scratch/sim/speed_check.json. scratch/sim/speed_check.py says how it judges.
+# It runs after a merge that changes the C core, not on the pull request, which has enough to wait for.
+# To try a branch before merging, start it by hand on that branch, or run the script locally. A pull
+# request that changes the check itself, or its stored times, does run it.
+name: message-speed
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Sources/CCyrinx/**'
+      - 'scratch/sim/**'
+      - '.github/workflows/message-speed.yml'
+  pull_request:
+    paths:
+      - 'scratch/sim/speed_check.py'
+      - 'scratch/sim/speed_check.json'
+      - '.github/workflows/message-speed.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # As in linux-gates.yml: on main a started run finishes and only the newest merge waits.
+  group: >-
+    message-speed-${{ github.event.pull_request.number
+    || (github.event_name == 'push' && github.run_attempt == 1 && github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  conversations:
+    name: Message speed and delivery in simulated rooms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Create the Python environment
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet --disable-pip-version-check -r scripts/ci/requirements-research.txt
+          nproc
+      - name: Play the conversations and judge them
+        run: .venv/bin/python scratch/sim/speed_check.py run artifacts/message-speed
+      - name: Keep every conversation's times
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: message-speed
+          path: artifacts/message-speed/
+          retention-days: 14
