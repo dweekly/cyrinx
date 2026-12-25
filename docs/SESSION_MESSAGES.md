@@ -184,7 +184,7 @@ Short text, 11 to 248 bytes, capability, text or long-text class:
 | 0 | version 2 \| type 11 |
 | 1 | association id, u24, never 0 |
 | 4 | message id, u16; its low 15 bits never 0 |
-| 6 | flags: bit 0 reliable, other bits zero |
+| 6 | flags: bit 0 reliable; bit 1 sent without a turn ([Speaking up](/docs/SESSION_ENGINE.md)); other bits zero |
 | 7 | the message's length in bytes, u8, never 0 |
 | 8 | the message |
 | 8 + n | CRC-16/CCITT-FALSE of the service id, then every byte before it |

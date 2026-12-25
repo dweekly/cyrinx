@@ -185,10 +185,11 @@ typedef struct session_connection {
     uint64_t floor_from;        /* responder: may speak without a grant from here on; 0 when it may not */
     struct {
         uint64_t at;       /* a sound was reported here */
-        uint64_t before;   /* and floor_from was this until then */
-    } floor_put_off[8];    /* since floor_from was set, oldest first; one lost only makes us wait longer */
-    uint32_t floor_puts;   /* entries used */
+        uint64_t before;   /* and floor_from, or an initiator's reclaim_at, was this until then */
+    } put_off[8];          /* since that was set, oldest first; one lost only makes us wait longer */
+    uint32_t puts;         /* entries used */
     bool spoke_up;         /* responder: this turn was taken that way */
+    uint64_t lent_at;      /* initiator: the grant in force had gone out */
     uint64_t reclaim_by;   /* initiator: the latest reclaim_at can be put off to, when the lease is over */
     uint64_t partial_from; /* initiator: took a turn back early: until here the peer may still be using it */
     uint8_t speak_ups;     /* responder: times it did since it last heard the peer */
@@ -491,6 +492,8 @@ uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
 void session_connection_sound(cyrinx_session_engine_t *session);
 /* The message of `airtime` just read came from neither the peer nor us. */
 void session_connection_stranger(cyrinx_session_engine_t *session, uint32_t sender, uint32_t airtime);
+/* A short text of this connection was read that its sender had no turn for. */
+void session_connection_unlent(cyrinx_session_engine_t *session);
 /* `wire_id` was heard giving a turn to somebody else, so it is connected: ask it
  * no more. The attempt ends at once, or, as it may have accepted a request that is
  * already sent, when that can no longer be answered. The host learns of it again

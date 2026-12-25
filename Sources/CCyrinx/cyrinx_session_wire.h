@@ -60,6 +60,9 @@
 
 /* A short text: 8 bytes of header, the message and a CRC-16. */
 #define SESSION_WIRE_TEXT_HEADER 8u
+#define SESSION_TEXT_RELIABLE 0x01u
+#define SESSION_TEXT_UNLENT                                                                                  \
+    0x02u /* sent without a turn: whoever sent it had read no grant it had not returned */
 #define SESSION_WIRE_TEXT_OVERHEAD (SESSION_WIRE_TEXT_HEADER + 2u)
 
 /* Acknowledgements (C3-22): a 13-byte header and trailer around 0 to 51
@@ -120,6 +123,7 @@ typedef struct session_announce {
     uint32_t association;  /* 24 bits, never 0 */
     uint16_t message_id;   /* never 0 */
     bool reliable;         /* a receipt is required (C3-22) */
+    bool unlent;           /* short text: SESSION_TEXT_UNLENT */
     uint32_t length;       /* message bytes, 1 to SESSION_ANNOUNCE_LENGTH_MASK */
     uint8_t segment_bytes; /* every segment but the last, never 0 */
     uint8_t digest[4];     /* the first four bytes of the message's SHA-256 */

@@ -176,7 +176,8 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         var malformed = [makeText(tag: tag, id: 0x8001, []), makeText(tag: 0, id: 0x8001, [1])]
         malformed.append(makeText(tag: tag, id: 0x8001, [1, 2], length: 1))
         malformed.append(makeText(tag: tag, id: 0x8001, [1, 2], length: 3))
-        malformed.append(makeText(tag: tag, id: 0x8001, [1], flags: 2))
+        malformed.append(makeText(tag: tag, id: 0x8001, [1], flags: 4))
+        malformed.append(makeText(tag: tag, id: 0x8001, [1], flags: 0x81))
         malformed.append(makeText(tag: tag, id: 0x8001, [1], service: 9))
         malformed.append(makeText(tag: tag, id: 0x8000, [1]))
         for bytes in malformed { link.inject(1, control: bytes) }

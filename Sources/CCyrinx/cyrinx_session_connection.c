@@ -1107,47 +1107,83 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
     }
 }
 
+/* When this endpoint speaks next if the peer stays silent: a responder without a
+ * grant, or an initiator that takes back the turn it lent. NULL when it waits for neither. */
+static uint64_t *silence_ends(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (conn->floor_from != 0) {
+        return &conn->floor_from;
+    }
+    bool lent = conn->role == CYRINX_SESSION_ROLE_INITIATOR && conn->turn == CYRINX_SESSION_TURN_REMOTE &&
+                conn->reclaim_at != UINT64_MAX;
+    return speaks_up(session) && lent ? &conn->reclaim_at : NULL;
+}
+
 /* Sound was heard, read or not. It may be the peer's: leave room for the rest of
  * its turn. For a responder, the peer's own frame, once read, then closes the
  * channel until the next return. */
 void session_connection_sound(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
+    uint64_t *moment = silence_ends(session);
     uint64_t quiet = session_add_ticks(session->busy_until, session_answer_ticks(session));
-    if (conn->floor_from != 0 && quiet > conn->floor_from) {
-        const uint32_t kept = sizeof(conn->floor_put_off) / sizeof(conn->floor_put_off[0]);
-        if (conn->floor_puts == kept) {
-            memmove(&conn->floor_put_off[0], &conn->floor_put_off[1],
-                    (kept - 1u) * sizeof(conn->floor_put_off[0]));
-            conn->floor_puts--;
-        }
-        conn->floor_put_off[conn->floor_puts].at = session->now;
-        conn->floor_put_off[conn->floor_puts++].before = conn->floor_from;
-        conn->floor_from = quiet;
+    if (moment == &conn->reclaim_at && quiet > conn->reclaim_by) {
+        quiet = conn->reclaim_by;
     }
-    if (speaks_up(session) && conn->turn == CYRINX_SESSION_TURN_REMOTE && conn->reclaim_at != UINT64_MAX &&
-        quiet > conn->reclaim_at) {
-        conn->reclaim_at = quiet < conn->reclaim_by ? quiet : conn->reclaim_by;
+    if (moment == NULL || quiet <= *moment) {
+        return;
     }
+    const uint32_t kept = sizeof(conn->put_off) / sizeof(conn->put_off[0]);
+    if (conn->puts == kept) {
+        memmove(&conn->put_off[0], &conn->put_off[1], (kept - 1u) * sizeof(conn->put_off[0]));
+        conn->puts--;
+    }
+    conn->put_off[conn->puts].at = session->now;
+    conn->put_off[conn->puts++].before = *moment;
+    *moment = quiet;
 }
 
 /* Nobody follows a stranger's message with an answer to us, so what was reported
- * while it lasted does not put off speaking up. What was reported before it began
- * does, as it was another sound. A host that reports a sound the moment it begins
- * and reads it late gains nothing here; the live link reports a frame well after
- * its first sample and reads it at its last. */
+ * while it lasted does not put off speaking up or taking a turn back. What was
+ * reported before it began does, as it was another sound. An initiator still leaves
+ * the peer time to begin an answer that waited for the stranger to finish. A host that
+ * reports a sound the moment it begins and reads it late gains nothing here; the live
+ * link reports a frame well after its first sample and reads it at its last. */
 void session_connection_stranger(cyrinx_session_engine_t *session, uint32_t sender, uint32_t airtime) {
     session_connection_t *conn = &session->conn;
-    if (conn->floor_from == 0 || sender == conn->peer_wire_id) {
+    uint64_t *moment = silence_ends(session);
+    if (moment == NULL || sender == conn->peer_wire_id) {
         return;
     }
     uint32_t i = 0;
-    while (i < conn->floor_puts && session->now - conn->floor_put_off[i].at > airtime) {
+    while (i < conn->puts && session->now - conn->put_off[i].at > airtime) {
         i++;
     }
-    if (i < conn->floor_puts) {
-        conn->floor_from = conn->floor_put_off[i].before;
-        conn->floor_puts = i;
+    if (i == conn->puts) {
+        return;
     }
+    uint64_t back = conn->put_off[i].before;
+    if (moment == &conn->reclaim_at) {
+        uint64_t held_up = session_add_ticks(session->now, 2u * session->lbt_guard_ticks);
+        back = back > held_up ? back : held_up;
+    }
+    *moment = back < *moment ? back : *moment;
+    conn->puts = i;
+}
+
+/* The peer sent a text without a turn, so it had not read a grant of ours when it
+ * began: one still out is lost. Unless the two crossed: then it goes on right after its
+ * text, and is left the time to begin. */
+void session_connection_unlent(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    uint64_t *moment = silence_ends(session);
+    if (moment != &conn->reclaim_at) {
+        return;
+    }
+    uint64_t begin = 2u * session->lbt_guard_ticks;
+    bool crossed = session->now < session_add_ticks(conn->lent_at, session->text_airtime_ticks + begin);
+    uint64_t back = crossed ? session_add_ticks(session->now, begin) : session->now;
+    *moment = back < *moment ? back : *moment;
+    conn->puts = 0;
 }
 
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session) {
@@ -1174,7 +1210,7 @@ static bool floor_open(const cyrinx_session_engine_t *session) {
  * sound. What was heard before our frame is over. */
 static uint64_t floor_after(cyrinx_session_engine_t *session, uint64_t wait) {
     uint64_t from = session_add_ticks(session->now, wait);
-    session->conn.floor_puts = 0;
+    session->conn.puts = 0;
     uint64_t quiet = session->heard_in_tx > session->now
                          ? session_add_ticks(session->heard_in_tx, session_answer_ticks(session))
                          : 0u;
@@ -1382,6 +1418,7 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
          * latency) and its return ends inside the lease; the return is
          * decoded here by one more latency bound. Reclaiming earlier would
          * supersede a return still on its way. */
+        conn->lent_at = session->now;
         conn->reclaim_by = session_add_ticks(
             session->now, session_add_ticks(conn->granted_lease, 2u * session->turn_latency_ticks + 1u));
         conn->reclaim_at = conn->reclaim_by;
