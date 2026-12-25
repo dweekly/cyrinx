@@ -23,6 +23,7 @@
 
 /* At most 2^3 messages in a row go without the host's own frames before those are tried again. */
 #define OWN_FAILURES_MAX 4u
+#define REMINDERS_MAX 4u /* turns in a row in which a receiver says again what is missing */
 
 typedef session_transfer_t transfer_t;
 
@@ -697,6 +698,24 @@ void session_transfer_turn_renewed(cyrinx_session_engine_t *session) {
     session->msg.acked_this_turn = session->msg.acked_this_turn && session->msg.ack_sent > 0;
 }
 
+/* A turn that arrives while a reliable message is incomplete, with nothing heard of it since our
+ * last acknowledgement: what came before the turn was probably lost. Say again what is missing, or
+ * its sender has to spend a turn on asking. It counts like that announcement and keeps the
+ * message as long, but not without end: the sender may have dropped it. A turn taken without a grant carries
+ * no acknowledgement. */
+static void remind_missing(cyrinx_session_engine_t *session) {
+    session_messages_t *msg = &session->msg;
+    if (msg->rx_valid && msg->rx.reliable && !msg->ack_due && !session->conn.spoke_up &&
+        msg->rx_reminders < REMINDERS_MAX) {
+        msg->rx_reminders++;
+        msg->ack_due = true;
+        if (msg->rx_repeats < session->max_rounds) {
+            msg->rx_repeats++;
+            msg->rx_last_at = session->now;
+        }
+    }
+}
+
 void session_transfer_turn_started(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
     msg->planned = false;
@@ -712,6 +731,7 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session) {
     msg->acked_this_turn = false;
     msg->grace_this_turn = false;
     msg->ack_sent = 0;
+    remind_missing(session);
     /* A responder whose turn (after acknowledgements it owes) cannot carry
      * an announcement and a frame
      * returns it with the pending flag. When the turn that follows (the
@@ -1481,6 +1501,7 @@ static void rx_clear(cyrinx_session_engine_t *session) {
     msg->rx_segments = 0;
     msg->rx_transfer = 0;
     msg->rx_last_at = 0;
+    msg->rx_reminders = 0;
 }
 
 /* End the inbound message in progress, if it has a record. */
@@ -1522,6 +1543,7 @@ static bool receive_announce(cyrinx_session_engine_t *session, const session_ann
             /* Its sender still tries. Not without end: a sender that never gets a
              * block through runs out of rounds, and this must not outlast it. */
             msg->rx_repeats++;
+            msg->rx_reminders = 0;
             msg->rx_last_at = session->now;
             tries = true;
         }
@@ -1560,6 +1582,7 @@ static bool receive_announce(cyrinx_session_engine_t *session, const session_ann
     msg->rx_segments = segments;
     msg->rx_last_at = session->now;
     msg->rx_repeats = 0;
+    msg->rx_reminders = 0;
     msg->done_valid = false; /* its sender moved on: never answer a later reuse of that id */
     msg->ack_due = msg->ack_due || announce->reliable;
     return true;
@@ -1914,6 +1937,7 @@ static void rx_progressed(cyrinx_session_engine_t *session) {
     }
     msg->rx_last_at = session->now;
     msg->rx_repeats = 0;
+    msg->rx_reminders = 0;
     if (transfer->done < transfer->segments) {
         publish(session, transfer); /* receiving, with progress */
         return;
