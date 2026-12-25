@@ -177,7 +177,8 @@ final class LinkVirtualChannel {
 
     let a: LinkEndpoint
     let b: LinkEndpoint
-    let options: Options
+    /// May change on the way, as when a device is moved.
+    var options: Options
     private var rng: UInt64
     /// Seeded unit-variance Gaussian noise, read at a different offset for each direction.
     private var noise: [Float] = []
