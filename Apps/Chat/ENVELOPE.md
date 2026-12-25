@@ -459,7 +459,9 @@ and the sample puts up to three of them in a part, 31,153 bytes; a fourth would 
 fit the limit of 32,000. Small parts are slow. In simulation, 32,400 bytes from phone to phone took 61 seconds as
 three parts and 87 as twelve. The sample's
 "small" picture is 5,361 bytes from a phone, which is two frames, and 10,321 from a
-Mac, which is one.
+Mac, which is one. These sizes follow the phones' sturdy sound. Two phones that hear each other clearly and
+steadily use a dense one instead ([LIVE_LINK.md](../../docs/LIVE_LINK.md)), and one of those holds either the small
+picture or a whole 10,817-byte part.
 
 **The receiver puts parts together** by sender and `pictureId`, and:
 

@@ -150,50 +150,23 @@ def android(work, version):
     ours = copy / "Apps/HIL/android"
     shutil.copy(ours / "gradlew", app / "gradlew")
     shutil.copytree(ours / "gradle/wrapper", app / "gradle/wrapper")  # not our choice of Java beside it
-    # The guide shows three files in one block, each after a comment with its name.
-    parts = printed(copy, "docs/ADD_TO_YOUR_APP.md", "kotlin", "// settings.gradle.kts\n").split("\n// ")
-    settings, top, own = (part.partition("\n")[2] for part in parts)
-    write(app / "settings.gradle.kts", """pluginManagement { repositories { google(); mavenCentral() } }
-dependencyResolutionManagement { repositories { google(); mavenCentral() } }
-rootProject.name = "outside"
-include(":app")
-""" + settings)
-    write(app / "build.gradle.kts", top.replace(
-        "plugins {\n", 'plugins {\n    id("com.android.application") version "9.2.1" apply false\n'))
-    write(app / "gradle.properties", "android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2g\n")
-    write(app / "app/build.gradle.kts", """plugins { id("com.android.application") }
-android {
-    namespace = "com.example.outside"
-    compileSdk = 37
-    defaultConfig {
-        applicationId = "com.example.outside"
-        minSdk = 28
-        targetSdk = 37
-    }
-    buildTypes {
-        release {
-            isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-        }
-    }
+    # The guide's own files, each after a comment with its name.
+    guide = "docs/ADD_TO_YOUR_APP.md"
+    write(app / "settings.gradle.kts", printed(copy, guide, "kotlin", "// settings.gradle.kts\n"))
+    write(app / "build.gradle.kts", printed(copy, guide, "kotlin", "// build.gradle.kts"))
+    write(app / "gradle.properties", "org.gradle.jvmargs=-Xmx2g\n")
+    # The guide's app has no settings for a release, so shrinking is added here.
+    write(app / "app/build.gradle.kts", printed(copy, guide, "kotlin", "// app/build.gradle.kts\n") + """
+android.buildTypes.getByName("release") {
+    isMinifyEnabled = true
+    proguardFiles(android.getDefaultProguardFile("proguard-android-optimize.txt"))
 }
-""" + own)
-    write(app / "app/src/main/AndroidManifest.xml", """<manifest
-    xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Outside">
-        <activity android:name=".SwapActivity" android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-    </application>
-</manifest>
 """)
-    code = app / "app/src/main/kotlin/com/example/outside"
+    write(app / "app/src/main/AndroidManifest.xml", printed(copy, guide, "xml", "<?xml"))
+    code = app / "app/src/main/java/com/example/cardswap"
     for name, start in (("Swap", "import com.dweekly.cyrinx.messaging"), ("Screen", "import android.Manifest")):
         write(code / f"{name}.kt",
-              "package com.example.outside\n\n" + printed(copy, "docs/ADD_TO_YOUR_APP.md", "kotlin", start))
+              "package com.example.cardswap\n\n" + printed(copy, guide, "kotlin", start))
     run("./gradlew", "--no-daemon", ":app:assembleDebug", ":app:assembleRelease",
         ":cyrinx-messaging:testDebugUnitTest", folder=app)
     run(sys.executable, ROOT / "scripts/ci/check-test-results.py", "junit",
