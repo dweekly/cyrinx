@@ -127,8 +127,8 @@ struct CyrinxLinkCarrierTests {
         #expect(gap >= 200 + 280 + 640)
     }
 
-    /// 60 ms after the other device's sound comes what a receiver takes for the start of another: an echo
-    /// of its end. Nobody begins so soon. What begins 150 ms later is a new sound.
+    /// Soon after the other device's sound comes what a receiver takes for the start of another: an echo
+    /// of its end. Nobody who heard it begins so soon. What begins 160 ms later is a new sound.
     @Test("An echo of the end of another device's sound does not hold the channel")
     func theTailOfAPeerHoldsNothing() throws {
         let beacon = try Self.compactSound(CYRINX_CONTROL_CLASS_BEACON)
@@ -138,8 +138,10 @@ struct CyrinxLinkCarrierTests {
                 delayMs: 200, sound: Self.silence(ms: 280) + beacon + chirp, configure: Self.busyCompact)
         }
         let quiet = try gap(chirpAfterMs: nil)
-        #expect(try gap(chirpAfterMs: 60) <= quiet + 100)
-        #expect(try gap(chirpAfterMs: 150) > quiet + 400)
+        for afterMs in [20, 60, 133] {
+            #expect(try gap(chirpAfterMs: afterMs) <= quiet + 100, "\(afterMs) ms")
+        }
+        #expect(try gap(chirpAfterMs: 160) > quiet + 400)
     }
 
     /// So close together that the start cannot tell them apart, but the other one lasts longer.
