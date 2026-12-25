@@ -203,3 +203,13 @@ def test_a_script_sends_each_message_when_it_says():
     assert first["pressed"] == pytest.approx(27.0, abs=0.05)
     assert second["pressed"] == pytest.approx(first["confirmed"], abs=0.05)
     assert third["pressed"] == pytest.approx(second["arrived"] + 3.0, abs=0.05)
+
+
+def test_a_phone_with_one_microphone_hears_the_same_on_both_channels():
+    room = replace(room_for(4), ppm=0.0, snr_db=20.0, mics=2)
+    reference = np.random.default_rng(1).normal(size=2 * SR)
+    air = conversation.Air(room, reference, 5, knocks=0.5, devices="pixel-moto")
+    air.played[:, :len(reference)] = reference
+    pixel, moto = (np.concatenate(x) for x in zip(*(_advance(air) for _ in range(12)), strict=True))
+    np.testing.assert_array_equal(moto[:, 0], moto[:, 1])
+    assert np.std(pixel[:, 0] - pixel[:, 1]) > 0.1 * np.std(pixel[:, 0])

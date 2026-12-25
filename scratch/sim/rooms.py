@@ -184,6 +184,11 @@ def phone_filters(path, taps=1024):
             for mic in phones[path]]
 
 
+def phone_loudness(path):
+    """How loud each microphone of a path of phones.json heard it, in dB."""
+    return np.array([mic["loudness_db"] for mic in json.loads(PHONES.read_text())[path]])
+
+
 def _minimum_phase(f, power, taps):
     size = 1 << 16
     smooth = np.interp(np.fft.rfftfreq(size, 1 / SR), f, power)

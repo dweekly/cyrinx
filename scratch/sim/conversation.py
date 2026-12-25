@@ -220,6 +220,7 @@ class Air:
         still = replace(room, motion="still", ppm=0.0)
         path = Path(still)
         first = int(self.between[1][0].response.arrivals(np.zeros(3))[0].min())
+        self.single = [False, False]  # phones with one microphone, which they deliver twice if two are asked for
         if devices:
             self._colour(reference, *MEASURED[devices])
         loud = []  # at the second phone, then at the first; the same without devices, as the room is
@@ -234,6 +235,10 @@ class Air:
             for path, tone in zip(own, tones, strict=True)) for own, tones in zip(self.own, self.voices, strict=True)]
         self.noise = [np.stack([level[end] * rooms.noise(room.noise, NOISE, _noise_rng(room, end, mic))
                                 for mic in range(room.mics)], axis=1) for end in (0, 1)]
+        for end in (0, 1):
+            if self.single[end]:
+                for sound in (self.noise[end], *(sounds[end] for _, sounds in self.knocks)):
+                    sound[:] = sound[:, :1]
 
     def _colour(self, reference, *names):
         """Filters for each phone's sound: `pairs` for what the other's first microphone hears. A data frame stays as
@@ -248,11 +253,24 @@ class Air:
             gain = np.sqrt(rooms.band_power(reference) / rooms.band_power(through))
             self.pairs.append(far[0] * gain)
             self.sent[end] = self._through(end, [f * gain for f in far])
-            if "mac" not in names:  # as much louder than the other phone as it was, with the distance taken out
-                gain *= OWN / rooms.PHONES_APART
-                into = (rooms.phone_filters(f"{other}2{other}") * 2)[:self.room.mics]
-                self.voices[1 - end] = [f * gain for f in into]
-                self.own_sound[1 - end] = self._through(1 - end, self.voices[1 - end])
+            if "mac" not in names:
+                self._own_voice(1 - end, f"{other}2{other}", gain * OWN / rooms.PHONES_APART)
+
+    def _own_voice(self, end, path, gain):
+        """What a phone hears of itself: as much louder than the other phone as it was, with the distance taken out.
+        A microphone that heard more than the first is put nearer to the speaker, so that the echoes stay as loud."""
+        louder = rooms.phone_loudness(path) - rooms.phone_loudness(path)[0]
+        voices = [f * gain * 10 ** (-more / 20) for f, more in zip(rooms.phone_filters(path), louder, strict=True)]
+        if len(voices) < self.room.mics:
+            self.single[end], voices = True, voices * 2
+            self.between[end], self.own[end] = self.between[end][:1] * 2, self.own[end][:1] * 2
+        for mic in range(1, 1 if self.single[end] else self.room.mics):
+            near = self.own[end][0].room
+            to = np.array(near.mic) - np.array(near.source)
+            spot = np.array(near.source) + to * 10 ** (-louder[mic] / 20)
+            self.own[end][mic] = Path(replace(near, mic=tuple(map(float, spot))))
+        self.voices[end] = voices[:self.room.mics]
+        self.own_sound[end] = self._through(end, self.voices[end])
 
     def _through(self, end, filters):
         """What `played` of a phone becomes in each filter, worked out as it is played."""
@@ -370,8 +388,9 @@ def converse(core, room, seed, texts=8, sizes=SIZES, pause=(3.0, 3.0), settings=
     never if that is 0. The second phone starts `offset` seconds after the first, if given.
     A `script` takes the place of `texts` and `sizes`: a list of (opener, size, rule, seconds), where `opener` says
     whether the phone that opened the connection sends it. By rule "at" it is sent that long after the second phone's
-    start, by "arrival" that long after the message before it in the list arrived, and by "receipt" that long after
-    the message before it from the same phone was confirmed. None is sent before the cold start is over.
+    start, by "arrival" that long after the message before it in the list, or the later text of the cold start,
+    arrived, and by "receipt" that long after the message before it from the same phone was confirmed. None is sent
+    before the cold start is over.
     What each phone's first microphone hears is added to the list `heard`, if given, a pair of arrays at a time.
     Returns times in seconds from the first phone's start."""
     rng = np.random.default_rng([53, seed])
@@ -441,7 +460,8 @@ def converse(core, room, seed, texts=8, sizes=SIZES, pause=(3.0, 3.0), settings=
                     todo[0].pressed, give_up = now, now + PATIENCE
                 if waiting and not todo:
                     give_up = now + PATIENCE
-                while waiting and len(done) >= 2 and _is_due(waiting[0], sent, opener, offset, now):
+                while waiting and len(done) >= 2 and _is_due(
+                        waiting[0], sent, opener, offset, max(m.arrived for m in done[:2]), now):
                     from_opener, size, *_ = waiting.pop(0)
                     sent.append(Message("text" if size == 40 else "long", opener if from_opener else 1 - opener, size))
                     sent[-1].pressed = now
@@ -460,12 +480,13 @@ def converse(core, room, seed, texts=8, sizes=SIZES, pause=(3.0, 3.0), settings=
             phone.close()
 
 
-def _is_due(entry, sent, opener, offset, now):
+def _is_due(entry, sent, opener, offset, opened, now):
     from_opener, _, rule, seconds = entry
     if rule == "at":
         return now >= offset + seconds
     if rule == "arrival":
-        return not sent or sent[-1].arrived is not None and now >= sent[-1].arrived + seconds
+        last = sent[-1].arrived if sent else opened
+        return last is not None and now >= last + seconds
     own = [m for m in sent if m.sender == (opener if from_opener else 1 - opener)]
     return not own or own[-1].confirmed is not None and now >= own[-1].confirmed + seconds
 
