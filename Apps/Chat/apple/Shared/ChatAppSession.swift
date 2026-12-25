@@ -52,8 +52,9 @@ final class ChatAppSession {
     let model: ChatModel
     let options: ChatLaunchArgOptions
 
-    /// The newest live session, for the app to stop before it quits.
-    private(set) static weak var live: ChatAppSession?
+    /// The newest live session until it has stopped: the app waits for that before it quits, also when its
+    /// window is gone.
+    private(set) static var live: ChatAppSession?
 
     /// `nonisolated(unsafe)`: see `ChatModel.transport`'s doc comment
     /// (`CyrinxChatApp` package) for the identical rationale --
@@ -249,6 +250,7 @@ final class ChatAppSession {
             benchTask = nil
         #endif
         await model.teardown()
+        if Self.live === self { Self.live = nil }
     }
 
     #if os(macOS)

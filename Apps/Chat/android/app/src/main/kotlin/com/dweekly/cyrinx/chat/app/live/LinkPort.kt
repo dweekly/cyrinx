@@ -66,6 +66,9 @@ object LinkCodes {
     const val EVENT_COMMAND_REJECTED = 6
     const val EVENT_EVENTS_LOST = 7
 
+    /** Of a refused command: there is no such connection, or no longer. */
+    const val REASON_NOT_CONNECTED = 2
+
     const val CONNECTION_ESTABLISHING = 1
     const val CONNECTION_ACTIVE = 2
     const val CONNECTION_CLOSED = 3

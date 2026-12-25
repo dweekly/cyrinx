@@ -30,6 +30,9 @@ class ScriptedLinkPort : LinkPort {
 
     var disconnectCount = 0
 
+    /** The stop came before the end of the connection had been read. */
+    var stoppedTooSoon = false
+
     /** Report the end of the connection, as the link does once the other device was told. */
     var answersDisconnect = true
 
@@ -52,6 +55,7 @@ class ScriptedLinkPort : LinkPort {
             return false
         }
         stopCount += 1
+        stoppedTooSoon = disconnectCount > 0 && events.isNotEmpty()
         lifecycleValue = LinkCodes.LIFECYCLE_STOPPED
         return true
     }

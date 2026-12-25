@@ -14,6 +14,8 @@ import com.dweekly.cyrinx.audio.LiveLink
 import com.dweekly.cyrinx.audio.LiveLinkAudio
 import com.dweekly.cyrinx.audio.RenderRequest
 import java.security.SecureRandom
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /**
  * A [LinkPort] over one cyrinx-audio [LiveLink]. [shutdown] runs [beforeDestroy] (stop the audio,
@@ -100,9 +102,25 @@ class LiveLinkPort(
          * Opens the microphone (stereo, unprocessed source, as the HIL `link` command does) and the
          * speaker, creates the link and starts the audio threads. The caller must hold
          * RECORD_AUDIO; [com.dweekly.cyrinx.audio.CaptureUnavailableException] says why capture
-         * could not open. Everything opened is released if a later step fails.
+         * could not open. Everything opened is released if a later step fails. Call it on a thread that may
+         * wait: it lets an earlier session finish first.
          */
         fun open(context: Context, channels: Int = 2): LiveLinkPort {
+            // An earlier session may still be telling its device that it ended: two at once would talk over
+            // each other. One that never lets go must not keep the person from chatting, so the wait ends.
+            val alone = soundInUse.tryAcquire(20, TimeUnit.SECONDS)
+            val release = { if (alone) soundInUse.release() }
+            try {
+                return openAudio(context, channels, release)
+            } catch (t: Throwable) {
+                release()
+                throw t
+            }
+        }
+
+        private val soundInUse = Semaphore(1)
+
+        private fun openAudio(context: Context, channels: Int, onClosed: () -> Unit): LiveLinkPort {
             // cyrinx-audio describes the capture route with AudioDeviceInfo.getAddress (API 28).
             check(android.os.Build.VERSION.SDK_INT >= 28) { "live audio needs API 28" }
             val capture =
@@ -115,9 +133,13 @@ class LiveLinkPort(
                         val audio = LiveLinkAudio(link, capture, render)
                         audio.start()
                         return LiveLinkPort(link) {
-                            audio.stop()
-                            render.release()
-                            capture.release()
+                            try {
+                                audio.stop()
+                                render.release()
+                                capture.release()
+                            } finally {
+                                onClosed()
+                            }
                         }
                     } catch (t: Throwable) {
                         link.close()

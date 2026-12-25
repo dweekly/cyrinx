@@ -362,7 +362,7 @@ class LiveChatTransportClient(
                 if (message != null) {
                     finish(message, ChatMessageDisplayStatus.Failed(LinkCodes.reasonName(e.reason)), "rejected")
                 } else {
-                    goodbye = false // no connection to end
+                    if (e.reason == LinkCodes.REASON_NOT_CONNECTED) goodbye = false // nobody to tell
                     linkRejections += "command ${e.command}: ${LinkCodes.reasonName(e.reason)} status ${e.status}"
                 }
             }
@@ -530,6 +530,8 @@ class LiveChatTransportClient(
             if (done) break
             delay(10)
         }
+        // The link counts a sound as played once it has handed it over; closing the speaker cuts off the rest.
+        if (synchronized(lock) { goodbyeAccepted && !portShutDown }) delay(SPEAKER_DELAY_MS)
         synchronized(lock) {
             if (!portShutDown) {
                 portShutDown = true
@@ -539,6 +541,7 @@ class LiveChatTransportClient(
     }
 
     private fun setConnection(state: ChatConnectionState) {
+        if (terminal) return
         connection = state
         emit { ChatEvent.ConnectionChanged(it, state) }
     }
@@ -551,6 +554,9 @@ class LiveChatTransportClient(
     companion object {
         /** The largest forward jump in a sender's sequence that is accepted (and shown as a gap). */
         const val MAX_SEQUENCE_JUMP = 1024L
+
+        /** Longer than a phone's speaker lags behind what it was given. */
+        private const val SPEAKER_DELAY_MS = 300L
 
         fun wireBytes(wire: Long): ByteArray =
             byteArrayOf((wire shr 24).toByte(), (wire shr 16).toByte(), (wire shr 8).toByte(), wire.toByte())

@@ -209,7 +209,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             return false
         }
         if alreadyTerminal { return }
-        await drainAndShutDown()
+        await drained()
         lock.withLock {
             finished = true
             pumpTask?.cancel()
@@ -241,7 +241,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             terminate(statusReason: "disconnected", connectionReason: "userInitiated")
             return true
         }
-        if needsDrain { await drainAndShutDown() }
+        if needsDrain { await drained() }
     }
 
     public func send(content: ChatContent) async throws -> String {
@@ -419,7 +419,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             if let index = outgoing.firstIndex(where: { $0.command == e.command && $0.command != 0 }) {
                 finish(index, .failed(reason: LinkConstants.reasonName(e.reason)), linkOutcome: "rejected")
             } else {
-                goodbye = false  // no connection to end
+                if e.reason == LinkConstants.reasonNotConnected { goodbye = false }  // nobody to tell
                 diagnosticsState.linkRejections.append(
                     "command \(e.command): \(LinkConstants.reasonName(e.reason)) status \(e.status)")
             }
@@ -620,6 +620,11 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         }
     }
 
+    /// In a task of its own: in one that was cancelled, the pauses would return at once.
+    private func drained() async {
+        await Task.detached { await self.drainAndShutDown() }.value
+    }
+
     /// Keeps servicing the link (emitting nothing) until it reports stopped or the timeouts run
     /// out, then shuts the port down. The audio keeps running meanwhile, so the transmitter drains.
     private func drainAndShutDown() async {
@@ -647,6 +652,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
     }
 
     private func setConnection(_ state: ChatConnectionState) {
+        if terminal { return }
         connection = state
         emit(.connectionChanged(state))
     }

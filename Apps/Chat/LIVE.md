@@ -103,9 +103,12 @@ versions.
   unconfirmed (issue #205); the bench lingers for this: 45 s on a Mac, 90 s on Android.
 - `peerLost` does not end the connection: the link has no liveness check.
 - `disconnect()` and `stop()` end the session for the app at once (the contract's terminal state). The
-  microphone and speaker then stay open for up to 8 seconds more, usually far less, to tell the other device,
-  which shows `disconnected(remoteClose)`. If that gets no turn or is not heard, its connection stays up until
-  its own timeouts. A message that arrives in those seconds is confirmed to its sender but no longer shown.
+  microphone and speaker stay open a little longer to tell the other device, which then shows
+  `disconnected(remoteClose)`: up to 8 seconds for that, usually far less, and then until the link has
+  stopped. SIMULATED, the device that opened the connection needs 1 to 4 seconds. The other one can speak
+  only when it has the turn: in a quiet chat that comes about every 20 seconds, so its goodbye often does
+  not go out in time. Then, or if the goodbye is not heard, the connection stays up at the other end until
+  its own timeouts. A message that arrives meanwhile is confirmed to its sender but no longer shown.
 - A cancel cannot recall frames already played; the message may still be
   delivered.
 - Sequence scope is one link connection: a new connection restarts sequences

@@ -93,6 +93,9 @@ public enum LinkConstants {
     public static let eventCommandRejected: UInt32 = 6
     public static let eventEventsLost: UInt32 = 7
 
+    /// Of a refused command: there is no such connection, or no longer.
+    public static let reasonNotConnected: UInt32 = 2
+
     public static let connectionEstablishing: UInt32 = 1
     public static let connectionActive: UInt32 = 2
     public static let connectionClosed: UInt32 = 3
