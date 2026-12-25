@@ -90,6 +90,7 @@ typedef struct session_messages {
     uint64_t listed[SESSION_SEGMENT_WORDS]; /* and those that acknowledgements since said anything about */
     bool own_flight;                        /* the frame on the air is one of them */
     uint64_t settled_at;                    /* tick at which a receipt or refusal last arrived */
+    uint64_t delivered_at;                  /* tick at which one that needs a receipt last came */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
     bool loss_proven;                       /* reliable: every frame was decoded and a segment is missing */
     bool planned;                           /* the head's plan for this turn is made */
@@ -182,6 +183,10 @@ typedef struct session_connection {
     uint64_t last_request_done; /* TX_DONE of the latest request, 0 when none */
     uint64_t deadline;          /* responder establishing, or closing: give up at this tick */
     uint64_t close_after;       /* no CLOSE before this tick: our last acknowledgement may be decoding */
+    /* A message was completed at this tick, the last one seen. */
+    uint64_t reply_from;
+    uint64_t reply_until;       /* the application may be about to answer it (awaiting_reply) */
+    uint32_t replies_missed;    /* so many times in a row it did not */
     uint64_t hold_until;        /* no turn transmission before this tick; a responder's message may go */
     uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
     bool peer_reads_short;      /* it said so in its request or acceptance, */
@@ -491,6 +496,8 @@ bool session_connection_confirmable(const cyrinx_session_engine_t *session);
 void session_connection_confirm(cyrinx_session_engine_t *session);
 /* The peer's message was announced: in the initiator's own turn its frames may follow. */
 void session_connection_announced(cyrinx_session_engine_t *session);
+/* A data frame was read, with all that is in it. */
+void session_connection_await_reply(cyrinx_session_engine_t *session);
 /* A frame of it was read, and more of it may follow, or not. */
 void session_connection_frame_read(cyrinx_session_engine_t *session, bool more);
 /* Initiator, in its own turn: until when it sends nothing. */
@@ -576,6 +583,8 @@ void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks);
 void session_frame_unread(cyrinx_session_engine_t *session);
 /* An outcome of a message of ours arrived at this tick, and nothing is owed to the peer. */
 bool session_transfer_settled(const cyrinx_session_engine_t *session);
+/* Whether a reliable message from data frames was completed at this very tick. */
+bool session_transfer_delivered(const cyrinx_session_engine_t *session);
 /* The peer says or shows that it could not read the frame sent last: the next round repeats it without asking
  * first what arrived. */
 void session_transfer_broken(cyrinx_session_engine_t *session);
