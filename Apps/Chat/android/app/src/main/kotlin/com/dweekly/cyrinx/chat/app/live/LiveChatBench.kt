@@ -22,11 +22,12 @@ import org.json.JSONObject
  *
  * With `chat.live.sendCard` and `chat.live.sendPicture` (the name of a picture in the app's files
  * directory) it then sends a made-up contact card and that picture at `chat.live.pictureSize` (`small`,
- * `medium` or `large`), each once the one before has ended and `chat.live.pause` milliseconds (0) have
- * passed. `chat.live.expect` says how many things have to arrive here. The result's `timeline` has the
+ * `medium` or `large`), each once the one before has ended and at least `chat.live.pause` milliseconds
+ * (0, at most 60,000) have passed; the pauses count towards `chat.live.seconds`. `chat.live.expect` says how many things have to arrive here. The result's `timeline` has the
  * times of each, by this phone's own clock, and the size of a picture; its `signals` say when the link's
- * counts of sounds sent and heard changed, to about 0.1 s. Beside the other phone's they show which
- * sound was not heard.
+ * counts of sounds changed, to about 0.1 s. `transmissions` counts a sound when it is handed over to be
+ * played, and `control_received` counts this phone's own sounds too, which `self_frames_gated` counts
+ * alone.
  */
 class LiveChatBench(
     val sendText: String?,
@@ -122,6 +123,12 @@ class LiveChatBench(
         val sentIds = ArrayList<String?>()
         val signals = JSONArray()
         var lastSignals: List<Long>? = null
+        fun noteSignals(counters: Map<String, Long>) {
+            val counts = SIGNALS.map { counters[it] ?: return } // no counters: the link is gone
+            if (counts == lastSignals || signals.length() >= MAX_SIGNALS) return
+            lastSignals = counts
+            signals.put(JSONArray(listOf<Any>(elapsed()) + counts))
+        }
         var discoveredAt: Double? = null
         var connectedAt: Double? = null
         var peer: String? = null
@@ -134,11 +141,7 @@ class LiveChatBench(
                 lastReport = elapsed()
                 log("chat live health: result=${resultName ?: "none"} t=${elapsed().toInt()}s ${healthLine(health)}")
             }
-            val counts = SIGNALS.map { health.linkCounters[it] ?: 0 }
-            if (counts != lastSignals && signals.length() < MAX_SIGNALS) {
-                lastSignals = counts
-                signals.put(JSONArray(listOf<Any>(elapsed()) + counts))
-            }
+            noteSignals(health.linkCounters)
             failure = startFailure(health, elapsed(), STARTUP_SECONDS)
             if (failure != null) {
                 log("chat live failed: result=${resultName ?: "none"} link did not start: $failure")
@@ -150,14 +153,16 @@ class LiveChatBench(
             if (connectedAt == null && s.connection == ChatConnectionState.Connected) connectedAt = elapsed()
             observe(s, items, elapsed())
             // A refused step (no id) has ended, and failed.
-            val lastEnded = sentIds.isEmpty() || sentIds.last().let { it == null || items[it]?.ended != null }
-            val paused = lastEnded && elapsed() - (items[sentIds.lastOrNull()]?.ended ?: -1e9) >= pauseMs / 1e3
+            val lastEnd = if (sentIds.isEmpty()) null else items[sentIds.last() ?: refusedKey(sentIds.size)]?.ended
+            val lastEnded = sentIds.isEmpty() || lastEnd != null
+            val paused = lastEnded && (lastEnd == null || elapsed() - lastEnd >= pauseMs / 1e3)
             if (paused && sentIds.size < steps.size && s.connection == ChatConnectionState.Connected) {
                 val (what, step) = steps[sentIds.size]
                 val asked = elapsed()
                 val id = step()
                 sentIds += id
-                items[id ?: "refused ${sentIds.size}"] = Item(what, outgoing = true, asked)
+                items[id ?: refusedKey(sentIds.size)] =
+                    Item(what, outgoing = true, asked).also { if (id == null) it.ended = asked }
             } else if (doneAt == null && lastEnded && sentIds.size == steps.size && arrived(items) >= expect) {
                 doneAt = System.nanoTime()
             }
@@ -165,6 +170,7 @@ class LiveChatBench(
             delay(100)
         }
         val lastHealth = client.diagnostics()
+        noteSignals(lastHealth.linkCounters)
         observe(state.value, items, elapsed()) // before ending, which changes the state of what is unfinished
         end()
         // After the session ended: the transport's terminal records, not a frozen UI row.
@@ -240,8 +246,11 @@ class LiveChatBench(
     companion object {
         const val STARTUP_SECONDS = 15.0
 
-        /** The link's counts of sounds sent and heard ([LinkPort.counters]). */
-        private val SIGNALS = listOf("transmissions", "control_received", "frames_received", "carrier_deferrals")
+        private fun refusedKey(step: Int) = "refused $step"
+
+        /** The link's counts of sounds ([LinkPort.counters]). */
+        private val SIGNALS = 
+            listOf("transmissions", "control_received", "self_frames_gated", "frames_received", "carrier_deferrals")
         private const val MAX_SIGNALS = 5_000
 
         fun healthLine(d: LiveChatTransportClient.Diagnostics): String {

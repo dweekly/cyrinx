@@ -11,8 +11,8 @@ then delivered only when the other side's receipt confirms
 it holds exactly those bytes, or failed with a reason.
 
 Two Android phones have exchanged texts, contact cards and small pictures with the
-present app ([measured times](#two-phones-in-a-garage-2026-12-25)). The Mac app has not
-been run over the air since the link got its present protocol.
+present app ([measured times](#two-phones-in-a-garage-2026-12-25)). No run of the Mac app
+over the air is recorded since the link got its present protocol.
 
 Before that, one chat message each way crossed the air between the Mac chat client and
 each of two Android phones, on one desk on 2026-12-01. Two earlier runs failed
@@ -205,12 +205,12 @@ directory) and `chat.live.seconds`. On Android the bench can also send
 the other with `chat.live.pause` milliseconds between them (default 0), and
 waits for `chat.live.expect` things to arrive (default 1). Its result then lists
 when each was asked for, seen and ended, a picture's size, and when the link's
-counts of sounds sent and heard changed.
+counts of sounds changed.
 
 ## Two phones in a garage (2026-12-25)
 
-A Pixel 7a and a Moto G lying still in a quiet garage, the app as at commit 35f9bbfe, started by
-the bench above. In each of six runs, three each way, one phone sent a text, a made-up contact card
+A Pixel 7a and a Moto G in a garage, both at full media volume, the app as at commit 35f9bbfe, started
+by the bench above. In each of six runs, three each way, one phone sent a text, a made-up contact card
 and a small picture, each as soon as the one before was confirmed. All 18 arrived and were
 confirmed, with no message lost or damaged. Seconds from sending to seen on the other phone, and to
 confirmed on the sending one:
@@ -224,18 +224,18 @@ confirmed on the sending one:
 | 2 | Moto G | receiver | 6.1 | 1.8 / 3.1 | 8.5 / 10.0 | 15.2 / 17.6 |
 | 3 | Pixel 7a | receiver | 14.5 | 1.9 / 3.1 | 4.2 / 5.6 | 15.9 / 18.2 |
 
-"Seen" compares the clocks of two phones, which were matched to within 0.07 s. The app did not
+"Seen" compares the clocks of two phones, which were matched to between 0.04 and 0.08 s. The app did not
 record the picture's size; the size it was asked for allows at most 5,361 bytes.
 
-The device that opened the connection can send at once. The other one has to ask for a turn, and that
-is probably why its card and picture took longer here; the asking itself was not timed. SIMULATED, a
-message of 114 bytes sent right after a receipt arrives after 1.4 s from the device that opened the
-connection and 3.7 s from the other one, and one of 5,456 bytes after 9.7 and 14.0 s. The 8.5 s in
-run 2 may be a request for a turn that was lost and repeated; the app does not count repeats, so the
-record cannot show it.
+The card and the picture took longer whenever the other phone had opened the connection. The reason was
+not measured. It is probably the taking of turns: the two devices speak alternately, and the one that
+opened the connection offers the turns. SIMULATED, a message of 114 bytes sent right after a receipt
+arrives after 1.4 s from the device that opened the connection and 3.7 s from the other one, and one of
+5,456 bytes after 9.7 and 14.0 s. What delayed the card in run 2 for 8.5 s is not known; both phones heard
+every sound the other sent.
 
-This is one placement, with phones that did not move and nobody talking. It says nothing about a
-noisy room or a phone in the hand.
+This is one placement. Nobody was there to handle the phones, but the distance and the noise were not
+recorded, and it says nothing about a noisy room or a phone in the hand.
 
 ## What should change elsewhere
 
