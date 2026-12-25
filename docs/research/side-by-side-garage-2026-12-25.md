@@ -13,13 +13,15 @@ made by Cyrinx's own developers.
 - **Under speech or music, Cyrinx's 16-byte sound held up best.** With the message about 10 dB below the programme, it
   was read in 16 of 16 tries at the main microphone, ggwave in 3, and aicodix's longer message in 3.
 - **Bigger messages depend on the phone that plays.** Cyrinx's 2,816 bytes failed only at the quietest setting from
-  the Moto. Its 5,376 bytes are not dependable here: 14 of 32 arrived whole. aicodix's 1,024 bytes were read every
-  time from the Pixel and never from the Moto, and its 5,472 bytes never.
+  the Moto. Its 5,376 bytes arrived whole in 14 of 32 tries, though often just one or two of 21 blocks were missing.
+  aicodix's 1,024 bytes were read every time from the Pixel and never from the Moto, and its 5,472 bytes never.
+- **Compression decides the order.** The same recordings were then compressed and read again. Cyrinx's short messages,
+  played alone, all survived MP3, AAC and Opus at 64 kbit/s. Below that ggwave does better, and at Opus 16 Cyrinx
+  read nothing. Cyrinx's bigger messages survived MP3 at 128 at best.
 - **Nothing wrong was given out** by any of them.
 
-**What it does not show:** a recording that is then compressed, other rooms, distances or phones, movement, or a
-voice memo app. In simulation, heavy compression turns the order around: at Opus 16 kbit/s ggwave still arrives and
-Cyrinx does not ([compression study](audio-compression-2026-12-25.md)).
+**What it does not show:** other rooms, distances or phones, movement, or a phone's own voice memo app, which also
+processes the sound.
 
 ## Messages by themselves
 
@@ -40,7 +42,10 @@ The Pixel has two microphones and each was scored alone. The Moto's app recorded
 | Cyrinx profile 11 | 5,376 | 3.97 s | 4 | 3, 2, 2, 0 | 4, 3, 0, 0 | 3, 2, 0, 0 |
 | aicodix QAM1024 2/3 normal | 5,472 | 4.10 s | 2 | 0, 0, 0, 0 | 0, 0, 0, 0 | 0, 0, 0, 0 |
 
-aicodix's QAM1024 is read from the sound files themselves, so its build works.
+aicodix's QAM1024 was read 16 of 16 times from the played sound files themselves, so its build works.
+
+In blocks of 256 bytes, of 84 sent at each setting, profile 11 delivered 83, 82, 79 and 0 from the Pixel, and 84, 83, 3 and
+0 from the Moto at microphone 0. An app that can ask for missing blocks again would lose little at the louder settings.
 
 ## Messages under speech or music
 
@@ -58,6 +63,48 @@ together, 4 tries each.
 | aicodix QPSK 1/2 short | 128 | 6, 2, 0 | 4, 1, 0 | 0, 0, 0 |
 
 Speech was easier than music for most. The split is in the rows.
+
+## The same recordings, compressed
+
+Each whole recording was compressed and decompressed with ffmpeg 9.0.2, then read as before. Microphone 0, both
+directions together. "v" marks the Opus speech mode. The settings are those of the
+[compression study](audio-compression-2026-12-25.md).
+
+Played alone, all four loudness settings together:
+
+| Signal | Bytes | Sent | None | MP3 128 | MP3 64 | AAC 64 | Opus 64 | Opus 32 | Opus 24v | Opus 16v |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cyrinx short control | 16 | 32 | 32 | 32 | 32 | 32 | 32 | 31 | 13 | 0 |
+| ggwave fast | 16 | 32 | 28 | 32 | 32 | 32 | 30 | 26 | 24 | 17 |
+| ggwave normal | 16 | 16 | 16 | 16 | 16 | 16 | 16 | 15 | 14 | 5 |
+| Cyrinx short control | 140 | 32 | 32 | 32 | 32 | 32 | 32 | 11 | 0 | 0 |
+| ggwave fast | 140 | 32 | 30 | 32 | 31 | 31 | 29 | 25 | 19 | 6 |
+| aicodix QPSK 1/2 short | 128 | 32 | 32 | 32 | 32 | 31 | 28 | 17 | 16 | 9 |
+| aicodix QAM16 1/2 normal | 1,024 | 32 | 16 | 16 | 16 | 14 | 12 | 0 | 0 | 0 |
+| Cyrinx profile 17 | 768 | 16 | 13 | 13 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Cyrinx profile 14 | 2,816 | 32 | 28 | 26 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Cyrinx profile 11 | 5,376 | 32 | 14 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+Under speech or music, 16 sent each:
+
+| Signal | Bytes | Against the programme | None | MP3 128 | MP3 64 | AAC 64 | Opus 64 | Opus 32 | Opus 24v | Opus 16v |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Cyrinx short control | 16 | equal | 16 | 16 | 16 | 16 | 15 | 14 | 4 | 0 |
+| ggwave fast | 16 | equal | 15 | 16 | 15 | 14 | 15 | 13 | 12 | 5 |
+| Cyrinx short control | 140 | equal | 16 | 16 | 16 | 16 | 16 | 6 | 0 | 0 |
+| aicodix QPSK 1/2 short | 128 | equal | 10 | 10 | 10 | 10 | 9 | 6 | 3 | 0 |
+| Cyrinx short control | 16 | 10 dB below | 16 | 16 | 13 | 12 | 14 | 11 | 2 | 0 |
+| ggwave fast | 16 | 10 dB below | 3 | 7 | 7 | 8 | 4 | 1 | 3 | 1 |
+| Cyrinx short control | 140 | 10 dB below | 15 | 15 | 11 | 10 | 9 | 0 | 0 | 0 |
+| aicodix QPSK 1/2 short | 128 | 10 dB below | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 0 |
+| Cyrinx short control | 16 | 20 dB below | 13 | 12 | 7 | 7 | 8 | 2 | 0 | 0 |
+| ggwave fast | 16 | 20 dB below | 1 | 1 | 1 | 1 | 1 | 0 | 0 | 0 |
+| Cyrinx short control | 140 | 20 dB below | 7 | 6 | 2 | 3 | 2 | 0 | 0 | 0 |
+| aicodix QPSK 1/2 short | 128 | 20 dB below | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+So a label under music or speech survives in a recording kept at 64 kbit/s or better if it is about as loud as the
+programme. ggwave read slightly more after light compression than without it. Why was not looked into; it is a reason
+not to read much into small differences in its counts.
 
 ## How the loudness was matched
 
@@ -82,10 +129,10 @@ Speech was easier than music for most. The split is in the rows.
   recordings were scored. Within a piece the messages have a fixed order.
 - The recording phone used Android's unprocessed microphone source at 48 kHz. Every decoder got the same stretch of the
   recording, from 0.3 s before its message to 0.4 s after it.
-- Hardware test app 0.1.0, SHA-256 `728b6516…`. Cyrinx decoder at `6eb9e00`, ggwave 0.4.3, aicodix/modem `8fb4ea7`.
+- Hardware test app 0.1.0, SHA-256 `728b6516…`. Cyrinx decoder at `6eb9e00`, and `cae5d42` for the compressed recordings, ggwave 0.4.3, aicodix/modem `8fb4ea7`.
 - Speech: LibriSpeech dev-clean, speaker 2277, chapter 149896, CC BY 4.0. Music: "Return to Wesnoth" by Mattias
   Westlund, CC BY-SA 4.0.
-- A cell holds 2 to 8 tries. A difference of one or two means nothing.
+- A cell in the first two tables holds 2 to 8 tries. A difference of one or two means nothing.
 
 [`side_by_side.py`](../../scratch/garage/side_by_side.py) builds, plays and scores the test. The rows and the plan are in
 `scratch/garage/results/side-by-side-2026-12-25-*.gz`; the recordings are kept outside the repository. The rows
