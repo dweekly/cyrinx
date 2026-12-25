@@ -633,8 +633,8 @@ void session_connection_await_reply(cyrinx_session_engine_t *session) {
     if (conn->turn == CYRINX_SESSION_TURN_LOCAL && !conn->spoke_up &&
         (session->association_flags & CYRINX_SESSION_BUNDLE) != 0 && session_transfer_delivered(session) &&
         conn->replies_missed < REPLIES_MISSED_MAX && !conn->close_pending) {
-        conn->reply_until =
-            session_add_ticks(session->now, first_moment(session) + first_moment(session) / 3u);
+        conn->reply_from = session->now;
+        conn->reply_until = session_add_ticks(session->now, 1u);
     }
 }
 
@@ -645,10 +645,18 @@ static bool awaiting_reply(cyrinx_session_engine_t *session) {
         return false;
     }
     const bool answered = session_transfer_queued(session);
+    if (conn->reply_from != 0 && session->now > conn->reply_from) {
+        /* The host was busy decoding when it delivered the message, so its clock may only now catch up, by a
+         * second on a slow phone. The application's time begins here. */
+        conn->reply_from = 0;
+        conn->reply_until =
+            session_add_ticks(session->now, first_moment(session) + first_moment(session) / 3u);
+    }
     if (!answered && !conn->close_pending && session->now < conn->reply_until) {
         return true;
     }
     conn->replies_missed = answered ? 0u : conn->replies_missed + 1u;
+    conn->reply_from = 0;
     conn->reply_until = 0;
     return false;
 }
