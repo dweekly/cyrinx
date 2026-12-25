@@ -1,4 +1,3 @@
-import copy
 import json
 
 import pytest
@@ -6,21 +5,23 @@ import pytest
 import speed_check
 
 STORED = json.loads(speed_check.STORED.read_text())
+SIDES = ("opener", "other")
 
 
 def message(kind, size, sender, seconds):
-    return dict(kind=kind, size=size, sender=sender, pressed=10.0, tries=1, arrived=None, failures=[],
-                confirmed=None if seconds is None else 10.0 + seconds)
+    return dict(kind=kind, size=size, sender=sender, pressed=10.0, tries=1, arrived=10.0, confirmed=10.0 + seconds,
+                failures=[])
 
 
 def conversation(seed, hold):
     """One in which everything takes the stored time."""
     messages = [message("cold", 40, end, STORED["cold start"] - 5) for end in (0, 1)]
-    messages += [message("text", 40, k % 2, STORED[f"text 40 {('opener', 'other')[k % 2]}"]) for k in range(8)]
-    for size in map(int, speed_check.RUNS[hold]):
+    messages += [message("text", 40, k % 2, STORED[f"text 40 {SIDES[k % 2]}"]) for k in range(speed_check.TEXTS)]
+    for size in speed_check.RUNS[hold]:
         side = (seed + size // 100) % 2
-        messages.append(message("long", size, side, STORED[f"long {size} {('opener', 'other')[side]}"]))
-    return dict(seed=seed, hold=hold, opener=0, started=[0.0, 5.0], wrong=0, messages=messages)
+        messages.append(message("long", size, side, STORED[f"long {size} {SIDES[side]}"]))
+    return dict(seed=seed, hold=hold, sound=14, decode=0.0, opener=0, started=[0.0, 5.0], wrong=0, extra=0,
+                messages=messages)
 
 
 @pytest.fixture
@@ -29,48 +30,100 @@ def rows():
             for hold in speed_check.RUNS}
 
 
-def slower(rows, hold, kind, seconds, every=1):
-    worse = copy.deepcopy(rows)
-    chosen = [m for r in worse[hold] for m in r["messages"] if m["kind"] == kind][::every]
-    for m in chosen:
-        m["confirmed"] = None if seconds is None else m["confirmed"] + seconds
-    return speed_check.judge(worse, STORED)[1]
+def chosen(rows, hold, kind, sender=None, every=1):
+    return [m for r in rows[hold] for m in r["messages"]
+            if m["kind"] == kind and sender in (None, m["sender"])][::every]
+
+
+def reasons(rows):
+    return speed_check.judge(rows, STORED)[1]
 
 
 def test_the_stored_times_pass(rows):
-    assert speed_check.judge(rows, STORED)[1] == []
+    assert reasons(rows) == []
 
 
-@pytest.mark.parametrize("hold, kind, seconds", [
-    ("still", "text", 0.2), ("held", "text", 0.2), ("still", "long", 1.5), ("still", "cold", 5.0)])
-def test_messages_that_take_longer_fail(rows, hold, kind, seconds):
-    assert slower(rows, hold, kind, seconds)
-    assert not slower(rows, hold, kind, seconds / 10)
+@pytest.mark.parametrize("hold, kind, sender, every, seconds", [
+    ("still", "text", None, 1, 0.2), ("held", "text", None, 1, 0.2),
+    ("still", "text", 0, 1, 0.2), ("held", "text", 1, 1, 0.2),  # only one phone's
+    ("still", "text", None, 3, 1.0),  # every third text
+    ("still", "long", None, 1, 1.5), ("still", "cold", None, 1, 5.0)])
+def test_messages_that_take_longer_fail(rows, hold, kind, sender, every, seconds):
+    for m in chosen(rows, hold, kind, sender, every):
+        m["confirmed"] += seconds / 10
+    assert reasons(rows) == []
+    for m in chosen(rows, hold, kind, sender, every):
+        m["confirmed"] += seconds
+    assert reasons(rows)
+
+
+def test_a_few_long_messages_that_take_very_long_fail(rows):
+    photos = [m for m in chosen(rows, "still", "long") if m["size"] == 10800]
+    for m in photos[:2]:
+        m["confirmed"] += 60
+    assert reasons(rows) == []
+    photos[2]["confirmed"] += 60
+    assert reasons(rows)
 
 
 @pytest.mark.parametrize("hold, kind", [("still", "cold"), ("still", "text"), ("still", "long"), ("held", "text")])
-def test_one_lost_message_fails(rows, hold, kind):
-    assert any("1 of " in reason for reason in slower(rows, hold, kind, None, every=1000))
+@pytest.mark.parametrize("change", [dict(confirmed=None), dict(arrived=None), dict(arrived=1000.0), dict(tries=2),
+                                    dict(failures=[[2, 0, 11.0]])])
+def test_one_message_that_goes_wrong_fails(rows, hold, kind, change):
+    chosen(rows, hold, kind)[0].update(change)
+    assert reasons(rows)
 
 
-def test_a_lost_long_message_of_a_held_phone_is_only_reported(rows):
-    assert slower(rows, "held", "long", None, every=1000) == []
+@pytest.mark.parametrize("what", ["wrong", "extra"])
+def test_messages_that_nobody_sent_and_second_copies_fail(rows, what):
+    rows["held"][3][what] = 1
+    assert reasons(rows)
 
 
-def test_many_slow_texts_fail_even_when_the_typical_one_is_quick(rows):
-    assert slower(rows, "still", "text", 5.0, every=8) == []
-    assert slower(rows, "still", "text", 5.0, every=5)
+def test_a_held_phone_may_lose_some_long_messages_but_not_most(rows):
+    most = speed_check.END - speed_check.FIRST - speed_check.HELD_LONG
+    for r in rows["held"][:most]:
+        r["messages"][-1]["confirmed"] = None
+    assert reasons(rows) == []
+    rows["held"][most]["messages"][-1]["confirmed"] = None
+    assert reasons(rows)
 
 
-def test_bytes_that_nobody_sent_fail(rows):
-    rows["held"][3]["wrong"] = 1
-    assert speed_check.judge(rows, STORED)[1]
+def test_many_texts_that_were_sent_twice_fail(rows):
+    texts = chosen(rows, "still", "text")
+    for m in texts[:speed_check.SLOW_TEXTS]:
+        m["confirmed"] += 5
+    assert not any("over 5 seconds" in reason for reason in reasons(rows))
+    texts[speed_check.SLOW_TEXTS]["confirmed"] += 5
+    assert any("over 5 seconds" in reason for reason in reasons(rows))
 
 
-def test_a_missing_room_stops_it(rows, tmp_path):
+def write(rows, folder):
     for hold, group in rows.items():
-        (tmp_path / f"{hold}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in group))
+        (folder / f"{hold}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in group))
+
+
+def test_rows_of_another_run_are_refused(rows, tmp_path):
+    write(rows, tmp_path)
     assert speed_check.read(tmp_path) == rows
-    (tmp_path / "held.jsonl").write_text(json.dumps(rows["held"][0]) + "\n")
-    with pytest.raises(SystemExit):
-        speed_check.read(tmp_path)
+    with pytest.raises(SystemExit, match="not empty"):
+        speed_check.play(tmp_path, None, None)
+
+    def refused(changed):
+        write(changed, tmp_path)
+        with pytest.raises(SystemExit):
+            speed_check.read(tmp_path)
+
+    refused(rows | {"held": rows["held"][1:]})
+    refused(rows | {"held": rows["still"]})
+    refused(rows | {"held": [rows["held"][0] | {"decode": 1.0}] + rows["held"][1:]})
+    refused(rows | {"held": [rows["held"][0] | {"messages": rows["held"][0]["messages"][:-1]}] + rows["held"][1:]})
+
+
+def test_only_a_run_in_which_all_went_well_is_stored(rows, tmp_path, monkeypatch):
+    monkeypatch.setattr(speed_check, "STORED", tmp_path / "stored.json")
+    speed_check.store(rows)
+    assert json.loads(speed_check.STORED.read_text()) == pytest.approx(STORED, abs=0.002)
+    chosen(rows, "still", "text")[0]["confirmed"] = None
+    with pytest.raises(SystemExit, match="Not stored"):
+        speed_check.store(rows)

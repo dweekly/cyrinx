@@ -4,7 +4,8 @@
 # confirmed is compared with scratch/sim/speed_check.json. scratch/sim/speed_check.py says how it judges.
 # It runs after a merge that changes the C core, not on the pull request, which has enough to wait for.
 # To try a branch before merging, start it by hand on that branch, or run the script locally. A pull
-# request that changes the check itself, or its stored times, does run it.
+# request that changes the simulation, the check or its stored times does run it.
+# Decoding takes no time here, so a receiver that needs more work shows no change.
 name: message-speed
 
 on:
@@ -17,7 +18,7 @@ on:
       - '.github/workflows/message-speed.yml'
   pull_request:
     paths:
-      - 'scratch/sim/speed_check.py'
+      - 'scratch/sim/*.py'
       - 'scratch/sim/speed_check.json'
       - '.github/workflows/message-speed.yml'
   workflow_dispatch:
