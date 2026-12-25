@@ -336,6 +336,12 @@ enum { CARRIER_NONE = 0, CARRIER_SHORT = 1, CARRIER_LONG = 2 };
 
 enum { CTL_IDLE = 0, CTL_ARMED = 1, CTL_DONE = 2 };
 
+/* One capture channel's high-pass filter (without_rumble): what it carries from sample to sample. */
+typedef struct highpass {
+    double z1;
+    double z2;
+} highpass_t;
+
 struct cyrinx_link {
     cyrinx_link_config_t cfg;
     cyrinx_link_allocator_t alloc;
@@ -369,6 +375,8 @@ struct cyrinx_link {
     bulk_rx_t bulk[MAX_BULK_RX]; /* the first bulk_count are in use */
     uint32_t bulk_count;
     cyrinx_control_rx_t *crx;
+
+    highpass_t highpass[CYRINX_STREAM_RX_MAX_CHANNELS]; /* capture-owned */
 
     /* Shared with the real-time roles. */
     _Atomic uint64_t captured;
@@ -604,6 +612,55 @@ static cyrinx_link_event_t *emit_connection(cyrinx_link_t *link, uint32_t reason
  * Real-time entry points
  * ====================================================================== */
 
+/* Second-order Butterworth high-pass at 500 Hz for 48,000 samples a second, bilinear transform: with
+ * k = tan(pi 500 / 48000) and n = 1 + sqrt(2) k + k^2, B0 = 1 / n, A1 = 2 (k^2 - 1) / n and
+ * A2 = (1 - sqrt(2) k + k^2) / n. It takes 24 dB from 125 Hz and 0.02 dB from 2,000 Hz. */
+#define HIGHPASS_B0 0.9547740306615091
+#define HIGHPASS_A1 (-1.9075016260460764)
+#define HIGHPASS_A2 0.91159449659996
+#define HIGHPASS_FRAMES 256u /* filtered at a time, on the stack */
+/* Smaller is taken for silence, 180 dB below full scale. In silence without any noise the filter would ring
+ * on, fainter and fainter, until a receiver took its own rounding errors for a chirp. */
+#define HIGHPASS_QUIET 1e-9
+
+/* What the microphones hear without the rumble far below our chirps. The receivers compare a chirp
+ * with all the sound in its time, so a fan or a car could hide it from them without covering it. A sample
+ * that is no number passes as it is (the receivers know what to do with it) and leaves the filter alone. */
+static void without_rumble(cyrinx_link_t *link, const float *in, float *out, size_t frames) {
+    const uint32_t channels = link->cfg.channel_count;
+    for (uint32_t c = 0; c < channels; c++) {
+        highpass_t state = link->highpass[c];
+        for (size_t i = c; i < frames * channels; i += channels) {
+            const double x = in[i];
+            if (!isfinite(x)) {
+                out[i] = in[i];
+                continue;
+            }
+            const double scaled = HIGHPASS_B0 * x;
+            const double y = scaled + state.z1;
+            state.z1 = -2.0 * scaled - HIGHPASS_A1 * y + state.z2;
+            state.z2 = scaled - HIGHPASS_A2 * y;
+            out[i] = fabs(y) < HIGHPASS_QUIET ? 0.0f : (float)y;
+        }
+        if (fabs(state.z1) < HIGHPASS_QUIET && fabs(state.z2) < HIGHPASS_QUIET) {
+            state = (highpass_t){0.0, 0.0};
+        }
+        link->highpass[c] = state;
+    }
+}
+
+/* A few frames for every receiver. Whether all had room. */
+static bool push_filtered(cyrinx_link_t *link, const float *interleaved, size_t frames) {
+    bool taken = true;
+    for (uint32_t r = 0; r < link->bulk_count; r++) {
+        taken =
+            cyrinx_stream_rx_push(link->bulk[r].rx, interleaved, frames) != CYRINX_STATUS_ERR_BUSY && taken;
+    }
+    return (link->crx == NULL ||
+            cyrinx_control_rx_push(link->crx, interleaved, frames) != CYRINX_STATUS_ERR_BUSY) &&
+           taken;
+}
+
 cyrinx_abi_status_t cyrinx_link_push_capture(cyrinx_link_t *link, const float *interleaved, size_t frames) {
     if (link == NULL || (interleaved == NULL && frames != 0)) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
@@ -612,16 +669,19 @@ cyrinx_abi_status_t cyrinx_link_push_capture(cyrinx_link_t *link, const float *i
     if ((uint64_t)frames > MAX_POSITION - pos) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
-    cyrinx_abi_status_t status = CYRINX_STATUS_OK;
-    for (uint32_t r = 0; r < link->bulk_count; r++) {
-        if (cyrinx_stream_rx_push(link->bulk[r].rx, interleaved, frames) == CYRINX_STATUS_ERR_BUSY) {
-            status = CYRINX_STATUS_ERR_BUSY;
+    const uint32_t channels = link->cfg.channel_count;
+    float filtered[HIGHPASS_FRAMES * CYRINX_STREAM_RX_MAX_CHANNELS];
+    bool taken = true;
+    size_t done = 0;
+    do { /* once without frames too: that hands over a gap still pending */
+        const size_t count = frames - done < HIGHPASS_FRAMES ? frames - done : HIGHPASS_FRAMES;
+        if (count > 0) {
+            without_rumble(link, interleaved + done * channels, filtered, count);
         }
-    }
-    if (link->crx != NULL &&
-        cyrinx_control_rx_push(link->crx, interleaved, frames) == CYRINX_STATUS_ERR_BUSY) {
-        status = CYRINX_STATUS_ERR_BUSY;
-    }
+        taken = push_filtered(link, filtered, count) && taken;
+        done += count;
+    } while (done < frames);
+    const cyrinx_abi_status_t status = taken ? CYRINX_STATUS_OK : CYRINX_STATUS_ERR_BUSY;
     if (status != CYRINX_STATUS_OK) {
         atomic_fetch_add_explicit(&link->rx_overflows, 1, memory_order_relaxed);
     }
@@ -637,6 +697,7 @@ cyrinx_abi_status_t cyrinx_link_declare_gap(cyrinx_link_t *link, uint64_t missin
     if (missing_frames > MAX_POSITION - pos) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
+    memset(link->highpass, 0, sizeof(link->highpass)); /* what follows is another sound */
     cyrinx_abi_status_t status = CYRINX_STATUS_OK;
     for (uint32_t r = 0; r < link->bulk_count; r++) {
         if (cyrinx_stream_rx_declare_gap(link->bulk[r].rx, missing_frames) == CYRINX_STATUS_ERR_BUSY) {
