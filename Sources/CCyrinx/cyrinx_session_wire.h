@@ -29,7 +29,10 @@
 #define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
 #define SESSION_WIRE_ASSOC_SECURITY 0x80u
 #define SESSION_WIRE_ASSOC_SHORT 0x40u /* the sender also reads the short bulk frame */
-#define SESSION_WIRE_MAX_REQUESTS 64u  /* requests in one attempt, so the highest request number */
+/* In a request: the sender also reads the dense bulk frame. An acceptance of such a request carries it only
+ * if its sender does not: an earlier build takes it for part of the number and repeats it. */
+#define SESSION_WIRE_ASSOC_DENSE 0x20u
+#define SESSION_WIRE_MAX_REQUESTS 32u /* the highest request number; the next one is 1 again */
 /* Association ids are 24 bits, drawn from the engine's seeded generator. */
 #define SESSION_ASSOCIATION_MASK 0xFFFFFFu
 
@@ -106,6 +109,7 @@ typedef struct session_assoc {
      * responder's return time (the shortest lease it can hand a turn back in). */
     uint8_t timing;
     bool reads_short; /* the sender also reads the short bulk frame (session_set_short_frame) */
+    bool dense;       /* SESSION_WIRE_ASSOC_DENSE */
 } session_assoc_t;
 
 /* Turn grant, turn return or close: addressed like an association message. */
@@ -180,6 +184,9 @@ bool session_text_decode(const uint8_t *data, size_t length, uint16_t service, s
  * it exactly. Each message still has to pass its own decoder. */
 uint32_t session_bundle_decode(const uint8_t *data, size_t length,
                                session_part_t parts[SESSION_BUNDLE_PARTS]);
+/* Whether a control message read from the air claims to come from `sender`, or belongs to the association
+ * with it. Its own CRC and everything else are left to its decoder. */
+bool session_wire_from(const uint8_t *data, size_t length, uint32_t sender, uint32_t association);
 /* Write SESSION_WIRE_ACK_OVERHEAD + bitmap_bytes bytes; returns that length. */
 size_t session_ack_encode(const session_ack_t *ack, uint16_t service, uint8_t *out);
 bool session_ack_decode(const uint8_t *data, size_t length, uint16_t service, session_ack_t *out);

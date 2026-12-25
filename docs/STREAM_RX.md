@@ -195,9 +195,11 @@ receiver for several profiles, a shorter frame may also be the start of a longer
 one. There the receiver also listens whether the sound goes on: whether, where
 a longer profile would have its next guard interval, the audio repeats itself
 with at least 0.15 of the power of the frame's first guard, and only after the
-transform length, as a steady tone does not. It tries only if not. The longest
-profile and one other can be marked. The live link marks 14 and 17, which phones
-send to each other.
+transform length, as a steady tone does not. It tries only if not. Any
+profile can be marked, but of two that are both shorter than a third, the longer
+must last long enough to hear, before it is tried, whether the sound ended with
+the shorter. The live link marks 14 and 17, the sturdy sounds phones send to each
+other, and not the dense 16.
 
 A live link's audio waits while a frame is decoded, so here the echo-following
 receiver goes on from what the profile's own gave, with a fixed amount of work:

@@ -82,6 +82,8 @@ typedef struct session_messages {
     uint32_t repair_from;                   /* where this round's choice began, for a plan replaced */
     bool short_sent;                        /* a short frame carried some of it (session_set_short_frame) */
     bool short_lost;                        /* and then something had to go again: no more of them */
+    bool own_broke;                         /* one of the host's own frames broke on this message */
+    bool chosen;                            /* whether the head begins in sturdy frames was decided */
     bool sturdy;                            /* the host's own frames bring too little: no more of them */
     uint32_t own_frames;                    /* the host's own frames played since that was last judged, */
     uint64_t own[SESSION_SEGMENT_WORDS];    /* the segments they carried, */
@@ -173,7 +175,10 @@ typedef struct session_connection {
     uint64_t close_after;       /* no CLOSE before this tick: our last acknowledgement may be decoding */
     uint64_t hold_until;        /* no turn transmission before this tick; a responder's message may go */
     uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
-    bool peer_reads_short;      /* it said so in its request or acceptance */
+    bool peer_reads_short;      /* it said so in its request or acceptance, */
+    bool peer_reads_dense;      /* and this */
+    uint32_t own_skip;          /* so many more messages go without the host's own frames: those broke, */
+    uint32_t own_failures;      /* so many messages in a row that tried them */
     uint64_t reclaim_at;        /* initiator: take the turn back here; UINT64_MAX until the grant is sent */
     uint64_t granted_lease;     /* initiator: the lease of the grant in force */
     uint64_t lease_end;         /* responder: the granted turn ends here */
@@ -264,6 +269,10 @@ struct cyrinx_session_engine {
     uint32_t short_blocks;
     uint32_t sturdy_profile_id; /* session_set_sturdy_frame; 0: none */
     uint32_t sturdy_blocks;
+    bool prefer_sturdy;            /* session_prefer_sturdy */
+    bool reads_dense;              /* session_set_reads_dense */
+    uint64_t sturdy_airtime_ticks; /* of a sturdy frame, when shorter than bulk_airtime_ticks, or 0 */
+    uint64_t follows_ticks;        /* session_set_follows; 0: a frame is only known once it is read */
 
     uint64_t random_state;
 
@@ -455,6 +464,8 @@ void session_connection_view(const cyrinx_session_engine_t *session, cyrinx_sess
 void session_connection_heard(cyrinx_session_engine_t *session);
 /* Counts the frames taken as the connected peer's. */
 uint64_t session_peer_heard(const cyrinx_session_engine_t *session);
+/* Whether a control message, not handled yet, is the connected peer's. */
+bool session_from_peer(const cyrinx_session_engine_t *session, const uint8_t *data, size_t length);
 /* Responder: the initiator showed that it heard our acceptance. */
 bool session_connection_confirmable(const cyrinx_session_engine_t *session);
 void session_connection_confirm(cyrinx_session_engine_t *session);
@@ -513,10 +524,26 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session);
  * in these. Before the first input. */
 void session_set_short_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t block_bytes,
                              uint32_t blocks);
+/* The connected peer said that it reads short frames, and with them the others a host listens for then. */
+bool session_peer_reads_short(const cyrinx_session_engine_t *session);
+/* The host also reads the dense frame, and says so to its peers; and whether the peer does. */
+void session_set_reads_dense(cyrinx_session_engine_t *session, bool reads);
+bool session_peer_reads_dense(const cyrinx_session_engine_t *session);
 /* The host's own frames carry more than `blocks` blocks, but break more easily than those of `profile_id`,
  * which it can also send. A peer that reads short frames reads these too. What fits in one goes in one, and
- * so does the rest of a message once its own frames bring less than that. Block size as for short frames. */
-void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks);
+ * so does the rest of a message once its own frames bring less than that. Block size as for short frames.
+ * `airtime_ticks`: theirs, and that of the host's own frames with no more blocks, or 0 for the longest's. */
+void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks,
+                              uint64_t airtime_ticks);
+/* Whether a message begun from now on goes in sturdy frames from the start: the host does not expect its own
+ * ones to arrive. */
+void session_prefer_sturdy(cyrinx_session_engine_t *session, bool prefer);
+/* The host reports a sound soon after it begins, and holds the channel until it ends: a frame of the peer
+ * that follows another at once has been reported `ticks` after that one was read or given up, or none
+ * follows. */
+void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks);
+/* Such a host heard a whole frame after the peer's last control message, and could read nothing of it. */
+void session_frame_unread(cyrinx_session_engine_t *session);
 /* An outcome of a message of ours arrived at this tick, and nothing is owed to the peer. */
 bool session_transfer_settled(const cyrinx_session_engine_t *session);
 /* The application has a message under way. */

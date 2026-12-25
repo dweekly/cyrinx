@@ -358,8 +358,54 @@ extension CyrinxStreamRXShapesTests {
         #expect(live >= 40 && live <= 60, "\(live) of \(free)")
     }
 
-    /// The same beside a format hardly longer, or just as long: there is no time to hear whether the sound
-    /// goes on.
+    /// What phones listen for: the short sound and the sturdy one are followed, the dense one, which is the
+    /// longest, is not. Each is still taken for what it is.
+    @Test(arguments: [[1, 0], [0, 1], [0, 2], [2, 0]])
+    func bothKindsFromAMovingPhoneAreReadBesideTheDenseOne(_ order: [Int]) throws {
+        let profiles = try [14, 17, 16].map { try #require(SRX.profile($0)) }
+        var (air, sent) = try Self.air(profiles, order: order, silence: 9_600)
+        for frame in sent where frame.profile != 16 {
+            air = Self.withMovingEcho(air, frame, metresPerSecond: frame.profile == 17 ? 0.08 : 0.04)
+        }
+        let without = try Self.listen(profiles, air).frames.map(\.payload)
+        for frame in sent {
+            #expect(
+                without.contains(frame.payload) == (frame.profile == 16),
+                "\(frame.profile): the echo is meant to be too much")
+        }
+        let frames = try Self.listen(profiles, air, follow: 0b11).frames
+        #expect(frames.map(\.payload) == sent.map(\.payload))
+        #expect(frames.map(\.profile) == sent.map(\.profile))
+        #expect(try Self.listen(profiles, air, chunk: air.count, follow: 0b11).frames.count == 2)
+    }
+
+    /// A listed frame remembers one kind to try again. Two kinds can be marked beside a longer one when it is
+    /// known whether the sound ended with the first before the second is tried, and not otherwise.
+    @Test func kindsToFollowMustEndFarEnoughApart() throws {
+        let short = try #require(SRX.profile(17))
+        var next = short
+        next.id = 19
+        next.symbol_count += 1
+        next.classification = CYRINX_CLASSIFICATION_INTERNAL_TEST_FIXTURE.rawValue
+        next.block_count = 4
+        #expect(C3V2.restamp(&next) == CYRINX_STATUS_OK)
+        let sturdy = try #require(SRX.profile(14))
+        let dense = try #require(SRX.profile(16))
+        func create(_ profiles: [cyrinx_profile_v2_t], _ follow: UInt32) -> cyrinx_abi_status_t {
+            var config = SRX.config(channels: 1)
+            var handle: OpaquePointer?
+            defer { cyrinx_stream_rx_destroy(handle) }
+            return cyrinx_test_stream_rx_create_shapes(
+                profiles, UInt32(profiles.count), follow, &config, &handle)
+        }
+        #expect(create([sturdy, short, dense], 0b111) == CYRINX_STATUS_OK)
+        #expect(create([short, next, sturdy], 0b101) == CYRINX_STATUS_OK)
+        #expect(create([short, next, sturdy], 0b110) == CYRINX_STATUS_OK)
+        #expect(create([short, next, sturdy], 0b011) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)
+    }
+
+    /// A frame is followed also beside a format hardly longer, or just as long: there is no time to hear
+    /// whether the sound goes on.
     @Test(arguments: [[12, 14], [12, 11]] as [[UInt32]])
     func aFrameHardlyShorterThanAnotherIsFollowed(_ ids: [UInt32]) throws {
         let profiles = try ids.map { try #require(SRX.profile($0)) }
@@ -607,5 +653,31 @@ extension CyrinxStreamRXShapesTests {
         var out = air
         for i in delay..<air.count { out[i] += gain * air[i - delay] }
         return out
+    }
+}
+
+extension CyrinxStreamRXShapesTests {
+    /// The tone repeats itself as a guard interval does, so the frame looks like a longer one. It is read all
+    /// the same, also when a gap ends the wait.
+    @Test(arguments: [14, 17] as [UInt32], [false, true])
+    func aLoudToneBesideAFrameDoesNotHideIt(profile: UInt32, cut: Bool) throws {
+        let profiles = try Self.family()
+        let index = try #require(profiles.firstIndex { $0.id == profile })
+        let (clean, sent) = try Self.air(profiles, order: [index], silence: 220_000)
+        let span = sent[0].start..<sent[0].end
+        let power = clean[span].reduce(0) { $0 + $1 * $1 } / Float(span.count)
+        for from in profile == 17 ? [45_000] : [39_000, 75_000, 87_000, 135_000] {
+            var air = clean
+            for i in 0..<12_480 {
+                air[span.upperBound - from + i] +=
+                    4 * (2 * power).squareRoot() * Float(sin(2 * .pi * 1_500 * Double(i) / 48_000))
+            }
+            let frames = try Self.listen(profiles, air, gapAt: cut ? span.upperBound + 5_000 : nil).frames
+            #expect(frames.map(\.payload) == sent.map(\.payload), "\(from)")
+            // A short frame is not kept waiting: what the sender says next could end the wait.
+            if profile == 17, !cut, let frame = frames.first {
+                #expect(frame.at - span.upperBound <= Int(CYRINX_STREAM_RX_WINDOW_TAIL_SAMPLES) + 480)
+            }
+        }
     }
 }

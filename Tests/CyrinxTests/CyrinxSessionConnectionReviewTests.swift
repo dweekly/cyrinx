@@ -172,6 +172,16 @@ import Testing
         effect.map { effect in withUnsafeBytes(of: effect.control) { $0[0] } }
     }
 
+    /// Bit 5 asks about the dense data frame. This engine does not read it, and says so as earlier builds do
+    /// without knowing it: they take the bit for part of the number and repeat it.
+    @Test(arguments: [1, 0x21] as [UInt8])
+    func anAcceptanceRepeatsTheBitForTheDenseFrame(number: UInt8) throws {
+        let pair = try HandPair(heard: false)
+        pair.hear(request(pair, 0x77, number: number))
+        let accepted = try #require(pair.inFlight)
+        withUnsafeBytes(of: accepted.control) { #expect($0[0] == 0x23 && $0[1] == number) }
+    }
+
     @Test func aRepeatWhileTheAcceptanceIsOnTheAirIsNotAnsweredTwice() throws {
         let pair = try HandPair(heard: false)
         pair.hear(request(pair, 0x77))
