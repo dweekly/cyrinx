@@ -310,16 +310,39 @@ extension CyrinxStreamRXShapesTests {
         }
     }
 
+    /// The same beside a format hardly longer, or just as long: there is no time to hear whether the sound
+    /// goes on.
+    @Test(arguments: [[12, 14], [12, 11]] as [[UInt32]])
+    func aFrameHardlyShorterThanAnotherIsFollowed(_ ids: [UInt32]) throws {
+        let profiles = try ids.map { try #require(SRX.profile($0)) }
+        let (clean, sent) = try Self.air(profiles, order: [0], silence: 0)
+        let air = Self.withMovingEcho(clean, sent[0], metresPerSecond: 0.04)
+        #expect(try Self.listen(profiles, air).frames.first?.payload != sent[0].payload)
+        #expect(try Self.listen(profiles, air, follow: 1).frames.map(\.payload) == sent.map(\.payload))
+    }
+
     /// A tone that goes on after a short frame is not the rest of a longer one.
-    @Test func aToneAfterAFrameDoesNotKeepItFromBeingFollowed() throws {
+    @Test(arguments: [1_000, 12_000])
+    func aToneAfterAFrameDoesNotKeepItFromBeingFollowed(_ hertz: Double) throws {
         let profiles = try Self.family()
         let (clean, sent) = try Self.air(profiles, order: [1], silence: 0)
         var air = Self.withMovingEcho(clean, sent[0], metresPerSecond: 0.1)
         for i in (sent[0].end + 2_000)..<air.count {
-            air[i] += 0.1 * Float(sin(2 * Double.pi * 1_000 * Double(i) / 48_000))
+            air[i] += 0.1 * Float(sin(2 * Double.pi * hertz * Double(i) / 48_000))
         }
         #expect(try Self.listen(profiles, air).frames.first?.payload != sent[0].payload)
         #expect(try Self.listen(profiles, air, follow: 0b10).frames.first?.payload == sent[0].payload)
+    }
+
+    /// A quieter sender that starts near the end of a short frame has most of its own to itself.
+    @Test func aQuieterSenderThatStartsLateInAFrameIsHeard() throws {
+        let profiles = try Self.family()
+        let (one, first) = try Self.air(profiles, order: [1], silence: 0)
+        let (two, other) = try Self.air(profiles, order: [0], silence: 0)
+        var air = [Float](repeating: 0, count: 42_000) + two.map { 0.7 * $0 }
+        for (i, sample) in one.enumerated() { air[i] += sample }
+        let frames = try Self.listen(profiles, air).frames
+        #expect(frames.map(\.payload) == [first[0].payload, other[0].payload])
     }
 
     /// Two senders at once, each louder on another microphone. The second chirp lies inside the first frame,

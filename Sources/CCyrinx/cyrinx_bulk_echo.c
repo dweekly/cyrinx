@@ -36,12 +36,12 @@
 enum {
     ECHO_SYMBOLS = 64, /* training and data symbols in a frame, at most */
     ECHO_GROUP = 16,   /* bins that share one correlation between symbols */
-    /* When to stop. In 40 simulated rooms with phones moving at up to 10 cm/s, limits several times as high
-     * added blocks to few frames, and took two to three times as long over a hopeless one. */
-    ECHO_WORK = 64,   /* solutions of the channel for each microphone, which take most of the time */
-    ECHO_ROUNDS = 20, /* of all starts together */
+    /* When to stop. Of the 246 simulated frames to which 24 rounds a start added blocks, 235 got their first
+     * new one within four rounds. A further limit of 64 solutions of the channel for each microphone cost 10
+     * of 471 whole frames on 618 recordings. */
+    ECHO_ROUNDS = 20, /* of all starts together, without a quick start that failed */
     ECHO_QUICK = 3,   /* of the quick start, without any valid block */
-    ECHO_FIRST = 9,   /* without any valid block */
+    ECHO_FIRST = 6,   /* of the others, without any valid block */
     ECHO_STALE = 4,   /* without a new one, once settled: another start may still find it */
     ECHO_STARTS = 5,
     ECHO_SPEEDS = 8,
@@ -54,6 +54,9 @@ enum {
 };
 static const double echo_speeds[ECHO_SPEEDS] = {0.0, .001, .003, .006, .01, .02, .04, .1};
 static const double echo_noises[ECHO_NOISES] = {.1, .02, .004};
+/* Less sure than this after a round, with no valid block, the quick start is dropped. In 45 simulated rooms
+ * it would nearly always have failed, except on phones moving at 10 cm/s. */
+#define ECHO_ASTRAY 0.3
 #define ECHO_SETTLED 0.02 /* data points surer than this on average: 0 is certain, 1 unknown */
 
 /* ---- Memory ---- */
@@ -1215,7 +1218,7 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
 
     /* A start from the wrong view or speed can settle on a wrong answer, so a frame left unfinished is
      * started again. Blocks once valid stay, and their bits are known from then on. */
-    int stop = 0;
+    int stop = 0, failed = 0; /* rounds of a quick start that failed */
     for (int t = 0; t < ECHO_STARTS && ears > 0 && total < g->n_blocks && !stop; ++t) {
         double doubt[ECHO_ROUNDS + 1] = {INFINITY};
         int gained = 0; /* the round that brought the last new block */
@@ -1224,6 +1227,7 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
             sure[i] = KNOWN(i) ? CERTAIN(i) : 0.0;
         echo_expect(q, sure);
         if (t == 1) { /* the quick start did not do */
+            failed = total == 0 ? report->rounds : 0;
             memset(q->hide, 0, size);
             for (int s = 2; s < S; ++s)
                 for (int k = 0; k < n; k += every)
@@ -1256,8 +1260,8 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
             ++report->rounds;
             const int fresh = echo_check(code, plain, payload, valid);
             total += fresh;
-            stop = m->solves >= ECHO_WORK * ears || report->rounds >= ECHO_ROUNDS ||
-                   (total == 0 && report->rounds >= ECHO_FIRST);
+            const int spent = report->rounds - failed;
+            stop = spent >= ECHO_ROUNDS || (total == 0 && spent >= ECHO_FIRST);
             if (total == g->n_blocks || stop || (t == 0 && total == 0 && r + 1 == ECHO_QUICK))
                 break;
             if (fresh) {
@@ -1267,6 +1271,8 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
             for (int i = 0; i < cap; ++i)
                 sure[i] = KNOWN(i) ? CERTAIN(i) : fmin(fmax(sure[i], -ECHO_SURE), ECHO_SURE);
             doubt[r + 1] = echo_expect(q, sure);
+            if (t == 0 && total == 0 && doubt[r + 1] > ECHO_ASTRAY)
+                break;
             for (int i = 0; i < ears; ++i)
                 for (int s = 0; s < S; ++s) {
                     const size_t row = (size_t)s * n;
