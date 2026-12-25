@@ -1038,10 +1038,10 @@ static bool announces_itself(cyrinx_session_engine_t *session, const transfer_t 
            planned <= next_frame(session, transfer, frames).capacity;
 }
 
-/* Write what goes with the message's last segment, if that is the last of the `blocks` written: see
- * transmit_frame. True when the turn changes with this frame. */
-static bool transmit_tail(cyrinx_session_engine_t *session, const transfer_t *transfer, uint8_t *frame,
-                          uint32_t blocks, bool announce) {
+/* Write what goes with the message's last segment, if `last` holds that: see transmit_frame. True when the
+ * turn changes with this frame. */
+static bool transmit_tail(cyrinx_session_engine_t *session, const transfer_t *transfer, uint8_t *last,
+                          bool announce) {
     session_messages_t *msg = &session->msg;
     uint8_t announcement[SESSION_WIRE_ANNOUNCE_SIZE];
     uint8_t turn[SESSION_WIRE_CONNECTION_SIZE];
@@ -1060,8 +1060,7 @@ static bool transmit_tail(cyrinx_session_engine_t *session, const transfer_t *tr
         parts[count++] = (session_part_t){turn, sizeof(turn)};
     }
     if (count > 0) {
-        session_tail_encode(parts, count, frame + (size_t)(blocks - 1u) * transfer->block_bytes,
-                            transfer->block_bytes);
+        session_tail_encode(parts, count, last, transfer->block_bytes);
     }
     return turned;
 }
@@ -1069,7 +1068,7 @@ static bool transmit_tail(cyrinx_session_engine_t *session, const transfer_t *tr
 /* One bulk frame: the lowest planned segments, one per block, padded to the
  * profile's frame capacity with copies of them. The bytes are copied into the
  * frame buffer now, so cancelling the message cannot change a frame on the air.
- * The turn has room for `frames`, this one included. After the message's last
+ * The turn has room for `frames`, this one included. With the message's last
  * segment go its announcement, if `announce`, and the change of turn, if nothing
  * else is left to send. */
 static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfer, uint64_t frames,
@@ -1085,7 +1084,9 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
     uint8_t *frame = frame_bytes(session);
     memset(msg->flight, 0, sizeof(msg->flight));
     uint32_t block = 0;
-    for (uint32_t index = 0; index < transfer->segments && block < capacity; index++) {
+    for (uint32_t i = 0; i < transfer->segments && block < capacity; i++) {
+        /* The one with the announcement goes first: then it is the first to be carried again, too. */
+        const uint32_t index = !announce ? i : i == 0 ? transfer->segments - 1u : i - 1u;
         if (!bit_get(msg->plan, index)) {
             continue;
         }
@@ -1100,7 +1101,8 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
              ((uint32_t)transfer->message_id << 16) ^ index ^ session->conn.association);
         block++;
     }
-    const bool turned = transmit_tail(session, transfer, frame, block, announce);
+    const bool turned = transmit_tail(
+        session, transfer, frame + (announce ? 0u : (size_t)(block - 1u) * transfer->block_bytes), announce);
     /* The frame lasts as long however few blocks it needs, so the rest of it carries them again: a
      * receiver that loses one copy may have another. The caller planned at least one segment. */
     for (const size_t cycle = (size_t)block * transfer->block_bytes; block < capacity; block++) {
@@ -1892,7 +1894,8 @@ static int receive_block(cyrinx_session_engine_t *session, const session_block_t
             msg->blocks_duplicate += duplicate;
             return BLOCK_OLD;
         }
-        msg->messages_rejected++; /* never announced: nothing to check it against */
+        msg->messages_rejected++;      /* never announced: nothing to check it against */
+        session_frame_unread(session); /* the announcement was in a block that broke: ask for all of it */
         return BLOCK_REJECTED;
     }
     const session_announce_t *expect = &msg->rx;
