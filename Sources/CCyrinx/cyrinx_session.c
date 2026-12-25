@@ -1185,6 +1185,10 @@ static cyrinx_abi_status_t handle_timer(cyrinx_session_engine_t *session,
         return CYRINX_STATUS_OK;
     }
     if (session->lifecycle == CYRINX_SESSION_LIFECYCLE_RUNNING) {
+        if (session->sensed_until != 0 && session->now >= session->sensed_until &&
+            session->conn.role == CYRINX_SESSION_ROLE_INITIATOR) {
+            session->conn.asking = false; /* somebody spoke, perhaps the peer */
+        }
         if (session->now >= session->sensed_until) {
             session->sensed_until = 0; /* heard out: session_transfer_timer plans */
         }
