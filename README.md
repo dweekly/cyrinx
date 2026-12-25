@@ -30,9 +30,9 @@ arrived once and was confirmed. 5,000 bytes took 8 seconds from one phone and 13
 sound yet. Update both devices together: one that uses the old default, a longer control sound, cannot connect to one
 that uses the new.
 The [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) also sent a text, a contact card and a
-picture between those phones, in several trials that day. All were confirmed. In the last trials a picture of about 5 kilobytes
-took 7 to 9 seconds, against 13 to 15 in the first trial, and one of 21 kilobytes took 18 instead of 43.
-In a simulation without echo or noise, once connected, the sender had the confirmation of 10,000 bytes after 5.9
+picture between those phones, in several trials that day. All were confirmed. With the newest code a picture of about 5 kilobytes
+took 7 seconds in 8 of 8 runs, against 13 to 15 in an earlier trial. One of 21 kilobytes took 18 instead of 43.
+In a simulation without echo or noise, once connected, the sender had the receipt for 10,000 bytes after 5.9
 seconds from a Mac to a phone and 6.4 the other way.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 

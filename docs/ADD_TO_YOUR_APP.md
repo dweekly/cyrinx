@@ -596,24 +596,24 @@ phones, and the recordings were decoded afterwards.
 The sample chat app, which also runs on the live link, was tried in several trials that day between the same two phones
 in a garage, at full volume. The distance and the background noise were not recorded.
 In each run one phone sent a text, a made-up contact card and a picture. All messages of every trial were confirmed
-([every trial](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)). Pictures got faster from the first trial to the
-last ones:
+([every trial](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)). Later builds confirmed pictures sooner:
 
-| Measured, in seconds from sending to confirmed, lowest to highest | First trial, 14 runs | Last two trials, 22 runs |
+| Measured, in seconds from sending to confirmed | An earlier trial, 14 runs | The latest trials |
 |---|---|---|
-| A text of about 70 bytes | 3.0 to 5.9 | 3.0 to 3.2, and 5.2 to 5.3 in 3 runs |
-| A picture of 5,078 bytes | 12.6 to 14.8 | 6.8 to 6.9 in 5 runs and 9.2 to 9.3 in 3, with the newest code |
+| A text of about 70 bytes | 3.0 to 5.9 | 3.0 to 3.2 in 19 of 22 runs, 5.2 to 5.3 in 3 |
+| A picture of 5,078 bytes | 12.6 to 14.8, 10 runs | 6.8 to 9.5, 14 runs; then [6.8 to 6.9, 8 runs](https://github.com/dweekly/cyrinx/pull/404), with the newest code |
 | A picture of 8,461 bytes | 18.5 to 19.0, 2 runs | 6.8 to 11.9, 4 runs, code a little older |
 | A picture of 21,318 bytes | 42.8 to 43.0, 2 runs | 17.5 to 17.7, 4 runs, code a little older |
 
-The last trials had both phones using the denser sound described below. The newest code also lets an app's quick answer
-travel with the receipt; the two larger pictures have not been timed with that. This is one pair of phones in one
-place.
+In the latest trials both phones used the denser sound described below. The newest code also lets an app's quick answer
+travel with the receipt, and starts a picture at once when the app sends it right after another message. The two larger
+sizes have not been timed with that. This is one pair of phones in one place.
 
 A picture counts as confirmed when the other app says that it has checked and opened it. The sizes of the text and
 the card include the 34 bytes that the chat app adds to each message. A picture needs 95 more than its own size for
 each part it is sent in; the largest one here went in two parts.
-Nobody has tried this with phones in the hand, in a noisy room, or with a Mac.
+Whether the phones were moved was not recorded, so these
+times say nothing about phones in the hand. Nobody has tried this in a noisy room or with a Mac.
 
 With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no
 echo and no noise, and a quarter of a second of delay in each direction. Expect real rooms to be slower. These
