@@ -317,6 +317,8 @@ struct cyrinx_session_engine {
     uint64_t retired_until[SESSION_RETIRED_ATTEMPTS]; /* the entry is free from this tick */
     uint64_t next_connection_id;                      /* unique within an epoch */
     uint64_t inbound_window_end;                      /* no new inbound association before this tick */
+    session_assoc_t kept_request; /* waits for the last connection's end to be acknowledged; type 0: none */
+    uint64_t kept_at;             /* when it was received */
     uint64_t associations_ignored;
     uint64_t retired_table_full; /* inbound attempts refused for want of room to remember them */
     uint64_t turns_reclaimed;
@@ -525,8 +527,8 @@ uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
 void session_connection_sound(cyrinx_session_engine_t *session);
 /* The message of `airtime` just read came from neither the peer nor us. */
 void session_connection_stranger(cyrinx_session_engine_t *session, uint32_t sender, uint32_t airtime);
-/* A short text of the peer's was read, and is of this connection. */
-void session_connection_text_read(cyrinx_session_engine_t *session);
+/* A short text of the peer's, or the last data frame of a longer message, was read. */
+void session_connection_message_read(cyrinx_session_engine_t *session);
 /* `wire_id` was heard giving a turn to somebody else, so it is connected: ask it
  * no more. The attempt ends at once, or, as it may have accepted a request that is
  * already sent, when that can no longer be answered. The host learns of it again

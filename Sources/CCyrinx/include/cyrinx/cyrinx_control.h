@@ -359,7 +359,8 @@ CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_declare_gap(cyrinx_control_rx_t
  * order. A candidate whose samples span a discontinuity is abandoned. Returns
  * OK when all available input was consumed, ERR_BUSY when it stopped because
  * the event queue was full (drain, then call again; nothing is lost),
- * INVALID_ARGUMENT for a NULL context. */
+ * INVALID_ARGUMENT for a NULL context, and INTERNAL for a fault in the receiver
+ * itself, after which only a reset helps. */
 CYRINX_API cyrinx_abi_status_t cyrinx_control_rx_process(cyrinx_control_rx_t *rx);
 
 /* Worker. Remove the oldest queued event into *out_event (struct_size and

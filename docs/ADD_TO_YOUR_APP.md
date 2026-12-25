@@ -117,6 +117,8 @@ import Foundation
 
 func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
     var partner: SoundMessenger.Connection?  // the one connection that this swap belongs to
+    var delivered = false
+    var received = false
     try await messenger.start()
     for await event in messenger.events {
         switch event {
@@ -129,8 +131,12 @@ func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
             }
         case .received(let message, let connection) where connection == partner:
             print("Received \(message.count) bytes")  // check them, then ask the person
+            received = true
+            if delivered { await messenger.stop() }  // both cards are across
         case .sent(_, let outcome):
             print("My card: \(outcome)")
+            delivered = outcome == .delivered
+            if received || !delivered { await messenger.stop() }
         case .disconnected(let connection) where connection == partner:
             await messenger.stop()  // the next device may be somebody else's: let the person decide
         case .failed(let failure):
@@ -151,7 +157,8 @@ Task {
 }
 ```
 
-The loop ends when the messenger has stopped, by your button, by itself, or because the other device left.
+The loop ends when the messenger has stopped: after the swap, by your button, by itself, or because the other device
+left.
 
 **4. Look at how each message ended.** Every message that `send` accepts gets exactly one outcome:
 
@@ -238,6 +245,8 @@ import com.dweekly.cyrinx.messaging.SoundMessenger
 
 suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray) {
     var partner: SoundMessenger.Connection? = null // the one connection that this swap belongs to
+    var delivered = false
+    var received = false
     try {
         messenger.start()
         messenger.events.collect { event ->
@@ -253,8 +262,14 @@ suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray) {
                 }
                 is SoundMessenger.Event.Received -> if (event.from == partner) {
                     println("Received ${event.message.size} bytes") // check them, then ask the person
+                    received = true
+                    if (delivered) messenger.stop() // both cards are across
                 }
-                is SoundMessenger.Event.Sent -> println("My card: ${event.outcome}")
+                is SoundMessenger.Event.Sent -> {
+                    println("My card: ${event.outcome}")
+                    delivered = event.outcome == SoundMessenger.Outcome.Delivered
+                    if (received || !delivered) messenger.stop()
+                }
                 is SoundMessenger.Event.Disconnected ->
                     if (event.connection == partner) messenger.stop() // let the person decide what next
                 is SoundMessenger.Event.Failed -> println("Stopped by itself: ${event.failure}")
@@ -267,12 +282,77 @@ suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray) {
 }
 ```
 
-Call it with `SoundMessenger(context)`, and catch `SoundMessenger.StartException` around it: it is thrown when the
-microphone is not allowed or cannot be opened. Messages end in the same four ways as on a Mac.
+Messages end in the same four ways as on a Mac.
 
-**5. Stop when your app leaves the screen,** because Android then takes the microphone away. Call
-`messenger.stop()` from a coroutine scope that outlives the screen. Nothing else stops it: a messenger that
-you let go of keeps the microphone and the speaker.
+**5. Call it, and stop when your app leaves the screen,** because Android then takes the microphone away. This
+code asks for the microphone, runs one swap at a time and stops:
+
+```kotlin
+import android.Manifest.permission.RECORD_AUDIO
+import android.app.Activity
+import android.content.Context
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import com.dweekly.cyrinx.messaging.SoundMessenger
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** The one swap of the app. It outlives a screen, which Android replaces when the phone is turned. */
+object CardSwap {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var messenger: SoundMessenger? = null
+
+    /** Does nothing while a swap is running or still stopping. */
+    @Synchronized
+    fun start(context: Context, myCard: ByteArray) {
+        if (messenger != null) return
+        val current = SoundMessenger(context)
+        messenger = current
+        scope.launch {
+            try {
+                swapCards(current, myCard)
+            } catch (e: SoundMessenger.StartException) {
+                println(e.message) // the microphone is not allowed, or cannot be opened
+            } catch (e: SoundMessenger.SendException) {
+                println(e.message) // for example, the card is too long
+            } finally {
+                synchronized(CardSwap) { messenger = null }
+            }
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        messenger?.let { scope.launch { it.stop() } }
+    }
+}
+
+class SwapActivity : Activity() {
+    private val microphoneRequest = 1
+
+    /** Call this from your button, and `CardSwap.stop()` from another. */
+    fun swap() {
+        if (checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) {
+            CardSwap.start(this, "MYAPP1 Sam Example, sam@example.com".toByteArray()) // starts with your own mark
+        } else {
+            requestPermissions(arrayOf(RECORD_AUDIO), microphoneRequest) // the answer arrives below
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == microphoneRequest && results.firstOrNull() == PERMISSION_GRANTED) swap()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        CardSwap.stop()
+    }
+}
+```
+
+Nothing else stops a messenger: one that you let go of keeps the microphone and the speaker.
 
 ## How long a message takes
 
@@ -303,32 +383,30 @@ was not measured. Nobody has tried the short control sound in another room or wi
 messages with a Mac using it. An earlier version of the sound was played between a Mac and phones, and the recordings
 were decoded afterwards.
 
-Before those speedups, the sample chat app, which also runs on the live link, was tried in six runs between the
-same two phones in a garage, at full volume. The distance, the background noise and whether the
-phones were moved were not recorded. In each, one phone sent a text, a made-up contact card and a
-small picture, each as soon as the one before was confirmed. Each phone was the sender three times. All 18 messages
-were confirmed ([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
+The sample chat app, which also runs on the live link, was tried the same day in 14 runs between the same two phones
+in a garage, at full volume. The distance, the background noise and whether the phones were moved were not recorded.
+In each run one phone sent a text, a made-up contact card and a picture, each once the one before was confirmed,
+or 3 seconds after that in four of the runs. In those four the picture took 14.5 to 14.8 seconds from sending to
+confirmed, and in the other six with the same picture 12.6 to 12.9. All 42 messages were confirmed
+([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
 
 | Measured, in seconds, lowest to highest | From sending to seen on the other phone | From sending to confirmed |
 |---|---|---|
-| A text of about 70 bytes, 6 runs | 1.7 to 1.9 | 3.1 to 3.4 |
-| A contact card of 114 bytes, 6 runs | 1.7 to 8.5 | 3.0 to 10.0 |
-| A picture of at most 5,361 bytes, from the phone that opened the connection, 3 runs | 10.4 to 10.5 | 12.7 to 13.0 |
-| The same from the other phone, 3 runs | 15.2 to 15.9 | 17.6 to 18.2 |
+| A text of about 70 bytes, 14 runs | 1.7 to 3.9 | 3.0 to 5.9 |
+| A contact card of 114 bytes, 14 runs | 1.6 to 1.9 | 3.0 to 3.2 |
+| A picture of 5,078 bytes, 10 runs | 10.2 to 10.5 | 12.6 to 14.8 |
+| A picture of 8,461 bytes, 2 runs | 16.1 to 16.3 | 18.5 to 19.0 |
+| A picture of 21,318 bytes, 2 runs | 40.5 to 40.6 | 42.8 to 43.0 |
 
-A picture counts as confirmed when the other app says that it has checked and opened it. The pictures' real sizes
-were not recorded, only the limit they had to fit. The sizes of the text and the card include the 34 bytes that the
-chat app adds to each message; a picture needs 95 more than its own size. "Seen" compares two phones' clocks, matched
-to within 0.08 seconds.
+A picture counts as confirmed when the other app says that it has checked and opened it. The sizes of the text and
+the card include the 34 bytes that the chat app adds to each message. A picture needs 95 more than its own size for
+each part it is sent in; the largest one here went in two parts.
+"Seen" compares two phones' clocks, matched to within 0.06 seconds. Nobody has tried this with phones in the hand, in
+a noisy room, or with a Mac.
 
-Cards and pictures took longer whenever the other phone had opened the connection. The reason was not
-measured; it is probably that that phone hands out the turns. Since then a phone sends at once when the channel is
-quiet, whichever opened the connection. The app has not been timed again. Nobody has tried this with phones in the hand, in a noisy
-room, with a larger picture, or with a Mac.
-
-Larger messages, and a Mac at one end, have only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
-of a second of delay in each direction. Expect real rooms to be slower. These are 30 simulated runs for each
-figure, on 2026-12-25, with the formats that the library uses. They stop at the link's receipt, so they leave out
+With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no echo
+and no noise, and a quarter of a second of delay in each direction. Expect real rooms to be slower. These are 30
+simulated runs for each figure, on 2026-12-25, with the formats that the library uses. They stop at the link's receipt, so they leave out
 the chat app's own check of a picture
 ([program and every run](../scratch/message_times/README.md)):
 
@@ -344,6 +422,10 @@ Connecting took under 13 seconds in 167 of those 180 runs. The longest took 35.
 of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
 sound of 1.4 seconds, and up to 1,488 bytes can take two. More than that takes sounds of about 4 seconds, each with up
 to 10,416 bytes from a Mac or 2,728 from a phone, and the last part can go in short ones.
+A Mac can also send the phones' long sound, which carries less but breaks less easily. It does so for messages of up
+to 2,728 bytes that do not go in short sounds, and it may for the rest of a longer one after much of it was lost. In
+simulation that helped with a device held in the hand; it has [not been tried on real
+devices](SESSION_MESSAGES.md#the-sturdy-data-frame).
 
 **Why is this slower than the headline speed?** The 65.9 kbps benchmark is a phone resting on the laptop, sending
 one way without a pause for replies. The simulated picture above moves at about 4 kbps from a phone and 11 kbps from

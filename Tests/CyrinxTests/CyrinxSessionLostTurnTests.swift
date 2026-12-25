@@ -10,6 +10,8 @@ struct CyrinxSessionLostTurnTests {
         var airtime: UInt64 = 1_100
         /// What it is read as when it ends, or empty if it never is.
         var bytes: [UInt8] = []
+        /// Or the data blocks it is read as.
+        var blocks: [[UInt8]] = []
     }
 
     private static let beacon = makeBeacon(sender: 0x7777_7777, nonce: 9)
@@ -37,8 +39,14 @@ struct CyrinxSessionLostTurnTests {
         for sound in sounds(link) {
             let noticed = VirtualAir.Event.deliver([], epoch: epoch, airtime: sound.airtime)
             link.air.schedule(at: at + sound.start + 200, node: node, event: noticed)
-            guard !sound.bytes.isEmpty else { continue }
-            let read = VirtualAir.Event.deliver(sound.bytes, epoch: epoch, airtime: sound.airtime)
+            guard !sound.bytes.isEmpty || !sound.blocks.isEmpty else { continue }
+            let bulk = VirtualAir.BulkDelivery(
+                bytes: sound.blocks.flatMap { $0 }, valid: sound.blocks.map { _ in 1 }, blockBytes: 256,
+                profile: 14, epoch: epoch, airtime: sound.airtime)
+            let read =
+                sound.blocks.isEmpty
+                ? VirtualAir.Event.deliver(sound.bytes, epoch: epoch, airtime: sound.airtime)
+                : .deliverBulk(bulk)
             link.air.schedule(at: at + sound.start + sound.airtime, node: node, event: read)
         }
         var tick = at
@@ -103,6 +111,24 @@ struct CyrinxSessionLostTurnTests {
         // One that is refused, here as from the wrong side, counts as any sound.
         let refused = try takenBackAfter { [Sound(start: start, bytes: text($0, id: 0x8001))] }
         #expect(refused >= read + 5_200, "\(refused)")
+    }
+
+    /// Not after a sound with only its beginning: more is to come.
+    @Test("The same after the end of a longer message")
+    func aLongerMessageFollowedByNothing() throws {
+        let message = [UInt8](repeating: 7, count: 600)
+        for whole in [true, false] {
+            let after = try takenBackAfter { link in
+                let tag = link.nodes[0].snapshot().connection.tag
+                let announce = makeAnnounce(tag: tag, id: 1, length: 600, digest: digestPrefix(message))
+                let blocks = makeBlocks(tag: tag, id: 1, message: message).prefix(whole ? 3 : 2)
+                let bulk = Sound(start: 1_700, airtime: 1_500, blocks: Array(blocks))
+                return [Sound(start: 500, bytes: announce), bulk]
+            }
+            // It was read at 3,200, with an airtime of 1,500.
+            #expect(
+                whole ? after <= 3_200 + 1_500 + 1_000 + 50 : after >= 3_200 + 5_200, "\(whole): \(after)")
+        }
     }
 
     /// Its return may have ended and still be on its way. If every wait were short, a peer that sends a text in
