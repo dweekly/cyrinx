@@ -246,7 +246,7 @@ class ChatPictureExchangeTest {
 
     @Test
     fun theWordOnAnUnfinishedPictureIsNotRepeated() {
-        for (ending in listOf("failed", "events lost", "disconnected", "never sent")) {
+        for (ending in listOf("failed", "events lost", "disconnected", "never sent", "waiting", "turned away")) {
             val a = Side("aaaaaaaa").apply { exchange.connected("bbbbbbbb") }
             val b = Side("bbbbbbbb").apply { exchange.connected("aaaaaaaa") }
             assertTrue(a.exchange.send(picture(), b.id, ChatPictureExchange.Place(0)))
@@ -257,7 +257,9 @@ class ChatPictureExchangeTest {
             assertTrue(a.exchange.ended("m", false))
             a.exchange.resume(a.exchange.rows[0].id)
             assertTrue(a.turn(b))
-            if (ending != "never sent") {
+            if (ending == "turned away") {
+                assertNotNull(b.exchange.nextMessage(false, 0))
+            } else if (ending != "never sent" && ending != "waiting") {
                 val answer = b.exchange.nextMessage(false, 0)!!
                 assertFalse(b.exchange.accepted("n"))
                 a.exchange.received(answer.content, b.id, ChatPictureExchange.Place(0))
@@ -267,6 +269,8 @@ class ChatPictureExchangeTest {
             when (ending) {
                 "failed" -> assertTrue(b.exchange.ended("n", false))
                 "events lost" -> b.exchange.eventsLost()
+                "waiting" -> Unit
+                "turned away" -> b.exchange.turnedAway()
                 else -> b.exchange.disconnected()
             }
             b.exchange.connected(a.id)
@@ -299,6 +303,8 @@ class ChatPictureExchangeTest {
         arrives(1, a.id)
         b.exchange.connected("cccccccc")
         for (id in 0 until ChatPictureExchange.MAX_ANSWERS) arrives(id, "cccccccc")
+        // Nor does one for a device that is not here push out any for the one that is.
+        arrives(2, a.id)
         var answered = 0
         while (true) {
             val next = b.exchange.nextMessage(false, 0) ?: break
@@ -326,7 +332,13 @@ class ChatPictureExchangeTest {
         assertTrue(a.exchange.send(picture(), b.id, ChatPictureExchange.Place(0)))
         while (a.turn(b)) Unit
         var tries = 0
-        while (b.turn(a, delivered = false)) tries += 1
+        while (b.turn(a, delivered = false)) {
+            tries += 1
+            if (tries != 5) continue
+            // The question brings the same answer, which does not start its count again.
+            a.nowMs = ChatPictureExchange.CONFIRMATION_TIMEOUT_MS
+            assertTrue(a.turn(b))
+        }
         assertEquals(ChatPictureExchange.MAX_REFUSALS, tries)
     }
 

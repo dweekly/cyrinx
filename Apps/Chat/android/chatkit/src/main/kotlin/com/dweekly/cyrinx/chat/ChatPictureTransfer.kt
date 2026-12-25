@@ -79,7 +79,7 @@ class ChatPictureSender(val picture: ChatPicture, partLength: Int, peerIdHex: St
 
     fun disconnected() {
         currentPeer = null
-        applyCorrection()
+        if (!state.isFinal) applyCorrection()
         outstanding = null
         if (!state.isFinal) state = State.DISCONNECTED
     }
@@ -249,6 +249,9 @@ class ChatPictureReceiver(private val sha256: (ByteArray) -> ByteArray) {
     /** Least recently extended first. */
     private val partials = LinkedHashMap<Key, Partial>()
     private val finished = LinkedHashMap<Key, Finished>()
+
+    /** Bytes held of an unfinished picture, and null for a finished one. */
+    internal fun heldLength(key: Key): Int? = if (key in finished) null else partials[key]?.bytes?.size() ?: 0
 
     fun receive(part: ChatPicturePart, senderIdHex: String): Result {
         val key = Key(senderIdHex, part.pictureId)

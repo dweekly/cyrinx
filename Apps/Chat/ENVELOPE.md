@@ -431,8 +431,9 @@ still sees "Delivered", because the receipt covers bytes, not understanding.
 
 ## 12. Picture part body (`kind` `0x03`)
 
-In plain English: a picture goes as one large piece, or as a few in order. Each piece says which picture it belongs to and where it
-goes, so a transfer can stop and go on later.
+In plain English: a picture goes as one large piece, or as a few in order. Each piece
+says which picture it belongs to and where it goes, so a transfer can stop and go on
+later.
 
 All integers are big-endian.
 

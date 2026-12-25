@@ -76,7 +76,7 @@ public struct ChatPictureSender: Sendable {
 
     public mutating func disconnected() {
         currentPeer = nil
-        applyCorrection()
+        if !state.isFinal { applyCorrection() }
         outstanding = nil
         if !state.isFinal { state = .disconnected }
     }
@@ -254,6 +254,11 @@ public struct ChatPictureReceiver: Sendable {
     /// `sha256` is the platform's own; this package has no cryptography of its own.
     public init(sha256: @escaping @Sendable (Data) -> Data) {
         self.sha256 = sha256
+    }
+
+    /// Bytes held of an unfinished picture, and nil for a finished one.
+    func heldLength(of key: Key) -> Int? {
+        finished[key] == nil ? partials[key]?.bytes.count ?? 0 : nil
     }
 
     public mutating func receive(_ part: ChatPicturePart, from senderIdHex: String) -> Result {

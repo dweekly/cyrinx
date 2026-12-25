@@ -247,7 +247,7 @@ private func expect(_ condition: Bool, sourceLocation: SourceLocation = #_source
     }
 
     @Test func theWordOnAnUnfinishedPictureIsNotRepeated() {
-        for ending in ["failed", "events lost", "disconnected", "never sent"] {
+        for ending in ["failed", "events lost", "disconnected", "never sent", "waiting", "turned away"] {
             var (a, b) = Self.pair()
             expect(a.exchange.send(Self.picture(), to: b.id, at: .init(messages: 0)))
             // The first part arrives, its receipt does not: the person tries again, and `b` says how much it holds.
@@ -257,7 +257,9 @@ private func expect(_ condition: Bool, sourceLocation: SourceLocation = #_source
             expect(a.exchange.ended(messageIdHex: "m", delivered: false))
             a.exchange.resume(a.exchange.rows[0].id)
             expect(a.turn(to: &b))
-            if ending != "never sent" {
+            if ending == "turned away" {
+                expect(b.exchange.nextMessage(personWaiting: false, nowMs: 0) != nil)
+            } else if ending != "never sent" && ending != "waiting" {
                 let answer = b.exchange.nextMessage(personWaiting: false, nowMs: 0)
                 expect(!b.exchange.accepted(messageIdHex: "n"))
                 a.exchange.received(answer!.content, from: b.id, at: .init(messages: 0))
@@ -267,6 +269,8 @@ private func expect(_ condition: Bool, sourceLocation: SourceLocation = #_source
             switch ending {
             case "failed": expect(b.exchange.ended(messageIdHex: "n", delivered: false))
             case "events lost": b.exchange.eventsLost()
+            case "waiting": break
+            case "turned away": b.exchange.turnedAway()
             default: b.exchange.disconnected()
             }
             b.exchange.connected(to: a.id)
@@ -300,6 +304,8 @@ private func expect(_ condition: Bool, sourceLocation: SourceLocation = #_source
         arrives(1, from: "aaaaaaaa")
         b.exchange.connected(to: "cccccccc")
         for id in 0..<UInt8(ChatPictureExchange.maxAnswers) { arrives(id, from: "cccccccc") }
+        // Nor does one for a device that is not here push out any for the one that is.
+        arrives(2, from: "aaaaaaaa")
         var answered = 0
         while let next = b.exchange.nextMessage(personWaiting: false, nowMs: 0) {
             #expect(next.peerIdHex == "cccccccc")
@@ -326,7 +332,13 @@ private func expect(_ condition: Bool, sourceLocation: SourceLocation = #_source
         expect(a.exchange.send(Self.picture(), to: b.id, at: .init(messages: 0)))
         while a.turn(to: &b) {}
         var tries = 0
-        while b.turn(to: &a, delivered: false) { tries += 1 }
+        while b.turn(to: &a, delivered: false) {
+            tries += 1
+            guard tries == 5 else { continue }
+            // The question brings the same answer, which does not start its count again.
+            a.nowMs = ChatPictureExchange.confirmationTimeoutMs
+            expect(a.turn(to: &b))
+        }
         #expect(tries == ChatPictureExchange.maxRefusals)
     }
 

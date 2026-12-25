@@ -209,6 +209,7 @@ public struct ChatPictureExchange: Sendable {
             }
         }
         guard let peer, outstanding == nil else { return nil }
+        answers = answers.filter { isUpToDate($0) }
         // Answers are short, and the other device stands still without them.
         let picturesGoFirst = picturesFirst && !personWaiting && senders.values.contains { $0.state == .sending }
         let fresh = answers.firstIndex { $0.peerIdHex == peer && $0.failures == 0 }
@@ -338,7 +339,9 @@ public struct ChatPictureExchange: Sendable {
 
     private mutating func owe(_ status: ChatPictureStatus, to peerIdHex: String) {
         let answer = Answer(status: status, peerIdHex: peerIdHex)
-        guard peerIdHex == peer || answer.isFinal else { return }
+        guard peerIdHex == peer || answer.isFinal && answers.count < Self.maxAnswers else { return }
+        // The same word again keeps its place and its count of failures.
+        guard !answers.contains(where: { $0.isAbout(answer) && $0.status == status }) else { return }
         // Only the newest word on each picture matters.
         answers.removeAll { $0.isAbout(answer) }
         makeRoom()
@@ -360,6 +363,12 @@ public struct ChatPictureExchange: Sendable {
         guard answer.failures < Self.maxRefusals, !answers.contains(where: { $0.isAbout(answer) }) else { return }
         makeRoom()
         answers.insert(answer, at: 0)
+    }
+
+    /// More parts may have come, or the picture gone, since an answer named the bytes held.
+    private func isUpToDate(_ answer: Answer) -> Bool {
+        let key = ChatPictureReceiver.Key(senderIdHex: answer.peerIdHex, pictureId: answer.status.pictureId)
+        return answer.isFinal || receiver.heldLength(of: key) == answer.status.held
     }
 
     /// Devices that are gone, perhaps for good, give way first; then the oldest.

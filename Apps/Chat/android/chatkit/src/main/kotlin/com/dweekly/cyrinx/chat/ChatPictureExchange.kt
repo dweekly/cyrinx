@@ -189,6 +189,7 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         }
         val peer = peer
         if (peer == null || outstanding != null) return null
+        answers.removeAll { !isUpToDate(it) }
         // Answers are short, and the other device stands still without them.
         val owed = answers.filter { it.peerIdHex == peer }
         val picturesGoFirst =
@@ -322,7 +323,9 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
 
     private fun owe(status: ChatPictureStatus, peerIdHex: String) {
         val answer = Message.Answer(status, peerIdHex)
-        if (peerIdHex != peer && !answer.isFinal) return
+        if (peerIdHex != peer && (!answer.isFinal || answers.size >= MAX_ANSWERS)) return
+        // The same word again keeps its place and its count of failures.
+        if (answers.any { it.isAbout(answer) && it.status == status }) return
         // Only the newest word on each picture matters.
         answers.removeAll { it.isAbout(answer) }
         makeRoom()
@@ -344,6 +347,11 @@ class ChatPictureExchange(private val partLength: Int, sha256: (ByteArray) -> By
         makeRoom()
         answers.add(0, answer)
     }
+
+    /** More parts may have come, or the picture gone, since an answer named the bytes held. */
+    private fun isUpToDate(answer: Message.Answer) =
+        answer.isFinal ||
+            receiver.heldLength(ChatPictureReceiver.Key(answer.peerIdHex, answer.status.pictureId)) == answer.status.held
 
     /** Devices that are gone, perhaps for good, give way first; then the oldest. */
     private fun makeRoom() {
