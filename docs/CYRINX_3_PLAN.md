@@ -10,7 +10,7 @@ speaker instead of one-shot recording decodes, and honest evidence behind
 every claim. The work is broken into PR-sized steps (C3-01 through C3-35)
 with dependencies and a definition of done for each.
 
-**Where it stands (2026-12-24).** The core pieces up to exchanging short
+**Where it stands (2026-12-25).** The core pieces up to exchanging short
 messages are now written and on `main`: streaming audio in and out, finding a
 nearby device, taking turns, and sending a message with a receipt, plus Mac
 and Android chat apps that use them. On one desk on 2026-12-02,
@@ -26,7 +26,10 @@ median of 12.4 seconds from the start of the second phone's link
 messages live with it yet. An experimental library, `SoundMessenger`, lets other apps
 send messages on a Mac and on Android ([MESSAGING.md](MESSAGING.md)), so far
 tested only in simulation. The chat apps use the same
-link but have had no scored test of their own. Many of those steps still
+link. On 2026-12-25 the Android one sent a text, a contact card and a small
+picture between those two phones in each of six runs, and all 18 messages
+were confirmed ([times](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
+The Mac app has not been run over the air with the link's present protocol. Many of those steps still
 lack the evidence this plan asks for before calling them finished. The rule
 that would choose a speed automatically is written and tested on its own, but
 the live link does not use it yet. Not started at all: stable public interfaces,
@@ -88,7 +91,7 @@ criteria without delaying the critical path.
 This ledger records what is on `main`, not intent. Rows C3-09, C3-10 and C3-13
 to C3-32 were brought up to date on 2026-12-24 against `main@1417bd4`, from the
 merged pull requests and the documents each row links; C3-11, C3-12, C3-14 and
-C3-23 to C3-25, and single statements in C3-03 to C3-08 and C3-22, were corrected
+C3-23 to C3-25, and single statements in C3-03 to C3-08, C3-22 and C3-32, were corrected
 again on 2026-12-25. Apart from that, rows C3-01 to C3-08,
 C3-11 and C3-12 were last checked on 2026-12-01 and 2026-12-02, so a statement
 in them that names no later pull request may describe that earlier state. Code
@@ -125,7 +128,7 @@ in an open pull request is not counted, whatever tests it passes.
 | C3-29 | **MERGED, OFFLINE ONLY** | Apple simulator chat app merged in PR #73; it is not a live acoustic transport. |
 | C3-30 | **MERGED, OFFLINE ONLY** | Android simulator chat app merged in PR #74; it is not a JNI/live acoustic transport. |
 | C3-31 | **EARLY VERSION MERGED, BLOCKED ON C3-27** | The Mac and Android chat apps can run on the live link (PRs #169 and #175 to #179, [LIVE.md](../Apps/Chat/LIVE.md)). They compile the C code directly; the step asks for the packaged SDK, which does not exist. |
-| C3-32 | **PARTIAL** | A bench script for the chat apps merged in PR #179, with stricter scoring in #242. No scored campaign has been run with the merged apps. |
+| C3-32 | **PARTIAL** | A bench script for the chat apps merged in PR #179, with stricter scoring in #242. The merged Android app has had one small trial: six runs between two phones in a garage on 2026-12-25, all 18 messages confirmed ([record](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)). No campaign with rules fixed beforehand, and none with the Mac app. |
 | C3-33 through C3-35 | **NOT STARTED** | No qualification harness, unfamiliar-room campaign or release candidate. |
 
 Research-spike status is maintained in [ROADMAP.md](../ROADMAP.md). In
@@ -1190,7 +1193,8 @@ typing indicators, contact identity, attachments, or encryption.
 
 *Changed 2026-12-24:* the sample now also exchanges contact cards
 ([`Apps/Chat/ENVELOPE.md`](../Apps/Chat/ENVELOPE.md) section 11). They are text the
-sender typed, not a verified identity.
+sender typed, not a verified identity. It also exchanges small pictures (sections 12 and
+13), the only attachments it has.
 
 ### Chat message envelope
 
@@ -1205,7 +1209,10 @@ Cyrinx transport wire protocol. Version 1 contains:
 - UTF-8 body length and body; and
 - optional reply-to message ID reserved but absent by default.
 
-The body is capped at 2 KiB for 3.0. Sender wall-clock time is display metadata,
+*Changed 2026-12-24:* the body's form and limit now depend on the message kind: text
+2,048 bytes, a contact card 1,024, a picture part 32,061 and a picture status 21
+([`Apps/Chat/ENVELOPE.md`](../Apps/Chat/ENVELOPE.md)). Before that, every body was
+UTF-8 text of at most 2 KiB. Sender wall-clock time is display metadata,
 not delivery ordering evidence, because peer clocks are not assumed
 synchronized. Retries retain both message ID and sequence number. Reconnection
 creates a new ordering scope; sequence exhaustion requires a new scope rather

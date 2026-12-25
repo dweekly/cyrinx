@@ -303,7 +303,7 @@ zero). Connection ids are unique within an epoch.
   The initiator offers an idle turn every
   `idle_poll_ticks`.
 - **A moment for the application.** It learns of a connection, or of the receipt
-  for its message, when the engine does, and may send something at that very
+  (or refusal) for its message, when the engine does, and may send something at that very
   moment. So a responder with nothing to send holds its first transmission after
   the acceptance (where bundles are on), and the return of a turn that came with a
   receipt, for `lbt_guard_ticks`. A message given to it meanwhile goes at once, in

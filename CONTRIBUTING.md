@@ -77,8 +77,9 @@ plain text.
 ## Continuous integration
 
 `.github/workflows/linux-gates.yml` runs the Linux gates on GitHub-hosted `ubuntu-24.04`
-runners, on every pull request (forks included) and every push to `main`, and on demand. The
-jobs use no secrets and get a read-only token.
+runners, on every pull request (forks included) and every push to `main`, and on demand. A change
+that touches only Markdown files, `docs/` or `site/` skips it; the `static` job, in
+`.github/workflows/static-gates.yml`, always runs. The jobs use no secrets and get a read-only token.
 
 The jobs run on hosted runners rather than on a maintainer's own machine because this repository
 is public: a runner registered to it serves any workflow that asks for its labels, including one
