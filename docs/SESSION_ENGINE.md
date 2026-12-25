@@ -332,17 +332,21 @@ zero). Connection ids are unique within an epoch.
   notices sooner that a turn it lent will not come back. A responder answers as
   soon as it has read the grant and the channel is quiet, so after some silence the
   initiator takes the turn back, not after the whole lease. How much silence depends
-  on the peer: a quarter more than the time from the end of a grant to the first
-  sound of its answer, as measured on this connection, but at least half of
-  `turn_latency_ticks` and at most all of it, which is also the wait before anything
-  was measured. The slowest answer counts, and fades by an eighth of the difference
-  with each quicker one. The initiator waits one full answer time
-  (`turn_latency_ticks` and `control_airtime_ticks`) when the last turn went
-  unanswered too, so that a slow device is not talked over each time, and after bulk
-  frames, which take longer to decode. With the live link's settings that is 1.5 to
-  3.0 seconds, or 4.4. A sound it is told of puts the moment off until as long after
-  the sound ends, but never past the lease's own limit above. A frame that has been
-  read is over.
+  on the peer: a quarter more than it has taken to answer on this connection, but at
+  least half of `turn_latency_ticks` and at most all of it, which is also the wait
+  before anything is known. An answer is timed from the end of the grant to the start
+  of the first frame read from the peer (when it was read, less its airtime), so
+  noise and other devices teach nothing. The slowest answer counts, and fades by an
+  eighth of the difference with each quicker one. A turn taken back early may only
+  have been slow: it counts as an answer half as long again, and the answer to the
+  turn after it counts only if it was slower still. So a peer that is slow now and
+  then is talked over a few times, not each time. The initiator waits all of
+  `turn_latency_ticks` while a message without rounds left hopes for its receipt, and
+  one full answer time (`turn_latency_ticks` and `control_airtime_ticks`) when the
+  last turn went unanswered too, and after bulk frames, which take longer to decode.
+  With the live link's settings that is 1.5 to 3.0 seconds, or 4.4. A sound it is told
+  of puts the moment off until as long after the sound's airtime, but never past the
+  lease's own limit above.
   So the host must report sound as soon as it senses it, as the live link does.
   The two may now speak at once here too, because a responder can have been held up.
   The usual repeats then apply, but a best-effort message may be lost. Some rules

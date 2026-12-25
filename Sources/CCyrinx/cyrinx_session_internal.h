@@ -188,7 +188,7 @@ typedef struct session_connection {
     uint64_t partial_from; /* initiator: took a turn back early: until here the peer may still be using it */
     uint8_t speak_ups;     /* responder: times it did since it last heard the peer */
     uint64_t lent_at;      /* initiator: when the last grant had gone out */
-    uint64_t answered_at;  /* the first sound after that, 0 before it */
+    uint64_t answered_at;  /* when the first frame read from the peer after that began, about; 0 before */
     uint64_t peer_answers_in; /* initiator: about the longest this peer took to begin, 0 if unknown */
     bool returned_idle;       /* responder: the last return said nothing is waiting */
     bool data_turn;           /* initiator: this turn carried a transfer: grant a full lease at once */
@@ -254,6 +254,7 @@ struct cyrinx_session_engine {
     uint64_t next_beacon_at;
     uint64_t busy_until;   /* listen before talk: the channel was heard busy until here */
     uint64_t peer_heard;   /* see session_peer_heard */
+    uint64_t read_airtime; /* of the frame being handled: it began that long before it was read, or earlier */
     uint64_t sensed_until; /* a sound is coming in that the host cannot read yet, until about here */
     uint64_t heard_in_tx;  /* the same, for what was heard since our last frame was handed over */
     uint32_t greeted_by;   /* the sender of the last frame heard, if that was the beacon of a peer who knew
@@ -481,9 +482,11 @@ bool session_transfer_pending(const cyrinx_session_engine_t *session);
 /* The responder's wait for an answer to a frame that has just ended. */
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
 /* Something was heard on the channel, read or not (channel_heard). */
-void session_connection_sound(cyrinx_session_engine_t *session, bool read);
+void session_connection_sound(cyrinx_session_engine_t *session);
 /* `airtime` of sound still coming in that cannot be read yet, or 0: a frame was read. */
 void session_connection_sensed(cyrinx_session_engine_t *session, uint32_t airtime);
+/* The head message is out of rounds: only a receipt still on its way can confirm it. */
+bool session_transfer_last_round(const cyrinx_session_engine_t *session);
 /* What was heard has been read, or is over: plan what waited for that. */
 void session_transfer_replan(cyrinx_session_engine_t *session);
 /* Send the planned short text and nothing else; false when there is none. */

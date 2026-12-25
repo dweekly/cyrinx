@@ -616,6 +616,16 @@ bool session_transfer_waits(const cyrinx_session_engine_t *session) {
     return (msg->rx_valid && msg->rx.reliable && msg->ack_due) || session_transfer_grace(session);
 }
 
+bool session_transfer_last_round(const cyrinx_session_engine_t *session) {
+    for (uint32_t i = 0; i < CYRINX_SESSION_MAX_TRANSFERS; i++) {
+        const transfer_t *transfer = &session->msg.transfers[i];
+        if (transfer->id != 0 && transfer->id == session->msg.head && !terminal(transfer)) {
+            return transfer->rounds >= session->max_rounds;
+        }
+    }
+    return false;
+}
+
 bool session_transfer_queued(const cyrinx_session_engine_t *session) {
     return open_outbound(session) > 0;
 }

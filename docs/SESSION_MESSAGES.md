@@ -109,7 +109,7 @@ The settings govern sending only; a short text that arrives is always taken.
   spends a round each time.
 - A turn that carried only texts and receipts is followed by a grant of a
   short lease, enough for a receipt, one text and the return, so with the live
-  link's settings a lost grant costs about 11 seconds instead of 30, or 3 to 4.4
+  link's settings a lost grant costs about 11 seconds instead of 30, or 1.5 to 4.4
   where both speak up (SESSION_ENGINE.md, "A lost grant or return"). A return
   whose sender has more than one text waiting, or could not fit what it owed,
   asks for the full lease. So does silence where a return was due, if the peer

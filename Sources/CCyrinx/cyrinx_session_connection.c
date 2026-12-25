@@ -331,6 +331,9 @@ void session_connection_heard(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     session->peer_heard++;
     conn->last_heard = session->now;
+    if (conn->answered_at == 0 && session->now > session->read_airtime) {
+        conn->answered_at = session->now - session->read_airtime;
+    }
     conn->floor_from = 0;
     conn->speak_ups = 0;
     /* The peer does not beacon while connected: keep its observation alive. */
@@ -629,16 +632,21 @@ static bool speaks_up(const cyrinx_session_engine_t *session) {
     return (session->association_flags & CYRINX_SESSION_SPEAK_UP) != 0;
 }
 
-/* The turn lent came back. Remember the slowest answer, fading by an eighth of
- * the difference with each quicker one. */
+/* The turn lent came back. Remember the slowest answer, fading by an eighth of the
+ * difference with each quicker one. After a turn that went unanswered it is not sure
+ * which one was answered: that counts only when it was slower. */
 static void learn_answer_time(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
-    if (conn->lent_at == 0 || conn->answered_at <= conn->lent_at || session->msg.turn_bulk) {
+    if (conn->answered_at <= conn->lent_at || session->msg.turn_bulk) {
         return;
     }
     uint64_t took = conn->answered_at - conn->lent_at;
     uint64_t known = conn->peer_answers_in;
-    conn->peer_answers_in = took >= known ? took : known - (known - took) / 8u;
+    if (took >= known) {
+        conn->peer_answers_in = took;
+    } else if (conn->unanswered == 0) {
+        conn->peer_answers_in = known - (known - took) / 8u;
+    }
 }
 
 static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t *turn) {
@@ -1099,10 +1107,11 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
 }
 
 /* Initiator: how long after a turn was lent, or after a sound in it, silence means
- * that something was lost. A quarter more than this peer takes to begin its answer,
- * as far as that is known, so that a slow one is not talked over; between half the
- * bound it promised and that bound. Longer the second time in a row, or after bulk frames, which
- * take long to decode: until an answer would have been read. */
+ * that something was lost. A quarter more than this peer takes to answer, as far as
+ * that is known, so that a slow one is not talked over; between half the bound it
+ * promised and that bound. All of it while the last receipt a message can get is
+ * awaited. Longer when the turn before went unanswered too, and after bulk frames,
+ * which take long to decode: until an answer would have been read. */
 static uint64_t silence(const cyrinx_session_engine_t *session) {
     const session_connection_t *conn = &session->conn;
     if (conn->unanswered > 0 || session->msg.turn_bulk) {
@@ -1111,28 +1120,24 @@ static uint64_t silence(const cyrinx_session_engine_t *session) {
     uint64_t most = session->turn_latency_ticks;
     uint64_t least = most / 2u;
     uint64_t usual = conn->peer_answers_in + conn->peer_answers_in / 4u;
-    return usual == 0 || usual > most ? most : (usual < least ? least : usual);
+    if (usual == 0 || usual > most || session_transfer_last_round(session)) {
+        return most;
+    }
+    return usual < least ? least : usual;
 }
 
 /* Sound was heard, read or not. It may be the peer's: leave room for the rest of
  * its turn. For a responder, the peer's own frame, once read, then closes the
  * channel until the next return. */
-void session_connection_sound(cyrinx_session_engine_t *session, bool read) {
+void session_connection_sound(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
-    if (conn->answered_at == 0) {
-        conn->answered_at = session->now;
-    }
     uint64_t quiet = session_add_ticks(session->busy_until, session_answer_ticks(session));
     if (conn->floor_from != 0 && quiet > conn->floor_from) {
         conn->floor_from = quiet;
     }
+    uint64_t silent = session_add_ticks(session->busy_until, silence(session));
     if (speaks_up(session) && conn->turn == CYRINX_SESSION_TURN_REMOTE && conn->reclaim_at != UINT64_MAX &&
-        conn->reclaim_at < conn->reclaim_by) {
-        /* A frame that has been read is over. Any other sound may go on for as
-         * long as the host said. A peer with more to say then goes on as soon as
-         * it would have answered. */
-        uint64_t silent = session_add_ticks(read ? session->now : session->busy_until, silence(session));
-        silent = read || silent > conn->reclaim_at ? silent : conn->reclaim_at;
+        silent > conn->reclaim_at) {
         conn->reclaim_at = silent < conn->reclaim_by ? silent : conn->reclaim_by;
     }
 }
@@ -1269,7 +1274,8 @@ static void pump_responder(cyrinx_session_engine_t *session) {
  * Nothing is planned meanwhile either, since a plan spends a round and a wire id.
  * Whether or not it is ever read, the timer looks again when it ends. */
 void session_connection_sensed(cyrinx_session_engine_t *session, uint32_t airtime) {
-    session->sensed_until = speaks_up(session) && airtime > 0 ? session_add_ticks(session->now, airtime) : 0;
+    uint64_t until = speaks_up(session) && airtime > 0 ? session_add_ticks(session->now, airtime) : 0;
+    session->sensed_until = until == 0 || until > session->sensed_until ? until : session->sensed_until;
 }
 
 void session_connection_pump(cyrinx_session_engine_t *session) {
@@ -1425,6 +1431,11 @@ session_peer_t *session_connection_timer(cyrinx_session_engine_t *session) {
         conn->turn = CYRINX_SESSION_TURN_LOCAL;
         conn->turn_began = UINT64_MAX;
         conn->reclaim_at = UINT64_MAX;
+        if (now < conn->reclaim_by) {
+            /* Lost, or this peer was only slower than usual: wait half as long again from here on,
+             * until quicker answers show otherwise. */
+            conn->peer_answers_in += conn->peer_answers_in / 2u;
+        }
         conn->partial_from = conn->reclaim_by; /* no turn before it runs longer (lend_turn) */
         conn->next_poll_at = now;
         session->turns_reclaimed++;
