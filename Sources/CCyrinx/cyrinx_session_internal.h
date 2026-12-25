@@ -509,6 +509,8 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session);
  * in these. Before the first input. */
 void session_set_short_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t block_bytes,
                              uint32_t blocks);
+/* The connected peer said that it reads short frames, and with them the others a host listens for then. */
+bool session_peer_reads_short(const cyrinx_session_engine_t *session);
 /* The host's own frames carry more than `blocks` blocks, but break more easily than those of `profile_id`,
  * which it can also send. A peer that reads short frames reads these too. What fits in one goes in one, and
  * so does the rest of a message once its own frames bring less than that. Block size as for short frames. */
