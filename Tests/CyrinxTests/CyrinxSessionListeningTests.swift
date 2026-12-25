@@ -174,9 +174,8 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         let second = answer.map { link.send(1, $0, reliable: true).handle }
         link.run(until: told + 60_000) { link.air.frames.count > before + 1 && link.settled }
         if let second { #expect(link.transfer(1, second)?.outcome == confirmed) }
-        return (
-            link.air.frames[before...].map(parts), try #require(link.air.frames.dropFirst(before).first).start - told
-        )
+        let next = try #require(link.air.frames.dropFirst(before).first)
+        return (link.air.frames[before...].map(parts), next.start - told)
     }
 
     @Test("A turn that comes with a receipt is kept a moment for the application's next message")

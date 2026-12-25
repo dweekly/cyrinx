@@ -416,7 +416,8 @@ mailbox buffers, each `max_message_bytes`. The total has not been measured.
 
 Captured audio waits in each receiver while a service call runs. There is room for
 three seconds, the engine's turn latency. If one call takes longer than that, the sound
-that did not fit is lost and counted in `receiver_overflows`. More room would do harm: a
+that did not fit is lost and counted in `receiver_overflows`. That is room, not an age
+limit: after several slow calls in a row, older sound may still be read. More room would do harm: a
 turn offered longer ago than the turn latency may have been taken back, and answering it
 could cover the peer's next sound.
 
