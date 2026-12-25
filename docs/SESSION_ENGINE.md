@@ -160,7 +160,7 @@ they do not stop spoofing.
 | Slowing our beacons, or ending our attempt to connect, with invented turn messages between two others | The wait between beacons is drawn anew, up to four times as long but not past a third of the peer expiry, unless the ordinary wait is longer; the host may ask again | Finding a peer takes up to four times as long, and an attempt whose target's wire id the sender knows can be ended |
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
 | Ending our attempt to connect with an invented beacon | Only once two requests have gone unanswered and the peer asked has been silent for two of the longest beacon intervals, whether or not it is still in the peer table | An attempt whose peer is there but out of earshot for that long ends early, and may be followed by one to the invented id |
-| Ending a connection with an invented beacon | Only once the peer has been silent for longer than a turn and two beacon intervals take, and only by an id first heard after that silence began, or by the peer's own id | Someone who can also drown out the peer for that long ends the connection sooner than the link timeout would |
+| Ending a connection with an invented beacon | Only once the peer has been silent for longer than two beacon intervals and a turn take, or for two beacon intervals and three questions where this endpoint speaks up, and only by an id first heard after that silence began, or by the peer's own id | Someone who can also drown out the peer for that long ends the connection sooner than the link timeout would |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
 
 ### Beacon wire format
@@ -499,15 +499,17 @@ zero). Connection ids are unique within an epoch.
 - **Asking a doubted peer.** Where this endpoint speaks up, a beacon that could be
   the restarted peer's (as above: a device that accepts connections, first heard
   since the peer was, or the peer's own beacon) makes it ask. An initiator that holds the turn
-  lends it at once instead of at the next idle poll. A responder repeats its
-  return with the pending flag, but only one answer time and half a
-  `turn_latency_ticks` later, so that the two do not ask at the same moment when both
-  heard the beacon, and again after each such time without an answer. Three
-  questions without an answer (for an initiator, turns taken back) and two of the
-  longest beacon intervals of silence end the connection. What a responder said
-  without a turn counts as a question too. A peer that is there answers the
-  first, so a stranger costs one exchange. With the live link's settings the next
-  message after a restart was confirmed after 36 to 39 seconds on average instead of
+  lends it half a `turn_latency_ticks` later instead of at the next idle poll. A responder that
+  was lent a turn before repeats its return with the pending flag, but only one answer time and
+  half a `turn_latency_ticks` later, so that the two do not ask at the same moment when both
+  heard the beacon, and again after each such time without an answer. Three questions
+  without an answer and two of the longest beacon intervals of silence end the connection.
+  A question that was not played does not count, and anything heard from the peer starts the
+  count again. While it listens to a sound it sends no question; noise puts off the end by one
+  answer time at most. When two others are heard to connect to each other, the doubt ends until
+  a device is heard again, and while two others talk it asks nothing: their messages would cover
+  the answers. Normally a stranger costs one exchange. With the live link's settings the next
+  message after a restart was confirmed after 37 to 39 seconds on average instead of
   about 60 (simulated). A live peer that cannot be heard for that long while a
   stranger appears is given up sooner too.
 - **Turn numbers (the rule since #220).** They run from 1 to 255 and then
