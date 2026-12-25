@@ -70,6 +70,20 @@ import Testing
         try expectFailedThenStops(engine)
     }
 
+    /// Stopping a live connection commits two changes. Losing them must not lose the bearer's close.
+    @Test func aStopOverTheChangeCeilingStillClosesTheBearerOnce() throws {
+        let pair = try HandPair()
+        pair.activeInitiator()
+        #expect(cyrinx_session_set_output_limits(pair.engine.context, 0, 1) == CYRINX_STATUS_OK)
+        let stop = pair.engine.step(CYRINX_SESSION_INPUT_STOP)
+        #expect(stop.status == CYRINX_STATUS_OK && stop.reason == limit)
+        #expect(pair.engine.snapshot().lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPING.rawValue)
+        let closes = stop.effects(CYRINX_SESSION_EFFECT_CLOSE_BEARER)
+        try #require(closes.count == 1)
+        pair.engine.complete(closes[0])
+        #expect(pair.engine.snapshot().lifecycle == CYRINX_SESSION_LIFECYCLE_STOPPED.rawValue)
+    }
+
     @Test func theLimitsHookAcceptsOnlyTheDesignedRange() throws {
         let engine = try SessionEngine()
         #expect(cyrinx_session_set_output_limits(engine.context, 17, 0) == CYRINX_STATUS_ERR_INVALID_ARGUMENT)

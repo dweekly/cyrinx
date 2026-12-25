@@ -1,11 +1,24 @@
 # iOS HIL: Bulk PHY parity + iPhone 17 Pro Max OTA results
 
-Sections 1 to 5 are fresh as of 2026-06-10; section 6 (the C streaming path) as of
-2026-12-02. Status: audible-band bulk PHY brought to parity with
-the Android HIL app and measured over the air on an iPhone 17 Pro Max
-(iPhone18,2) tethered to a MacBook Pro M4. Companion to
-[ACOUSTIC_BULK_PHY.md](ACOUSTIC_BULK_PHY.md) (Pixel 7a results) and
-[ULTRASONIC_BAND.md](ULTRASONIC_BAND.md) (inaudible-band findings).
+## In plain English
+
+This page is about running Cyrinx on an iPhone. It covers two different things, and only the first has been
+tried with real sound.
+
+- **Raw speed, measured in June 2026.** An iPhone 17 Pro Max lay on the palm rest of a MacBook Pro, both at
+  full volume. In one chosen run each way, the iPhone recorded 36.6 kbps from the Mac and decoded the recording itself, and the
+  Mac received 16.9 kbps from the iPhone, whose speaker fades above about 11 kHz. The averages of eight runs each
+  way were 36.5 and 16.4 kbps. The iPhone used an earlier decoder written in Swift and the Mac one in Python, not
+  the C code that Cyrinx uses today. (Sections 1 to 4.)
+- **Today's code, never run on an iPhone.** The test app also contains the C code that listens while sound
+  arrives, connects and swaps messages. It has run in Apple's iPhone simulator on a Mac, without real sound.
+  (Section 6, which also says how to run it on a phone.)
+
+So nothing here shows that an iPhone can exchange messages with another device.
+
+Sections 1 to 4 date from 2026-06-10, section 6 from 2026-12-02 and 2026-12-24. The companion pages are
+[ACOUSTIC_BULK_PHY.md](ACOUSTIC_BULK_PHY.md) (the same speed test with a Pixel 7a) and
+[ULTRASONIC_BAND.md](ULTRASONIC_BAND.md) (sounds too high to hear).
 
 Code: `Apps/HIL/iOS/App/{BulkDemod,IOSAudio,HILAutomation}.swift`,
 `Apps/HIL/iOS/App/CyrinxHILiOSApp.swift`; harness
@@ -162,7 +175,7 @@ Reproduce: `.venv/bin/python3 scratch/hw20k/ios_phase_coherence.py`
 
 ## 6. The C streaming path on the iPhone (stream and link commands)
 
-### In plain English
+### Section 6 in plain English
 
 The app can now run the project's C modem itself on the iPhone, through the
 Apple audio adapter's iOS path (docs/APPLE_AUDIO.md, "iOS"): it can play

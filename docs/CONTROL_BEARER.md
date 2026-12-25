@@ -133,6 +133,26 @@ classes through the same calls, and two text classes of its own.
   frame, from motion or a clock offset, shows as a delay between the two
   training symbols; one of a quarter sample or more (30 parts per million) is
   removed by resampling before the channel is estimated.
+- **How good the path is**: a MESSAGE event's `effective_snr_db` is the
+  signal-to-noise ratio of a flat channel that could carry as much between 2
+  and 10 kHz. Whatever differs between the two training symbols counts as
+  noise: noise itself, echoes longer than the guard, and movement; a steady
+  stretch does not. Two microphones count together, because the bulk
+  receiver combines them: noise that each has for itself averages out, noise
+  that they share does not, and the reading is never below the better one's
+  alone. It reads at most 25 dB, or 28 with two microphones.
+  `cyrinx_bulk_choice` (internal, nothing calls it yet) uses it to choose
+  between a sturdy signal (desk profiles 14 and 17) and a dense one (16 and 18)
+  for the next bulk frame, and corrects itself from how many blocks arrive; the
+  sender then picks the short or the long one from what it has left. Two
+  dense frames in a row that mostly fail lead back to the sturdy signal, however
+  good the measurement and whatever arrived before. Below a measured 3 dB the
+  dense signal is never started, though a run of good frames can keep it a
+  little longer. A second channel that only repeats the first, at any level,
+  adds nothing. The thresholds come from an exploratory simulation (SIMULATED,
+  400 rooms, whose script and results are not in this repository): 44 blocks took 17.9 s
+  on average with profiles 14 and 16 to choose from, and 23.9 s with 14 alone.
+  The measure has been compared with only a few real recordings.
 
 **Where it comes from.** A comparison of short control signals on recorded
 rooms selected it (`scratch/spikes/control_frame_c2`); the C code is a port of

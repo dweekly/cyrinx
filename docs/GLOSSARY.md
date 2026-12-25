@@ -15,7 +15,7 @@ need them; nothing else depends on reading it first.
 | Frame | One complete burst of sound carrying a fixed amount of data. The numbered profiles below last up to about 4.5 seconds |
 | Block | 256 bytes of data inside a frame, with its own checksum. A damaged frame can still deliver its good blocks |
 | Checksum, CRC | A short number computed from data. If it does not match on arrival, the data is damaged |
-| Preamble, chirp | A rising sweep at the start of a frame that lets the receiver find where it begins |
+| Preamble, chirp | A sweep at the start of a sound that lets the receiver find where it begins. It rises in the frames that carry data and falls in the short control sound |
 | Tone, subcarrier, bin | One of the many narrow slices of pitch that carry data side by side |
 | OFDM | Sending on hundreds of closely spaced tones at once. The method behind every fast Cyrinx format, and also behind Wi-Fi |
 | Symbol | One short step of the signal. A frame is a row of symbols |
@@ -34,12 +34,14 @@ need them; nothing else depends on reading it first.
 | D-CSS | The chirp-based signal used by the original protocol |
 | Scrambler | Mixes data with a fixed random-looking pattern before sending. Without it, a frame of mostly zeros can lose some or all of its blocks. It is not encryption |
 | Bearer | The kind of signal used to carry a message. The control bearer carries short messages such as greetings and receipts |
+| Control sound, compact control frame | The sound that carries greetings, turns and receipts. The compact one, 0.6 to 1.2 seconds long, has been the default since 2026-12-24, and also carries texts of up to 238 bytes. Before that each was a whole frame of about 4 seconds. Two devices must use the same kind |
 | Beacon | A short "I am here" message that lets devices find each other |
 
 ## Talking and delivery
 
 | Term | Meaning here |
 |---|---|
+| `SoundMessenger` | The library that an app calls to send messages on a Mac or on Android ([MESSAGING.md](MESSAGING.md)). It uses the live link |
 | Live link | The code that joins listening, sending and the conversation rules so that two devices can exchange messages ([LIVE_LINK.md](LIVE_LINK.md)) |
 | Session engine | The conversation rules: who speaks when, what was received, what to send again ([SESSION_ENGINE.md](SESSION_ENGINE.md)) |
 | Half duplex, turn | The devices are meant to take turns making sound. A turn is one device's time to speak |
@@ -87,7 +89,7 @@ and replies reduce it.
 | 15 | Apart on a desk, for a phone sending | 4 | 171 ms | 5,888 bytes | 11.2 kbps |
 | 16 | Apart on a desk, over a good path; not used by default | 4 | 85 ms | 12,032 bytes | 21.5 kbps |
 
-"By default" means in the command-line tools and sample apps; the C library makes the caller choose.
+"By default" means for data sent by `SoundMessenger`, the chat apps and the live-link tools, which listen for both 12 and 14. Greetings, receipts and texts of up to 238 bytes use the control sound instead. The C library makes the caller choose.
 Exact values are in [cyrinx_profiles_v2.json](../Tests/Fixtures/profiles/cyrinx_profiles_v2.json).
 
 ## Labels from the project's plans

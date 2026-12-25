@@ -3,7 +3,7 @@
 
 docs/SCRAMBLER_PLAN.md asks for this screen, and docs/DESK_PROFILES.md uses it for the desk
 profiles. The Mac's speakers play the frames while one phone records; the run is repeated for each
-phone. The candidate is one of the scrambled profiles 6 to 16.
+phone. The candidate is one of the scrambled profiles 6 to 18.
 
 A candidate from 6 to 10 has a parent, the unscrambled profile five below it, and eight frames
 are sent, in order:
@@ -17,7 +17,7 @@ are sent, in order:
   6  dense random payload on the parent profile           (control)
   7  dense random payload on the candidate profile        (control)
 
-A desk profile, 11 to 16, has no parent: it is a geometry of its own, decoded by the
+A desk profile, 11 to 18, has no parent: it is a geometry of its own, decoded by the
 clock-corrected receiver its profile names. Four frames are sent, all on the candidate:
 
   0  dense random payload                                  (control)
@@ -73,9 +73,9 @@ def parent_of(candidate):
     """The unscrambled profile a scrambled twin (6 to 10) was made from; None for a desk profile."""
     if candidate in range(6, 11):
         return candidate - 5
-    if candidate in range(11, 17):
+    if candidate in range(11, 19):
         return None
-    raise ValueError("the candidate is one of the scrambled profiles 6 to 16")
+    raise ValueError("the candidate is one of the scrambled profiles 6 to 18")
 
 
 def schedule(candidate):
@@ -277,7 +277,7 @@ def main():
     parser.add_argument("mode", choices=["record", "replay"])
     parser.add_argument("folder", type=Path)
     parser.add_argument("--serial", action="append", default=[], help="a USB Android device running the HIL app")
-    parser.add_argument("--candidate", type=int, help="record: the scrambled profile to screen, 6 to 16")
+    parser.add_argument("--candidate", type=int, help="record: the scrambled profile to screen, 6 to 18")
     args = parser.parse_args()
     if args.mode == "record" and args.candidate is None:
         raise SystemExit("record needs --candidate")

@@ -42,7 +42,9 @@ _Static_assert(sizeof(cyrinx_control_rx_config_t) == CYRINX_CONTROL_RX_CONFIG_V1
 _Static_assert(offsetof(cyrinx_control_rx_config_t, ingress_capacity_frames) == 24, "config v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_config_t, detection_threshold) == 32, "config v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_config_t, reserved1) == 44, "config v1 layout");
-_Static_assert(sizeof(cyrinx_control_rx_event_t) == CYRINX_CONTROL_RX_EVENT_V1_SIZE, "event v1 size");
+_Static_assert(offsetof(cyrinx_control_rx_event_t, effective_snr_db) == CYRINX_CONTROL_RX_EVENT_V1_SIZE,
+               "event v1 size");
+_Static_assert(sizeof(cyrinx_control_rx_event_t) == CYRINX_CONTROL_RX_EVENT_SIZE, "event size");
 _Static_assert(offsetof(cyrinx_control_rx_event_t, sequence) == 48, "event v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_event_t, channel_start_sample) == 80, "event v1 layout");
 _Static_assert(offsetof(cyrinx_control_rx_event_t, detection_peak) == 112, "event v1 layout");
@@ -768,6 +770,7 @@ typedef struct decode_result {
     uint32_t corrected;
     uint32_t erasure_decodes;
     uint32_t failed_codewords;
+    double effective_snr_db;
 } decode_result_t;
 
 /* Hard decisions, RS and CRC on one energy matrix (mfsk._decide,
@@ -860,25 +863,38 @@ static bool decode_energies(const double *energy, const layout_t *l, uint32_t sl
 }
 
 /* The compact geometry's counterpart of the energy path below: channel 0, channel 1, then the sum of
- * their soft bits. Returns the path that decoded, or 0. */
+ * their soft bits. Returns the path that decoded, or 0. The path's measure counts every usable channel,
+ * because the bulk receiver combines them, but a second channel that only repeats the first, at whatever
+ * level, counts once. */
 static uint32_t decode_compact(cyrinx_control_rx_t *rx, uint32_t slot, uint32_t usable,
                                decode_result_t *out) {
     memset(out, 0, sizeof *out);
     compact_work_t *w = rx->compact;
+    const float *frame[CYRINX_CONTROL_RX_MAX_CHANNELS] = {NULL};
+    for (uint32_t c = 0; c < rx->channels; ++c) {
+        frame[c] = rx->history[c] + (rx->start[c] - rx->hist_base);
+    }
+    const bool both = rx->channels == 2 && usable == 3u;
     for (uint32_t c = 0; c < rx->channels; ++c) {
         if ((usable & (1u << c)) == 0) {
             continue;
         }
-        compact_soft_bits(w, rx->compact_rfft, rx->history[c] + (rx->start[c] - rx->hist_base), slot,
-                          w->llr[c]);
+        compact_soft_bits(w, rx->compact_rfft, frame[c], slot, w->llr[c]);
+        compact_measure(w, c);
         if (compact_decide(w->llr[c], slot, out->payload, &out->payload_len)) {
+            if (c == 0 && both) {
+                compact_soft_bits(w, rx->compact_rfft, frame[1], slot, NULL);
+                compact_measure(w, 1);
+            }
+            out->effective_snr_db = compact_effective_snr_db(w, usable);
             return c == 0 ? CYRINX_CONTROL_RX_PATH_CHANNEL0 : CYRINX_CONTROL_RX_PATH_CHANNEL1;
         }
     }
-    if (rx->channels == 2 && usable == 3u) {
+    if (both) {
         for (uint32_t i = 0; i < COMPACT_MAX_LLR; ++i) {
             w->combined[i] = w->llr[0][i] + w->llr[1][i];
         }
+        out->effective_snr_db = compact_effective_snr_db(w, usable);
         if (compact_decide(w->combined, slot, out->payload, &out->payload_len)) {
             return CYRINX_CONTROL_RX_PATH_COMBINED;
         }
@@ -890,7 +906,7 @@ static cyrinx_control_rx_event_t *push_event(cyrinx_control_rx_t *rx, uint32_t k
     cyrinx_control_rx_event_t *e = &rx->events[(rx->event_head + rx->event_count) % rx->max_events];
     rx->event_count++;
     memset(e, 0, sizeof *e);
-    e->struct_size = CYRINX_CONTROL_RX_EVENT_V1_SIZE;
+    e->struct_size = CYRINX_CONTROL_RX_EVENT_SIZE;
     e->abi_version = CYRINX_CONTROL_RX_EVENT_ABI_VERSION;
     e->kind = kind;
     e->generation = rx->generation;
@@ -948,6 +964,7 @@ static bool decode_candidate(cyrinx_control_rx_t *rx, uint32_t k, uint32_t usabl
     e->channel_start_sample[1] = rx->channels == 2 ? rx->start[1] : 0;
     e->detection_peak = rx->detect_peak;
     memcpy(e->payload, r.payload, r.payload_len);
+    e->effective_snr_db = r.effective_snr_db;
     return true;
 }
 
@@ -1152,7 +1169,11 @@ cyrinx_abi_status_t cyrinx_control_rx_drain(cyrinx_control_rx_t *rx, cyrinx_cont
     if (rx->event_count == 0) {
         return CYRINX_STATUS_ERR_NOT_FOUND;
     }
-    memcpy(out_event, &rx->events[rx->event_head], sizeof *out_event);
+    const uint32_t size = out_event->struct_size < CYRINX_CONTROL_RX_EVENT_SIZE
+                              ? CYRINX_CONTROL_RX_EVENT_V1_SIZE
+                              : CYRINX_CONTROL_RX_EVENT_SIZE;
+    memcpy(out_event, &rx->events[rx->event_head], size);
+    out_event->struct_size = size;
     rx->event_head = (rx->event_head + 1u) % rx->max_events;
     rx->event_count--;
     return CYRINX_STATUS_OK;

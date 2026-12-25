@@ -279,4 +279,4 @@ receive it back gives the same payloads.
 - Allocation on the capture and writer loops is argued from the code, not measured with an
   allocation tracker.
 - Profile ID is a parameter everywhere, and IDs are looked up in the whole registry, so desk
-  profiles 11 to 16 are accepted; the defaults are still profile 8.
+  profiles 11 to 18 are accepted; the defaults are still profile 8.

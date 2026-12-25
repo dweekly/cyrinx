@@ -41,7 +41,6 @@ enum {
 /* Noise is never taken to be below 25 dB under the carrier's own power: clipping leaves distortion
  * near that level, which two training symbols cannot show. */
 #define NOISE_FLOOR_RATIO 0.0031622776601683794
-
 static uint32_t packed_bit(const uint32_t *words, uint32_t i) {
     return (words[i / 32u] >> (i % 32u)) & 1u;
 }
@@ -325,12 +324,13 @@ void compact_soft_bits(compact_work_t *w, cyrinx_rfft_plan *plan, const float *f
     training_estimates(w, plan, symbols);
     const double slip = training_slip(w);
     if (fabs(slip) >= MIN_SLIP) {
-        remove_slip(w, symbols, (COMPACT_TRAINING + data_symbols) * COMPACT_SYMBOL, slip);
+        const uint32_t used = COMPACT_TRAINING + (llr != NULL ? data_symbols : 0u);
+        remove_slip(w, symbols, used * COMPACT_SYMBOL, slip);
         symbols = w->resampled;
         training_estimates(w, plan, symbols);
     }
     estimate_channel(w);
-    for (uint32_t s = 0; s < data_symbols; ++s) {
+    for (uint32_t s = 0; llr != NULL && s < data_symbols; ++s) {
         symbol_spectrum(w, plan, symbols, COMPACT_TRAINING + s);
         /* z: what each pilot says about the change since training */
         double zr[COMPACT_PILOTS], zi[COMPACT_PILOTS];
@@ -395,6 +395,98 @@ void compact_soft_bits(compact_work_t *w, cyrinx_rfft_plan *plan, const float *f
             }
         }
     }
+}
+
+void compact_measure(compact_work_t *w, uint32_t channel) {
+    compact_path_t *path = &w->path[channel];
+    /* estimate_channel left the mean of the two estimates; get the second one back. */
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        w->channel_re[k] = 2.0 * w->channel_re[k] - w->first_re[k];
+        w->channel_im[k] = 2.0 * w->channel_im[k] - w->first_im[k];
+    }
+    /* Undo what is left of a steady delay, then the common phase. */
+    const double step = COMPACT_TWO_PI * training_slip(w) / (double)COMPACT_FFT;
+    double sr = 0.0, si = 0.0;
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        const double a = step * (double)(COMPACT_FIRST_BIN + k), c = cos(a), d = sin(a);
+        const double re = w->channel_re[k] * c - w->channel_im[k] * d;
+        const double im = w->channel_re[k] * d + w->channel_im[k] * c;
+        w->channel_re[k] = re;
+        w->channel_im[k] = im;
+        sr += re * w->first_re[k] + im * w->first_im[k];
+        si += im * w->first_re[k] - re * w->first_im[k];
+    }
+    const double size = fmax(hypot(sr, si), 1e-300), c = sr / size, d = si / size;
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        const double re = w->channel_re[k] * c + w->channel_im[k] * d;
+        const double im = w->channel_im[k] * c - w->channel_re[k] * d;
+        w->channel_re[k] = re;
+        w->channel_im[k] = im;
+        path->change_re[k] = re - w->first_re[k];
+        path->change_im[k] = im - w->first_im[k];
+    }
+    estimate_channel(w);
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        const double power = w->channel_re[k] * w->channel_re[k] + w->channel_im[k] * w->channel_im[k];
+        const double root = fmax(sqrt(power), 1e-300);
+        path->re[k] = w->channel_re[k] / root;
+        path->im[k] = w->channel_im[k] / root;
+        /* The mean of two estimates still holds half of one's noise. */
+        path->snr[k] = fmax(power - 0.5 * w->noise[k], 1e-3 * power) / w->noise[k];
+    }
+}
+
+/* The flat channel's ratio that carries as much as these. */
+static double flat_snr(const double *snr) {
+    double bits = 0.0;
+    for (uint32_t k = 0; k < COMPACT_CARRIERS; ++k) {
+        bits += log2(1.0 + snr[k]);
+    }
+    return exp2(bits / (double)COMPACT_CARRIERS) - 1.0;
+}
+
+/* The ratios left when the two channels are added in proportion to their ratios, as the bulk receiver adds
+ * them. Independent noise adds up in power, and then so do the ratios; noise the channels share adds up
+ * like the signal. Noise that would cancel is not counted on. */
+static void add_paths(const compact_path_t *a, const compact_path_t *b, double *snr) {
+    const int half = NOISE_SPAN / 2;
+    for (int k = 0; k < COMPACT_CARRIERS; ++k) {
+        double power_a = 0.0, power_b = 0.0, shared_power = 0.0;
+        for (int j = k - half; j <= k + half; ++j) {
+            if (j >= 0 && j < COMPACT_CARRIERS) {
+                /* Each channel's noise by its own signal's phase on that carrier, as it enters the sum.
+                 * So a second channel that is only a later copy of the first, noise and all, counts for
+                 * nothing. The span is short enough to follow noise that arrives at another time. */
+                const double ar = a->change_re[j] * a->re[j] + a->change_im[j] * a->im[j];
+                const double ai = a->change_im[j] * a->re[j] - a->change_re[j] * a->im[j];
+                const double br = b->change_re[j] * b->re[j] + b->change_im[j] * b->im[j];
+                const double bi = b->change_im[j] * b->re[j] - b->change_re[j] * b->im[j];
+                power_a += ar * ar + ai * ai;
+                power_b += br * br + bi * bi;
+                shared_power += ar * br + ai * bi;
+            }
+        }
+        const double both = sqrt(power_a) * sqrt(power_b);
+        /* Without any noise there is nothing to tell them apart by, so they count as one. */
+        const double shared = both > 0.0 ? fmin(fmax(shared_power / both, 0.0), 1.0) : 1.0;
+        const double sum = a->snr[k] + b->snr[k];
+        snr[k] = sum > 0.0 ? sum * sum / (sum + 2.0 * shared * sqrt(a->snr[k] * b->snr[k])) : 0.0;
+    }
+}
+
+double compact_effective_snr_db(const compact_work_t *w, uint32_t channels) {
+    double best = 0.0;
+    for (uint32_t c = 0; c < CYRINX_CONTROL_RX_MAX_CHANNELS; ++c) {
+        if ((channels & (1u << c)) != 0) {
+            best = fmax(best, flat_snr(w->path[c].snr));
+        }
+    }
+    if (channels == 3u) {
+        double snr[COMPACT_CARRIERS];
+        add_paths(&w->path[0], &w->path[1], snr);
+        best = fmax(best, flat_snr(snr));
+    }
+    return 10.0 * log10(fmax(best, 1e-3));
 }
 
 bool compact_decide(const double *llr, uint32_t slot, uint8_t *payload, uint32_t *payload_len) {

@@ -156,4 +156,137 @@ import Testing
             #expect(delivered >= 7, "class \(messageClass) at \(snr) dB: \(delivered) of 8")
         }
     }
+
+    /// The measure of the path follows white noise, does not depend on volume, and ignores a clock
+    /// difference between the devices. The noise is set by the power on the carriers, 2 to 10 kHz.
+    @Test func effectiveSignalToNoiseFollowsTheNoise() throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let body = frame[6_144...]
+        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
+        // 100 parts per million slow: linear interpolation is exact enough at these noise levels.
+        let slow = (0..<frame.count - 8).map { index -> Float in
+            let at = Double(index) * 0.9999
+            let whole = Int(at)
+            let part = Float(at - Double(whole))
+            return frame[whole] * (1 - part) + frame[whole + 1] * part
+        }
+        for snr in [6.0, 12.0, 18.0] {
+            // White noise spreads over 24 kHz, the signal over 8.
+            let noise = (power * 3).squareRoot() * pow(10, -snr / 20)
+            for (signal, gain) in [(frame, Float(1)), (frame, 0.1), (slow, 1)] {
+                let stream = (Self.silence + signal + Self.silence).map { $0 * gain }
+                let found = try Self.messages(stream, noise: noise * Double(gain), seed: 11)
+                let read = try #require(found.first).effective_snr_db
+                #expect(abs(read - snr) < 1.5, "\(snr) dB read as \(read)")
+            }
+        }
+    }
+
+    /// Two microphones with their own noise count together, 3 dB more, whichever of them is read first.
+    /// A second channel that repeats the first adds nothing, also when it is quieter and has a click where
+    /// nothing is measured.
+    @Test func effectiveSignalToNoiseCountsBothMicrophones() throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let body = frame[6_144...]
+        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
+        let stream = Self.silence + frame + Self.silence
+        let noise = (power * 3).squareRoot() * pow(10, -12.0 / 20)
+        let first = Control.add(stream, Control.noise(stream.count, rms: noise, seed: 21))
+        let second = Control.add(stream, Control.noise(stream.count, rms: noise, seed: 22))
+        var copy = first.map { $0 * 0.5 }
+        copy[Self.silence.count + 5_000] += 0.01
+        let cases = [([first, second], 15.0), ([first, first], 12), ([first, copy], 12), ([first], 12)]
+        for (channels, expected) in cases {
+            let events = Control.run(
+                try Self.receiver(channels: UInt32(channels.count)),
+                [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
+            let message = try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE })
+            let read = message.effective_snr_db
+            #expect(abs(read - expected) < 1, "\(channels.count) channels read as \(read)")
+        }
+    }
+
+    /// Noise that both microphones share does not average out. Which of them comes first makes no
+    /// difference, and the poorer one never makes the reading worse than the better one alone.
+    @Test(arguments: [0.3, 0.7, -0.5])
+    func sharedNoiseReadsTheSameInEitherOrder(gain: Float) throws {
+        let (stream, noise) = try Self.beaconAndNoise()
+        let near = Control.add(stream, noise)
+        let far = Control.add(stream.map { $0 * gain }, noise)
+        let one = try Self.read([near])
+        let (nearFirst, farFirst) = (try Self.read([near, far]), try Self.read([far, near]))
+        #expect(abs(nearFirst - farFirst) < 0.1, "\(nearFirst) and \(farFirst)")
+        #expect(nearFirst > one - 0.1 && nearFirst < one + 1.2, "\(nearFirst) of two, \(one) of one")
+    }
+
+    /// Shared noise that reaches the second microphone at another time than the signal does is weakened on
+    /// some carriers when the two are added, and that is a real gain: decoded that way (SIMULATED), profile
+    /// 16 needs about 3 dB less.
+    @Test(arguments: [48, 128])
+    func sharedNoiseThatArrivesAtAnotherTimeIsAGain(late: Int) throws {
+        let (stream, noise) = try Self.beaconAndNoise()
+        let near = Control.add(stream, noise)
+        let far = Control.add([Float](repeating: 0, count: late) + stream.dropLast(late), noise)
+        let (one, two) = (try Self.read([near]), try Self.read([near, far]))
+        #expect(two > one + 1.5 && two < one + 3.5, "\(two) of two, \(one) of one")
+    }
+
+    /// But a second microphone whose body, noise and all, is only a later copy of the first one's adds
+    /// nothing, also when its chirp is not late.
+    @Test(arguments: [48, 128])
+    func aLaterCopyWithItsNoiseAddsNothing(late: Int) throws {
+        let (stream, noise) = try Self.beaconAndNoise()
+        let near = Control.add(stream, noise)
+        let chirpEnd = Self.silence.count + 5_000
+        let far = near[..<chirpEnd] + near[(chirpEnd - late)..<(near.count - late)]
+        let (one, two) = (try Self.read([near]), try Self.read([near, Array(far)]))
+        #expect(abs(two - one) < 0.6, "\(two) of two, \(one) of one")
+    }
+
+    /// Exactly no noise at all is still a number, within the measure's range.
+    @Test func silenceBetweenTheSymbolsIsNotInfinite() throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let stream = Self.silence + frame + Self.silence
+        let events = Control.run(
+            try Self.receiver(channels: 2),
+            [Control.Piece(samples: Control.interleave([stream, stream]))], chunk: { _, _ in 4_096 })
+        let read = try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }).effective_snr_db
+        #expect(read > 20 && read < 28.1, "\(read)")
+    }
+
+    /// A caller built before effective_snr_db was added gets the event it knows, and nothing past its end.
+    @Test func aCallerWithTheOlderEventCanStillDrain() throws {
+        let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let rx = try Self.receiver(channels: 1)
+        let stream = Self.silence + frame + Self.silence
+        #expect(rx.push(stream[...]) == CYRINX_STATUS_OK)
+        #expect(rx.process() == CYRINX_STATUS_OK)
+        var event = cyrinx_control_rx_event_t()
+        event.struct_size = CYRINX_CONTROL_RX_EVENT_V1_SIZE
+        event.abi_version = CYRINX_CONTROL_RX_EVENT_ABI_VERSION
+        event.effective_snr_db = 99
+        #expect(cyrinx_control_rx_drain(rx.rx, &event) == CYRINX_STATUS_OK)
+        #expect(event.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE && event.payload_len == 3)
+        #expect(event.struct_size == CYRINX_CONTROL_RX_EVENT_V1_SIZE && event.effective_snr_db == 99)
+    }
+}
+
+extension CyrinxControlTextTests {
+    /// A beacon between silence, and noise 12 dB below it.
+    static func beaconAndNoise() throws -> (stream: [Float], noise: [Float]) {
+        let frame = try #require(Control.encode(geometry, CYRINX_CONTROL_CLASS_BEACON, [1, 2, 3]))
+        let body = frame[6_144...]
+        let power = body.reduce(0) { $0 + Double($1) * Double($1) } / Double(body.count)
+        let stream = silence + frame + silence
+        let rms = (power * 3).squareRoot() * pow(10, -12.0 / 20)
+        return (stream, Control.noise(stream.count, rms: rms, seed: 21))
+    }
+
+    /// The path measure of the one message these microphones hear.
+    static func read(_ channels: [[Float]]) throws -> Double {
+        let events = Control.run(
+            try receiver(channels: UInt32(channels.count)),
+            [Control.Piece(samples: Control.interleave(channels))], chunk: { _, _ in 4_096 })
+        return try #require(events.first { $0.kind == CYRINX_CONTROL_RX_EVENT_MESSAGE }).effective_snr_db
+    }
 }

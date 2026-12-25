@@ -44,7 +44,7 @@
  "classificationCounts": {
   "c": {
    "deprecate": 99,
-   "experimental": 1829,
+   "experimental": 1831,
    "replace": 126,
    "retain": 45
   },
@@ -10167,6 +10167,28 @@
    "conformances": [],
    "attributes": [],
    "fingerprint": "9bbab866b8f94dc1c04abd26ef2565e2354974de3292d6c2aadd55598331e91f",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-12 control (bootstrap) bearer (docs/CONTROL_BEARER.md): RS-coded MFSK encoder and a bounded streaming receiver with real-time-safe push, worker-side process, drain, snapshot and reset. Experimental until C3-12 promotes.",
+   "compatibility": "No compatibility promise before C3-12 promotes; the v1 config, event and snapshot layouts are pinned by _Static_asserts and the CyrinxControl test suites; control wire format version 1.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-12"
+  },
+  {
+   "id": "c:CCyrinx:c.macro:CYRINX_CONTROL_RX_EVENT_SIZE",
+   "language": "c",
+   "kind": "c.macro",
+   "path": "CYRINX_CONTROL_RX_EVENT_SIZE",
+   "declaration": "#define CYRINX_CONTROL_RX_EVENT_SIZE 376u",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_control.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "fingerprint": "437341aa1aaa05df54e285eeadaf7a3e97c406c5ad2ad8b8be3c4e34f9dce5d8",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
@@ -23442,6 +23464,29 @@
    "attributes": [],
    "ordinal": 19,
    "fingerprint": "f9a3d8c06d66f74b377ffc03a3c3033652f4b89cecd6f83c09e4b99c84674fac",
+   "present": true,
+   "reviewState": "reviewed",
+   "disposition": "experimental",
+   "decision": "C3-12 control (bootstrap) bearer (docs/CONTROL_BEARER.md): RS-coded MFSK encoder and a bounded streaming receiver with real-time-safe push, worker-side process, drain, snapshot and reset. Experimental until C3-12 promotes.",
+   "compatibility": "No compatibility promise before C3-12 promotes; the v1 config, event and snapshot layouts are pinned by _Static_asserts and the CyrinxControl test suites; control wire format version 1.",
+   "platforms": [
+    "all"
+   ],
+   "replacement": "plan:C3-12"
+  },
+  {
+   "id": "c:CCyrinx:c.property:cyrinx_control_rx_event.effective_snr_db",
+   "language": "c",
+   "kind": "c.property",
+   "path": "cyrinx_control_rx_event.effective_snr_db",
+   "declaration": "double effective_snr_db;",
+   "source": "Sources/CCyrinx/include/cyrinx/cyrinx_control.h",
+   "origin": "source",
+   "availability": [],
+   "conformances": [],
+   "attributes": [],
+   "ordinal": 21,
+   "fingerprint": "7a6cb2d42001929e921ac6692d3414ccf88b51f9d36cc60179d5e714432c5f06",
    "present": true,
    "reviewState": "reviewed",
    "disposition": "experimental",
