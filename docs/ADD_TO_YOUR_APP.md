@@ -593,26 +593,27 @@ library listens for Macs too. Nobody has tried the short control sound in anothe
 or exchanged messages with a Mac using it. An earlier version of the sound was played between a Mac and
 phones, and the recordings were decoded afterwards.
 
-The sample chat app, which also runs on the live link, was tried the same day in 14 runs between the same two phones
-in a garage, at full volume. The distance, the background noise and whether the phones were moved were not recorded.
-In each run one phone sent a text, a made-up contact card and a picture, each once the one before was confirmed,
-or 3 seconds after that in four of the runs. In those four the picture took 14.5 to 14.8 seconds from sending to
-confirmed, and in the other six with the same picture 12.6 to 12.9. All 42 messages were confirmed
-([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
+The sample chat app, which also runs on the live link, was tried in several trials that day between the same two phones
+in a garage, at full volume. The distance and the background noise were not recorded.
+In each run one phone sent a text, a made-up contact card and a picture. All messages of every trial were confirmed
+([every trial](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)). Pictures got faster from the first trial to the
+last ones:
 
-| Measured, in seconds, lowest to highest | From sending to seen on the other phone | From sending to confirmed |
+| Measured, in seconds from sending to confirmed, lowest to highest | First trial, 14 runs | Last two trials, 22 runs |
 |---|---|---|
-| A text of about 70 bytes, 14 runs | 1.7 to 3.9 | 3.0 to 5.9 |
-| A contact card of 114 bytes, 14 runs | 1.6 to 1.8 | 3.0 to 3.2 |
-| A picture of 5,078 bytes, 10 runs | 10.2 to 10.5 | 12.6 to 14.8 |
-| A picture of 8,461 bytes, 2 runs | 16.1 to 16.3 | 18.5 to 19.0 |
-| A picture of 21,318 bytes, 2 runs | 40.5 to 40.6 | 42.8 to 43.0 |
+| A text of about 70 bytes | 3.0 to 5.9 | 3.0 to 3.2, and 5.2 to 5.3 in 3 runs |
+| A picture of 5,078 bytes | 12.6 to 14.8 | 6.8 to 6.9 in 5 runs and 9.2 to 9.3 in 3, with the newest code |
+| A picture of 8,461 bytes | 18.5 to 19.0, 2 runs | 6.8 to 11.9, 4 runs, code a little older |
+| A picture of 21,318 bytes | 42.8 to 43.0, 2 runs | 17.5 to 17.7, 4 runs, code a little older |
+
+The last trials had both phones using the denser sound described below. The newest code also lets an app's quick answer
+travel with the receipt; the two larger pictures have not been timed with that. This is one pair of phones in one
+place.
 
 A picture counts as confirmed when the other app says that it has checked and opened it. The sizes of the text and
 the card include the 34 bytes that the chat app adds to each message. A picture needs 95 more than its own size for
 each part it is sent in; the largest one here went in two parts.
-"Seen" compares two phones' clocks, matched to within 0.06 seconds. Nobody has tried this with phones in the hand, in
-a noisy room, or with a Mac.
+Nobody has tried this with phones in the hand, in a noisy room, or with a Mac.
 
 With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no
 echo and no noise, and a quarter of a second of delay in each direction. Expect real rooms to be slower. These
@@ -623,8 +624,8 @@ that evening. They stop at the link's receipt, so they leave out the chat app's 
 | Simulated median in seconds, 30 runs for each figure | Mac to phone | Phone to Mac |
 |---|---|---|
 | A contact card (90 bytes), from connected to confirmed | 3.0 | 3.0 |
-| A long text (300 bytes), the same | 3.2 | 3.2 |
-| 10,000 bytes, such as a small picture, the same | 5.8 | 6.3 |
+| A long text (300 bytes), the same | 3.3 | 3.3 |
+| 10,000 bytes, such as a small picture, the same | 5.9 | 6.4 |
 
 Connecting took a median of 6.4 seconds in those 180 simulated runs, and the longest took 12.7.
 
