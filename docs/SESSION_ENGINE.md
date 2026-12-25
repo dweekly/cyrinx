@@ -338,14 +338,16 @@ zero). Connection ids are unique within an epoch.
   acknowledgement it owes: a short text, or the first time a longer message whose
   frames all fit in one turn, with its announcement. The initiator
   then holds its answer back until the last of those frames has come, or for one bulk
-  airtime and `turn_latency_ticks` after the announcement or the frame before. For anything else, and
+  airtime and `turn_latency_ticks` after the announcement or the last frame with something of
+  the message in it, and never longer than a full turn's frames take. For anything else, and
   for a message with only one round left, it repeats the return with the pending flag, which the initiator
   takes as a request for a turn. Heard sound that does not decode puts this off by one answer time (the
   sound's airtime, `turn_latency_ticks` and `control_airtime_ticks`), unless it turns
   out to be the beacon or the turn message of a third endpoint (sound
   reported before that message began, by its airtime, still counts); a frame
   from the initiator ends it until the next idle return. Without an answer it
-  tries once more after the same time, then waits for a grant. The price is
+  tries once more after the same time and half a `turn_latency_ticks`, so that
+  a peer that spoke at the same moment tries first, then waits for a grant. The price is
   that the two can speak at the same moment, which grants alone rule out: both
   frames may be lost, and the message goes again under the usual rules. What
   counts as delivered, confirmed or repeated does not change.

@@ -451,7 +451,7 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
          * turn until its TX_DONE, which plans again with what is left. */
         return;
     }
-    if (session->conn.spoke_up && msg->turn_frames > 0) {
+    if (session->conn.spoke_up && msg->turn_planned) {
         return; /* a turn nobody lent is over after one message, even a cancelled one */
     }
     uint64_t budget = plan_budget(session);
@@ -557,6 +557,7 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         }
         transfer->rounds++;
         msg->planned = true;
+        msg->turn_planned = true;
         msg->announce_due = !transfer->text && (!reliable || !msg->ack_seen || plan_empty(msg));
         msg->announce_only = msg->announce_due && !fresh;
         msg->ack_seen = false;
@@ -597,6 +598,7 @@ void session_transfer_turn_started(cyrinx_session_engine_t *session) {
     msg->announce_due = false;
     memset(msg->plan, 0, sizeof(msg->plan));
     msg->turn_frames = 0;
+    msg->turn_planned = false;
     msg->turn_traffic = false;
     msg->turn_bulk = false;
     msg->deferred = false;
@@ -1598,7 +1600,7 @@ bool session_transfer_receive_control(cyrinx_session_engine_t *session, const ui
     if (session_announce_decode(data, length, (uint16_t)session->service_id, &announce)) {
         receive_announce(session, &announce);
         if (session->msg.rx_valid && announce.message_id == session->msg.rx.message_id) {
-            session_connection_expect_data(session, true);
+            session_connection_announced(session);
         }
         return true;
     }
@@ -1757,7 +1759,9 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
     if (progressed) {
         rx_progressed(session);
     }
-    session_connection_expect_data(session, msg->rx_valid && !last);
+    if (heard) {
+        session_connection_frame_read(session, msg->rx_valid && !last);
+    }
 }
 
 /* A segment was added: the message is complete, or still receiving. */

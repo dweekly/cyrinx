@@ -1094,16 +1094,30 @@ uint64_t session_connection_held_until(const session_connection_t *conn) {
 
 /* A responder that speaks up with a longer message sends its announcement and all
  * its frames in one go. A receipt sent between them would meet the next frame on
- * the air: the initiator waits for that frame, or until it must have been decoded.
- * `more`: another frame is due. */
-void session_connection_expect_data(cyrinx_session_engine_t *session, bool more) {
+ * the air: the initiator waits for that frame, or until it must have been decoded. */
+static uint64_t frame_due(const cyrinx_session_engine_t *session, uint64_t frames) {
+    return session_add_ticks(session->now,
+                             frames * session->bulk_airtime_ticks + session->turn_latency_ticks);
+}
+
+void session_connection_announced(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
-    bool ours = speaks_up(session) && conn->role == CYRINX_SESSION_ROLE_INITIATOR &&
-                conn->turn == CYRINX_SESSION_TURN_LOCAL;
-    conn->expect_until =
-        more && ours
-            ? session_add_ticks(session->now, session->bulk_airtime_ticks + session->turn_latency_ticks)
-            : 0;
+    if (speaks_up(session) && conn->role == CYRINX_SESSION_ROLE_INITIATOR &&
+        conn->turn == CYRINX_SESSION_TURN_LOCAL) {
+        conn->expect_until = frame_due(session, 1);
+        conn->expect_by = frame_due(session, session->frames_per_turn);
+    }
+}
+
+void session_connection_frame_read(cyrinx_session_engine_t *session, bool more) {
+    session_connection_t *conn = &session->conn;
+    uint64_t due = frame_due(session, 1);
+    if (!more) {
+        conn->expect_until = 0;
+        conn->expect_by = 0;
+    } else if (session->now < conn->expect_by) {
+        conn->expect_until = due < conn->expect_by ? due : conn->expect_by;
+    }
 }
 
 static void pump_initiator(cyrinx_session_engine_t *session) {
@@ -1248,7 +1262,12 @@ static void ask_for_turn(cyrinx_session_engine_t *session) {
     conn->returned_idle = false;
     /* The last lease is long over: this has a latest start of its own. */
     conn->lease_end = session_add_ticks(session->now, 2u * session->control_airtime_ticks);
+    /* No turn is handed over here, so what arrives from now on may be older than this. */
+    uint64_t handed_at = conn->handed_at;
+    uint64_t answers_after = conn->answers_after;
     transmit_turn(session, SESSION_WIRE_RETURN, SESSION_RETURN_PENDING, conn->turn_sequence);
+    conn->handed_at = handed_at;
+    conn->answers_after = answers_after;
 }
 
 /* The turn take_floor began: its message, then silence. An acknowledgement never
@@ -1262,9 +1281,11 @@ static void pump_floor(cyrinx_session_engine_t *session) {
     conn->turn = CYRINX_SESSION_TURN_REMOTE; /* nothing was lent, so nothing goes back */
     conn->spoke_up = false;
     /* Once more if no answer comes. A peer heard meanwhile (speak_ups is 0)
-     * has the turn, and closed this until the next idle return. */
+     * has the turn, and closed this until the next idle return. If the two spoke
+     * at once, the peer tries again after one answer time: leave it room to begin. */
     bool again = conn->speak_ups > 0 && conn->speak_ups < MAX_SPEAK_UPS;
-    conn->floor_from = again ? floor_after(session, session_answer_ticks(session)) : 0;
+    conn->floor_from =
+        again ? floor_after(session, session_answer_ticks(session) + session->turn_latency_ticks / 2u) : 0;
 }
 
 static void pump_responder(cyrinx_session_engine_t *session) {

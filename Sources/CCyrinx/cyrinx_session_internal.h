@@ -88,6 +88,7 @@ typedef struct session_messages {
     bool planned;                           /* the head's plan for this turn is made */
     bool announce_due;                      /* announce before this turn's frames */
     uint32_t turn_frames;                   /* frames sent in this turn */
+    bool turn_planned;                      /* a message was planned in this turn */
     bool asked_full;                        /* responder: the last turn was returned too short to send in */
     bool turn_bulk;                         /* a bulk frame or its announcement went out in this turn */
     bool turn_traffic;                      /* anything sent for a transfer in this turn */
@@ -195,6 +196,7 @@ typedef struct session_connection {
     uint32_t floor_puts;   /* entries used */
     bool spoke_up;         /* responder: this turn was taken that way */
     uint64_t expect_until; /* initiator, in its own turn: a frame announced to it may last until here */
+    uint64_t expect_by;    /* and its last frame until here */
     uint64_t reclaim_by;   /* initiator: the latest reclaim_at can be put off to, when the lease is over */
     uint64_t partial_from; /* initiator: took a turn back early: until here the peer may still be using it */
     uint8_t speak_ups;     /* responder: times it did since it last heard the peer */
@@ -447,9 +449,10 @@ uint64_t session_peer_heard(const cyrinx_session_engine_t *session);
 /* Responder: the initiator showed that it heard our acceptance. */
 bool session_connection_confirmable(const cyrinx_session_engine_t *session);
 void session_connection_confirm(cyrinx_session_engine_t *session);
-/* Initiator, in its own turn: a frame of the peer's message may follow the
- * announcement or frame just read (`more`), or nothing does. */
-void session_connection_expect_data(cyrinx_session_engine_t *session, bool more);
+/* The peer's message was announced: in the initiator's own turn its frames may follow. */
+void session_connection_announced(cyrinx_session_engine_t *session);
+/* A frame of it was read, and more of it may follow, or not. */
+void session_connection_frame_read(cyrinx_session_engine_t *session, bool more);
 /* Initiator, in its own turn: until when it sends nothing. */
 uint64_t session_connection_held_until(const session_connection_t *conn);
 
