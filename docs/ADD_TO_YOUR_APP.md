@@ -328,12 +328,12 @@ the chat app's own check of a picture
 | A long text (300 bytes), the same | 4.8 | 4.8 |
 | 10,000 bytes, such as a small picture, the same | 7.4 | 20.8 |
 
-Connecting took under 13 seconds in nine of ten of those runs. The longest took 35.
+Connecting took under 13 seconds in 167 of those 180 runs. The longest took 35.
 
 **Keep short messages short.** A message of up to 238 bytes, counting anything your app adds, travels in one sound
-of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one sound of 1.4 seconds.
-More than that takes sounds of about 4 seconds, each with up to 10,416 bytes from a Mac or 2,728 from a phone, and
-short ones for what is left when that is quicker. The 1.4-second sound has not been tried between real phones in a
+of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
+sound of 1.4 seconds, and up to 1,488 bytes can take two. More than that takes sounds of about 4 seconds, each with up
+to 10,416 bytes from a Mac or 2,728 from a phone, and the last part can go in short ones. The 1.4-second sound has not been tried between real phones in a
 conversation yet.
 
 **Why is this slower than the headline speed?** The 65.9 kbps benchmark is a phone resting on the laptop, sending
