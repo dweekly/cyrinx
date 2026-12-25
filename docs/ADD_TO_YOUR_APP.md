@@ -635,11 +635,13 @@ sooner in 27 of 40 tries and later in 6. With phones held in the hand there was 
 messages of 5,000 and 20,000 bytes above were sent by a build that has it; which sounds the phones chose was
 not recorded.
 
-**When a phone moves**, its echoes change during a sound, and parts of a long message get lost. Since a change
-of 2026-12-25 that follows the echoes ([pull request 380](https://github.com/dweekly/cyrinx/pull/380)), 48 of 48
-messages of 10,800 bytes were confirmed within two minutes in 24 simulated rooms, with both phones held or one
-carried at 3 cm/s; without it, 38 were. The slowest took 41 seconds, and the usual time was 22. That is simulated
-only: no moving phone has been tried with real sound.
+**When a phone is held or moves slowly**, its echoes change during a sound, and parts of a long message can get
+lost. Since 2026-12-25 the receiver can try again by following those changes ([pull request
+380](https://github.com/dweekly/cyrinx/pull/380)). In each of 24 simulated rooms, a message of 10,800 bytes was sent
+twice between two phones, once with both held in the hand and once with one carried at 3 cm/s, far slower than
+walking. All 48 were confirmed within two minutes; without the change 38 were. The usual time was 22 seconds and the
+slowest 41. That is simulated only: no moving phone has been tried with real sound. A Mac's own long sound does not
+use this.
 
 **Keep short messages short.** A message of up to 238 bytes, counting anything your app adds, travels in one sound
 of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
