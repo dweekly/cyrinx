@@ -80,6 +80,7 @@ typedef struct session_messages {
     uint64_t owed[SESSION_SEGMENT_WORDS];   /* reliable: known repairs no frame has carried since */
     uint32_t repair_next;                   /* repairs are chosen from here on, in turn */
     uint32_t repair_from;                   /* where this round's choice began, for a plan replaced */
+    uint64_t settled_at;                    /* tick at which a receipt or refusal last arrived */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
     bool loss_proven;                       /* reliable: every frame was decoded and a segment is missing */
     bool planned;                           /* the head's plan for this turn is made */
@@ -472,6 +473,8 @@ uint8_t *session_transfer_frame(cyrinx_session_engine_t *session);
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
 /* The application has a message under way. */
 bool session_transfer_waits(const cyrinx_session_engine_t *session);
+/* An outcome of one arrived at this tick, and nothing is owed to the peer. */
+bool session_transfer_settled(const cyrinx_session_engine_t *session);
 bool session_transfer_queued(const cyrinx_session_engine_t *session);
 /* That, or a receipt is owed: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);

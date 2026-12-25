@@ -156,4 +156,36 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         #expect((began + 740...began + 742).contains(reply.start))
         #expect((link.nodes[1].snapshot().stale_results > 0) == outdated)
     }
+
+    /// The other side sends one text; `answer`, if any, is given to it `late` ticks after its receipt.
+    /// Returns what the frames after that receipt carry and how long after it the first one starts.
+    private func afterReceipt(_ answer: [UInt8]?, late: UInt64 = 0) throws -> (types: [[UInt8]], wait: UInt64)
+    {
+        let link = try flaggedLink(seed: 31, flags: CYRINX_SESSION_BUNDLE)
+        try #require(link.establish())
+        let first = link.send(1, [1], reliable: true).handle
+        for _ in 0..<60_000 where link.transfer(1, first)?.outcome != confirmed {
+            link.air.run(until: link.air.now + 1)
+            link.drainMailboxes()
+        }
+        try #require(link.transfer(1, first)?.outcome == confirmed)
+        let (told, before) = (link.air.now, link.air.frames.count)
+        link.air.run(until: told + late)
+        let second = answer.map { link.send(1, $0, reliable: true).handle }
+        link.run(until: told + 60_000) { link.air.frames.count > before + 1 && link.settled }
+        if let second { #expect(link.transfer(1, second)?.outcome == confirmed) }
+        return (
+            link.air.frames[before...].map(parts), try #require(link.air.frames.dropFirst(before).first).start - told
+        )
+    }
+
+    @Test("A turn that comes with a receipt is kept a moment for the application's next message")
+    func theNextMessageGoesAlong() throws {
+        let idle = try afterReceipt(nil)
+        #expect(idle.types.first == [6] && idle.wait == 300)
+        for late: UInt64 in [0, 299] {
+            let next = try afterReceipt([2], late: late)
+            #expect(next.types.first == [11, 6] && next.wait == late, "\(late) ticks after the receipt")
+        }
+    }
 }
