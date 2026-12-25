@@ -621,7 +621,7 @@ bool session_transfer_queued(const cyrinx_session_engine_t *session) {
 }
 
 bool session_transfer_settled(const cyrinx_session_engine_t *session) {
-    return session->msg.settled_at == session->now && !session->msg.ack_due;
+    return session->msg.settled_at != 0 && session->msg.settled_at == session->now && !session->msg.ack_due;
 }
 
 bool session_transfer_pending(const cyrinx_session_engine_t *session) {

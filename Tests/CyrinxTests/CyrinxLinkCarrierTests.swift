@@ -98,11 +98,11 @@ struct CyrinxLinkCarrierTests {
     /// to the start of its sixth. From the fifth on it hears `sound` instead, whose first sample
     /// arrives with the fifth's own.
     static func sixthAfterFifth(
-        delayMs: Int, sound: [Float], configure: (inout cyrinx_link_config_t) -> Void
+        delayMs: Int, sound: [Float], seconds: Int = 12, configure: (inout cyrinx_link_config_t) -> Void
     ) throws -> Int {
         let end = try link(seed: 5, configure: configure)
         let delay = delayMs * 48
-        let starts = run(end, seconds: 12) { index, starts in
+        let starts = run(end, seconds: seconds) { index, starts in
             guard starts.count >= 5, index >= starts[4] + delay else {
                 return index >= delay ? 0.4 * end.rendered[index - delay] : 0
             }
@@ -224,6 +224,25 @@ struct CyrinxLinkCarrierTests {
             $0.beacon_jitter_ticks = 150
         }
         #expect(gap >= 490 + 650 + 3_900)
+    }
+
+    /// A third device sends a long data frame, and in the middle of it a louder short sound can be read.
+    @Test("Reading one device's frame does not end the hold for another device's longer sound")
+    func aFrameReadInsideALongerSoundReleasesNothing() throws {
+        let sender = try Self.link(seed: 9) { _ in }
+        let first = try #require(Self.run(sender, seconds: 8) { _, _ in 0 }.first)
+        let data = sender.rendered[first..<(first + 3_900 * 48)].map { 0.1 * $0 }
+        let beacon = try Self.compactSound(CYRINX_CONTROL_CLASS_BEACON)
+        for beaconMs in [600, 1_000, 1_800] {
+            var sound = Self.silence(ms: 900) + data
+            for (index, value) in beacon.enumerated() { sound[(900 + beaconMs) * 48 + index] += value }
+            let gap = try Self.sixthAfterFifth(delayMs: 200, sound: sound, seconds: 30) {
+                Self.busyCompact(&$0)
+                $0.beacon_interval_ticks = 1_000
+                $0.beacon_jitter_ticks = 250
+            }
+            #expect(gap >= 200 + 900 + 3_900, "\(beaconMs) ms")
+        }
     }
 
     /// Two receive formats, and the delay is not known yet. With these seeds the first beacon after the
