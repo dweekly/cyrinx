@@ -1,10 +1,16 @@
 /* Cyrinx 3.0 control (bootstrap) bearer (C3-12). Experimental.
  *
- * The slow, sturdy signal two devices use to find each other and exchange
- * short control messages before a bulk profile is active: the RS-coded MFSK
- * floor of the Python research modem (scratch/hw20k/mfsk.py), selected by the
- * C3-11 spike. docs/CONTROL_BEARER.md has the full description, timing tables
- * and what is and is not established.
+ * The signals that two devices use to find each other and exchange short
+ * control messages. control_geometry chooses one, the same at both ends:
+ *   - CYRINX_CONTROL_GEOMETRY_COMPACT: one short coded frame of 0.64 to
+ *     1.15 s, which the live link (cyrinx_link.h) uses by default. It also
+ *     has two classes for short texts.
+ *   - the three S... geometries: slower sequences of tones, the RS-coded MFSK
+ *     floor of the Python research modem (scratch/hw20k/mfsk.py), selected by
+ *     the C3-11 spike. In 20 desk attempts over the air no exchange that used
+ *     them was completed.
+ * docs/CONTROL_BEARER.md has the full description, timing tables and what is
+ * and is not established.
  *
  * Wire format, version CYRINX_CONTROL_WIRE_VERSION (1):
  *   frame   = chirp preamble, silent gap, then N symbols;
