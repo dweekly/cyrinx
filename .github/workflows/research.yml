@@ -1,7 +1,8 @@
 # The research suites under scratch/ that need no Mac: the simulated rooms, the moving-echo receiver and
-# two comparisons. They build the C core themselves. On a pull request this is their only run, because
-# at most five macOS jobs run at once for the account; after a merge mac-gates.yml runs them on a Mac too.
-# The other two suites, hw20k and garage, compare with a Mac's results bit for bit and stay there.
+# two comparisons. Those that need the C core build it themselves. On a pull request this is their only
+# run, because at most five macOS jobs run at once for the account; after a merge mac-gates.yml runs them
+# on a Mac too. The other two suites, hw20k and garage, compare with a Mac's results bit for bit and stay
+# there.
 name: research
 
 on:
@@ -44,9 +45,9 @@ jobs:
         # From the copies on the runner image, whose own Python is 3.12. GitHub's Macs have a newer
         # one, and a file here once hid a module that is new in 3.14.
         run: |
-          pythons=(/opt/hostedtoolcache/Python/3.14.*/*/bin/python3)
-          "${pythons[-1]}" --version
-          "${pythons[-1]}" -m venv .venv
+          python="$(ls -d /opt/hostedtoolcache/Python/3.14.*/arm64/bin/python3 | sort -V | tail -1)"
+          "$python" --version
+          "$python" -m venv .venv
           .venv/bin/pip install --quiet --disable-pip-version-check -r scripts/ci/requirements-research.txt
           nproc
       - name: Run the suites (a skipped test fails)

@@ -32,7 +32,7 @@ for arg in "$@"; do
     --portable) MAC=0 ;;
     --mac-only) PORTABLE=0 ;;
     *)
-        echo "usage: $0 [--retained] [--portable | --mac-only]" >&2
+        echo "usage: $0 [--portable | [--retained] [--mac-only]]" >&2
         exit 2
         ;;
     esac
