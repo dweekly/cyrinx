@@ -11,6 +11,7 @@ import ctypes as C
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -63,6 +64,15 @@ def instrumented(name, text):
                                "the synchronizer changed, so update core.INSTRUMENT")
         text = text.replace(old, new)
     return text
+
+
+def at_commit(commit, folder):
+    """The C core's sources as they were at `commit`, unpacked into `folder`."""
+    archive = Path(folder) / "core.tar"
+    subprocess.run(["git", "archive", "-o", str(archive), commit, "Sources/CCyrinx"], cwd=CORE.parents[1], check=True)
+    with tarfile.open(archive) as tar:
+        tar.extractall(Path(folder) / "old", filter="data")
+    return Path(folder) / "old/Sources/CCyrinx"
 
 
 def build(folder, instrument=True, core_source=CORE):
