@@ -10,7 +10,11 @@ QUIET=folder holding `quiet_encode_file` and `quiet_decode_file` of github.com/q
 Each room is tried with two noise levels. "room": every signal arrives equally strong in the same noise, whose
 level is set between 2 and 20 kHz as in rooms.render. Most of the noises are stronger below 2 kHz, where aicodix,
 minimodem and amodem play. "own band": the noise is set so that the signal to noise ratio within the band that
-holds 98% of the signal's power is the room's. That favours narrow signals. Only uncompressed.
+holds 98% of the signal's power is the room's, both measured while the signal sounds. Only uncompressed.
+
+Each row tells a message read whole (`ok`) from anything given out that was not sent (`extra`), which can stand
+beside a whole message. A correct part of the message is neither. `output` keeps the bytes of a short output
+that was not exactly the message, and `exit` the reading program's exit code.
 """
 import argparse
 import json
@@ -56,18 +60,19 @@ SIGNALS = {
     "amodem 140": ("amodem", None, 140),
     "amodem 5000": ("amodem", None, 5000),
     **{f"cyrinx {s}": ("own", s, 0) for s in ("c16", "c140", "c248", "p17", "p14", "p11", "p16")},
-    **{f"ggwave {s}": ("own", s, 0) for s in ("g0x16", "g1x16", "g1x140")},
+    **{f"ggwave {s}": ("ggwave", s, 0) for s in ("g0x16", "g1x16", "g1x140")},
 }
 FRAME = {"audible": 25, "audible-7k-channel-0": 600}  # quiet-profiles.json
 
 
 def present(package):
     return bool({"aicodix": AICODIX, "quiet": QUIET, "minimodem": shutil.which("minimodem"), "amodem": AMODEM,
-                 "own": True}[package])
+                 "own": True, "ggwave": codecs.ggwave}[package])
 
 
 def call(*command, folder, data=None):
-    return subprocess.run([str(c) for c in command], cwd=folder, input=data, capture_output=True, timeout=300, check=False)
+    return subprocess.run([str(c) for c in command], cwd=folder, input=data, capture_output=True, timeout=300,
+                          check=False)
 
 
 def load(path):
@@ -83,7 +88,7 @@ def trim(wave):
 
 def make(signal, seed):
     package, setting, size = SIGNALS[signal]
-    if package == "own":
+    if package in ("own", "ggwave"):
         return codecs.make(setting, seed)
     rng = np.random.default_rng([93, seed])
     low, high = (97, 123) if package == "minimodem" else (0, 256)
@@ -106,45 +111,52 @@ def make(signal, seed):
     return trim(wave), payload
 
 
+def judge(got, payload, frame):
+    """(message read whole, something given out that was not sent). A message goes in frames that may be missing."""
+    if payload in got:
+        return 1, int(got != payload)
+    for at in range(0, len(payload), frame):
+        got = got.removeprefix(payload[at:at + frame])
+    return 0, int(got not in payload)
+
+
 def read(signal, x, payload):
-    """(1 if the message was read whole, 1 if anything that was not sent was given out)"""
     package, setting, _ = SIGNALS[signal]
-    if package == "own":
+    if package in ("own", "ggwave"):
         ok, blocks, wrong = codecs.read(setting, x, payload)
-        return int(ok == blocks), int(wrong > 0)
+        return {"ok": int(ok == blocks), "extra": int(wrong > 0)}
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         out = folder / "out"
         if package == "amodem":
             (np.clip(resample_poly(x, 1, 6), -1, 1) * 32000).astype("<i2").tofile(folder / "x.pcm")
-            call(AMODEM, "recv", "-i", "x.pcm", "-o", "out", folder=folder)
+            done = call(AMODEM, "recv", "-i", "x.pcm", "-o", "out", folder=folder)
         else:
             wavfile.write(folder / "encoded.wav", SR, x.astype(np.float32))
             if package == "aicodix":
-                call(Path(AICODIX) / "decode", "encoded.wav", "out", folder=folder)
+                done = call(Path(AICODIX) / "decode", "encoded.wav", "out", folder=folder)
             elif package == "quiet":
-                call(Path(QUIET) / "quiet_decode_file", setting, "out", folder=folder)
+                done = call(Path(QUIET) / "quiet_decode_file", setting, "out", folder=folder)
             else:
                 rate, *more = setting.split()
-                out.write_bytes(call("minimodem", "--rx", "-q", "-f", "encoded.wav", *more, rate, folder=folder).stdout)
+                done = call("minimodem", "--rx", "-q", "-f", "encoded.wav", *more, rate, folder=folder)
+                out.write_bytes(done.stdout)
         got = out.read_bytes() if out.exists() else b""
-    if package == "minimodem":  # no check of its own: it prints what it hears
-        return int(payload in got), int(bool(got) and payload not in got)
-    if package == "aicodix":  # the frame is padded with zeros
-        return int(got[:len(payload)] == payload), int(bool(got) and got[:len(payload)] != payload)
-    if package == "amodem":
-        return int(got == payload), int(not payload.startswith(got))
-    rest = got
-    for at in range(0, len(payload), FRAME[setting]):  # frames are checked one by one, and some may be missing
-        rest = rest.removeprefix(payload[at:at + FRAME[setting]])
-    return int(got == payload), int(bool(rest))
+    if package == "aicodix" and not any(got[len(payload):]):  # its frames are filled up with zeros
+        got = got[:len(payload)]
+    ok, extra = judge(got, payload, FRAME.get(setting, len(payload)))
+    row = {"ok": ok, "extra": extra, "exit": done.returncode, "output_bytes": len(got)}
+    return row | ({"output": got.hex()} if got != payload and len(got) <= 300 else {})
 
 
-def loudness(x):
-    """Root mean square over the 20 ms pieces in which the signal sounds."""
-    n = len(x) // 960 * 960
-    power = np.mean(x[:n].reshape(-1, 960) ** 2, axis=1)
-    return np.sqrt(np.mean(power[power > 0.01 * power.max()]))
+def sounding(x):
+    """Which 20 ms pieces of x the signal sounds in."""
+    power = np.mean(x[:len(x) // 960 * 960].reshape(-1, 960) ** 2, axis=1)
+    return power > 0.01 * power.max()
+
+
+def pieces(x, which):
+    return x[:len(x) // 960 * 960].reshape(-1, 960)[which].ravel()
 
 
 def in_band(x, low, high):
@@ -160,13 +172,15 @@ def through(wave, room, own_band=False):
     n = rooms.LEAD + len(wave) + longest + rooms.TAIL
     padded = np.concatenate([np.zeros(longest + rooms.LEAD), wave, np.zeros(longest + rooms.TAIL + rooms.TAPS)])
     dry = rooms._dry(room, response, padded, np.zeros(3), longest + rooms.TAPS // 2 - 1, n)
-    level = loudness(dry) * 10 ** (-room.snr_db / 20)
     noise = rooms.noise(room.noise, n, rooms._rng(room, 33))
+    when = sounding(dry)
+    level = np.sqrt(np.mean(pieces(dry, when) ** 2))
     if own_band:
         f, q = welch(wave, SR, nperseg=4096)
         share = np.cumsum(q) / q.sum()
-        noise /= np.sqrt(in_band(noise, f[np.searchsorted(share, 0.01)], f[np.searchsorted(share, 0.99)]))
-    x = dry + level * noise
+        band = f[np.searchsorted(share, 0.01)], f[np.searchsorted(share, 0.99)]
+        level = np.sqrt(in_band(pieces(dry, when), *band) / in_band(pieces(noise, when), *band))
+    x = dry + level * 10 ** (-room.snr_db / 20) * noise
     return x * (codecs.PEAK / np.abs(x).max())
 
 
@@ -181,16 +195,16 @@ def run(cell):
         x = through(wave, room_for(seed), place == "own band")
     rows = []
     for codec in CODEC_NAMES if place != "own band" else ("none",):
-        ok, wrong = read(signal, codecs.squeeze(x, codec)[0], payload)
-        rows.append(dict(evidence_class="simulated", signal=signal, place=place, seed=seed, codec=codec, ok=ok,
-                         wrong=wrong, bytes=len(payload), seconds=round(len(wave) / SR, 2)))
+        rows.append({"evidence_class": "simulated", "signal": signal, "place": place, "seed": seed, "codec": codec,
+                     "bytes": len(payload), "seconds": round(len(wave) / SR, 2)}
+                    | read(signal, codecs.squeeze(x, codec)[0], payload))
     return rows
 
 
 def report(path):
     rows = [json.loads(line) for line in Path(path).read_text().splitlines()]
     for place in ("clean", "room", "own band"):
-        print(f"\n{place}: messages read whole / sent (wrong ones given out)\n")
+        print(f"\n{place}: messages read whole / sent (tries that gave out something not sent)\n")
         print("| Signal | Bytes | Seconds | " + " | ".join(CODEC_NAMES) + " |")
         print("|---|---:|---:|" + "---:|" * len(CODEC_NAMES))
         for signal in dict.fromkeys(r["signal"] for r in rows if r["place"] == place):
@@ -198,8 +212,8 @@ def report(path):
             cells = []
             for codec in CODEC_NAMES:
                 r = [r for r in here if r["codec"] == codec]
-                wrong = sum(q["wrong"] for q in r)
-                cells.append(f"{sum(q['ok'] for q in r)}/{len(r)}" + (f" ({wrong})" if wrong else "") if r else "")
+                extra = sum(q["extra"] for q in r)
+                cells.append(f"{sum(q['ok'] for q in r)}/{len(r)}" + (f" ({extra})" if extra else "") if r else "")
             print(f"| {signal} | {here[0]['bytes']} | {here[0]['seconds']} | " + " | ".join(cells) + " |")
 
 
