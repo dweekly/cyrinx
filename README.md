@@ -163,7 +163,7 @@ code with Apple's Accelerate library instead.
 | `Sources/CCyrinx` | The C core: codec, streaming, sessions and messages. The one implementation meant to ship |
 | `Sources/Cyrinx` | Swift API and Mac audio |
 | `Sources/CyrinxMessaging` | `SoundMessenger`, the messaging library for apps, in Swift. The Kotlin one is in `Apps/HIL/android/cyrinx-messaging` |
-| `Apps/Chat` | Sample chat apps for Mac, iPhone and Android: texts, contact cards and small pictures. The iPhone app has only a simulated chat. Two Android phones have exchanged all three with real sound; a Mac has not sent or received a picture that way |
+| `Apps/Chat` | Sample chat apps for Mac, iPhone and Android: texts, contact cards and small pictures. The iPhone app can use real sound too, but it has only been tried in Apple's simulator, never on an iPhone. Two Android phones have exchanged all three with real sound; a Mac has not sent or received a picture that way |
 | `Apps/HIL` | Test apps for real devices ("hardware in the loop"), and the Android audio library |
 | `Examples` | Command-line programs |
 | `Tests` | Automated tests and their reference data |

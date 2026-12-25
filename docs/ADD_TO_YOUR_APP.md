@@ -487,7 +487,7 @@ page](LIVE_LINK.md#bearer-mapping-and-airtime) explains the two sounds and how t
 A `SoundMessenger` message can have up to 32,768 bytes. For more, raise `maxMessageBytes` on both devices, to
 at most 65,536.
 
-The sample chat apps can send small pictures; the iPhone app has only a simulated chat. They shrink each
+The sample chat apps can send small pictures; the iPhone one has run only in Apple's simulator, never on an iPhone. They shrink each
 picture to one of three sizes and check what arrives before showing it. From a phone the sizes are at most
 5,361, 10,817 or 32,451 bytes, and the largest goes in up to three parts. A Mac's data sounds hold more, so from there
 they are at most 10,321, 20,737 or 31,153 bytes, each in one part. A picture
