@@ -78,9 +78,9 @@ calls are the same.
   has since taken the first one's place. When a device comes back, that is a new connection, and nothing is
   sent again by itself.
 - **Read `events` from one task for as long as the messenger runs.** Up to 16 received messages wait there and
-  some more behind them: 14 in Swift, 8 in Kotlin. Beyond that, further messages are refused, and the other device may learn that but not why.
-  If more than 1,024 events pile up, the messenger fails with `eventsNotRead`. What had arrived when a
-  messenger stopped or failed can still be read afterwards.
+  some more behind them: 14 in Swift, 8 in Kotlin. Beyond that, further messages are refused, and the other
+  device may learn that but not why. If more than 1,024 events pile up, the messenger fails with
+  `eventsNotRead`. What had arrived when a messenger stopped or failed can still be read afterwards.
 - **Messages go out one at a time, in the order you queued them.** A short text waits for a long picture before it.
 - **It never changes or checks the volume.** If nothing connects, look at that first.
 - **A messenger runs once.** After `stop`, or after `failed`, make a new one.
@@ -128,7 +128,8 @@ for. Neither is certain to be heard. It needs a turn to speak, so it can take a 
 sound unless you choose another limit, and then up to 10 more for the last sound to play out. With a limit of
 0 it skips the goodbye, and the other device can take up to two and a half minutes to notice.
 
-You can call it while `start()` is still opening the sound, and before `start()`: either way that messenger is over. If the task that called `start()` is cancelled
+You can call it while `start()` is still opening the sound, and before `start()`: either way that
+messenger is over. If the task that called `start()` is cancelled
 before the sound is open, nothing stays open either.
 
 Always call it. In Swift, letting go of the messenger stops the sound at once, without a goodbye. In Kotlin
