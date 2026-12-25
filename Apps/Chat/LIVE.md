@@ -105,9 +105,8 @@ versions.
 - `disconnect()` and `stop()` end the session for the app at once (the contract's terminal state). The
   microphone and speaker stay open a little longer to tell the other device, which then shows
   `disconnected(remoteClose)`: up to 8 seconds for that, usually far less, and then until the link has
-  stopped. SIMULATED, the device that opened the connection needs 1 to 4 seconds. The other one can speak
-  only when it has the turn: in a quiet chat that comes about every 20 seconds, so its goodbye often does
-  not go out in time. Then, or if the goodbye is not heard, the connection stays up at the other end until
+  stopped. SIMULATED, either device needs 1 to 4 seconds in a quiet chat. If the goodbye is not heard, or does
+  not go out in time, the connection stays up at the other end until
   its own timeouts. A message that arrives meanwhile is confirmed to its sender but no longer shown.
 - A cancel cannot recall frames already played; the message may still be
   delivered.
