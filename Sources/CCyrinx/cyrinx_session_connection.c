@@ -761,6 +761,14 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
     }
 }
 
+void session_connection_peer_taken(cyrinx_session_engine_t *session, uint32_t wire_id) {
+    const session_connection_t *conn = &session->conn;
+    if (conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING && conn->requesting &&
+        conn->peer_wire_id == wire_id) {
+        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
+    }
+}
+
 /* A device this endpoint could connect to, other than the connection's own peer. */
 static bool other_candidate(const cyrinx_session_engine_t *session, const session_peer_t *other) {
     return other->wire_id != session->conn.peer_wire_id &&
@@ -1088,11 +1096,12 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
 /* Sound was heard, read or not. It may be the peer's: leave room for the rest of
  * its turn. For a responder, the peer's own frame, once read, then closes the
  * channel until the next return. */
-void session_connection_sound(cyrinx_session_engine_t *session) {
+void session_connection_sound(cyrinx_session_engine_t *session, bool another) {
     session_connection_t *conn = &session->conn;
     uint64_t quiet = session_add_ticks(session->busy_until, session_answer_ticks(session));
-    if (conn->floor_from != 0 && quiet > conn->floor_from) {
-        conn->floor_from = quiet;
+    if (conn->floor_from != 0) {
+        conn->floor_before = another ? conn->floor_from : conn->floor_before;
+        conn->floor_from = quiet > conn->floor_from ? quiet : conn->floor_from;
     }
     if (speaks_up(session) && conn->turn == CYRINX_SESSION_TURN_REMOTE && conn->reclaim_at != UINT64_MAX &&
         quiet > conn->reclaim_at) {
@@ -1122,8 +1131,9 @@ static bool floor_open(const cyrinx_session_engine_t *session) {
 /* `wait` from now, when our own frame has just gone out, or later when sound was
  * heard while it did: as channel_heard puts it off, by one answer after that
  * sound. What was heard before our frame is over. */
-static uint64_t floor_after(const cyrinx_session_engine_t *session, uint64_t wait) {
+static uint64_t floor_after(cyrinx_session_engine_t *session, uint64_t wait) {
     uint64_t from = session_add_ticks(session->now, wait);
+    session->conn.floor_before = from;
     uint64_t quiet = session->heard_in_tx > session->now
                          ? session_add_ticks(session->heard_in_tx, session_answer_ticks(session))
                          : 0u;

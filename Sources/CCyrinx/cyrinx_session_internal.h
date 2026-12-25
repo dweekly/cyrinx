@@ -183,6 +183,7 @@ typedef struct session_connection {
     uint64_t peer_lease_ticks;  /* responder: the initiator's longest lease, from its request */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
     uint64_t floor_from;        /* responder: may speak without a grant from here on; 0 when it may not */
+    uint64_t floor_before;      /* the same, before the latest sound put it off */
     bool spoke_up;              /* responder: this turn was taken that way */
     uint64_t reclaim_by;   /* initiator: the latest reclaim_at can be put off to, when the lease is over */
     uint64_t partial_from; /* initiator: took a turn back early: until here the peer may still be using it */
@@ -256,10 +257,15 @@ struct cyrinx_session_engine {
                               nobody; else 0 */
     bool greeting_crossed; /* that greeting may have crossed our own last one */
     uint64_t
-        sought_until;   /* a greeting that crossed our own last one, sent knowing nobody, arrives by here */
-    uint32_t deferrals; /* consecutive beacon deferrals */
-    uint64_t tx_token;  /* the transmission in flight; ordinary, 0 when none */
-    uint32_t tx_kind;   /* SESSION_TX_*: what tx_token carries */
+        sought_until;     /* a greeting that crossed our own last one, sent knowing nobody, arrives by here */
+    uint32_t deferrals;   /* consecutive beacon deferrals */
+    uint64_t beaconed_at; /* the last beacon went out, or did not; 0 before the first */
+    uint64_t others_until;  /* two other endpoints are taken to be connected until here */
+    uint64_t others_heard;  /* the last grant or return between two others, */
+    uint32_t others_sender; /* and its addresses; 0 when none */
+    uint32_t others_target;
+    uint64_t tx_token;         /* the transmission in flight; ordinary, 0 when none */
+    uint32_t tx_kind;          /* SESSION_TX_*: what tx_token carries */
     uint32_t previous_wire_id; /* identity before the last renewal, to drop its echoes */
     uint16_t previous_nonce;
     uint32_t sent_wire_id[2]; /* identities of the last two beacons requested, newest first */
@@ -476,8 +482,13 @@ bool session_transfer_queued(const cyrinx_session_engine_t *session);
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
 /* The responder's wait for an answer to a frame that has just ended. */
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
-/* Something was heard on the channel, read or not (channel_heard). */
-void session_connection_sound(cyrinx_session_engine_t *session);
+/* Something was heard on the channel, read or not (channel_heard); `another`
+ * when it is not still the sound heard before. */
+void session_connection_sound(cyrinx_session_engine_t *session, bool another);
+/* `wire_id` was heard giving a turn to somebody else, so it is connected: an
+ * attempt to connect to it ends here. The host learns of it again from its
+ * next beacon, which it sends once it is free. */
+void session_connection_peer_taken(cyrinx_session_engine_t *session, uint32_t wire_id);
 /* Send the planned short text and nothing else; false when there is none. */
 bool session_transfer_transmit_text(cyrinx_session_engine_t *session, uint64_t budget);
 /* Whether the oldest message waiting to be sent goes as a short text, with a

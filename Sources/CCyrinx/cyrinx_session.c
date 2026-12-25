@@ -74,6 +74,11 @@ _Static_assert(sizeof(cyrinx_session_snapshot_t) == CYRINX_SESSION_SNAPSHOT_V3_S
 #define DEFAULT_MAX_ROUNDS 16u
 #define MAX_TURN_LEASE_TICKS (255u * 256u)
 
+/* Two other endpoints are taken to be connected for this long after a grant
+ * or a return of theirs: the longest idle poll, and the time to miss none. */
+#define OTHERS_TICKS (CYRINX_SESSION_MAX_IDLE_POLL_TICKS + 5000u)
+#define OTHERS_BEACON_FACTOR 4u
+
 /* Admission and churn limits against a flood of unauthenticated beacons
  * (docs/SESSION_ENGINE.md, "What an unauthenticated peer can still do"). */
 #define PEER_ADMISSIONS_PER_INTERVAL (CYRINX_SESSION_MAX_PEERS / 2u)
@@ -558,6 +563,7 @@ static void run_connection_timer(cyrinx_session_engine_t *session) {
 static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
     session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
     uint64_t busy = airtime > session->lbt_guard_ticks ? airtime : session->lbt_guard_ticks;
+    bool another = session->now > session->busy_until; /* not still the last sound */
     uint64_t until = session_add_ticks(
         session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
     session->busy_until = until > session->busy_until ? until : session->busy_until;
@@ -565,14 +571,69 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
         session->heard_in_tx = until;
     }
     session->greeted_by = 0;
-    session_connection_sound(session);
+    session_connection_sound(session, another);
     expire_peers(session);            /* an overdue peer is lost before it can be refreshed */
     run_connection_timer(session);    /* so is an overdue connection */
     session_transfer_expire(session); /* and an overdue reassembly; completion waits for the timer */
 }
 
+/* The next beacon is due a full randomized interval after the last. While two
+ * others talk, OTHERS_BEACON_FACTOR of them, or a third of the peer expiry if
+ * that is sooner: neither can answer, and every beacon may cover a message. */
+static uint64_t beacon_after(cyrinx_session_engine_t *session, uint64_t last) {
+    uint64_t wait = session_add_ticks(session->beacon_interval_ticks,
+                                      session_jitter(session, session->beacon_jitter_ticks));
+    if (session->now < session->others_until) {
+        uint64_t most = session->peer_expiry_ticks / 3u;
+        uint64_t longer = wait * OTHERS_BEACON_FACTOR < most ? wait * OTHERS_BEACON_FACTOR : most;
+        wait = longer > wait ? longer : wait;
+    }
+    return session_add_ticks(last, wait);
+}
+
+/* A message whose sender is neither our peer nor us: nobody will follow it
+ * with an answer to us, so it does not put off speaking up. */
+static void heard_other(cyrinx_session_engine_t *session, uint32_t sender) {
+    if (session->conn.floor_from != 0 && sender != session->conn.peer_wire_id) {
+        session->conn.floor_from = session->conn.floor_before;
+    }
+}
+
+/* A turn message between two others. They are connected once each was heard to
+ * send the other one: a device that restarted under a new wire id also hears its
+ * old peer offer turns to the old one, and must go on trying to reach it. */
+static void overhear(cyrinx_session_engine_t *session, const uint8_t *data, size_t length) {
+    session_turn_t turn;
+    if (!session_turn_decode(data, length, (uint16_t)session->service_id, &turn) ||
+        turn.sender == session->local_wire_id || turn.target == session->local_wire_id) {
+        return;
+    }
+    heard_other(session, turn.sender);
+    if (turn.type == SESSION_WIRE_CLOSE) {
+        session->others_until = 0;
+        session->others_target = 0;
+        return;
+    }
+    bool answer = turn.sender == session->others_target && turn.target == session->others_sender &&
+                  session->now < session_add_ticks(session->others_heard, OTHERS_TICKS);
+    session->others_sender = turn.sender;
+    session->others_target = turn.target;
+    session->others_heard = session->now;
+    if (!answer) {
+        return;
+    }
+    session_connection_peer_taken(session, turn.sender);
+    bool news = session->now >= session->others_until;
+    session->others_until = session_add_ticks(session->now, OTHERS_TICKS);
+    if (news && session->beaconed_at != 0) {
+        uint64_t next = beacon_after(session, session->beaconed_at);
+        session->next_beacon_at = next > session->next_beacon_at ? next : session->next_beacon_at;
+    }
+}
+
 /* A message for the connection or its transfers, alone or in a bundle. */
 static bool receive_message(cyrinx_session_engine_t *session, const uint8_t *data, size_t length) {
+    overhear(session, data, length);
     return session_connection_receive(session, data, length) ||
            session_transfer_receive_control(session, data, length);
 }
@@ -616,6 +677,7 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     } else if (beacon.sender == session->local_wire_id) {
         handle_collision(session);
     } else {
+        heard_other(session, beacon.sender);
         observe_beacon(session, &beacon);
         session->greeted_by = (beacon.flags & SESSION_BEACON_FLAG_SEEKING) != 0 ? beacon.sender : 0;
         session->greeting_crossed = session->now < session->sought_until;
@@ -685,9 +747,8 @@ static cyrinx_abi_status_t handle_tx_done(cyrinx_session_engine_t *session,
                                                                     session->control_airtime_ticks);
     }
     /* Sent or not, the next beacon waits a full randomized interval. */
-    session->next_beacon_at =
-        session_add_ticks(session_add_ticks(session->now, session->beacon_interval_ticks),
-                          session_jitter(session, session->beacon_jitter_ticks));
+    session->beaconed_at = session->now;
+    session->next_beacon_at = beacon_after(session, session->now);
     session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
     return CYRINX_STATUS_OK;
 }
@@ -1020,6 +1081,10 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             session->greeted_by = 0;
             session->sought_until = 0;
             session->deferrals = 0;
+            session->beaconed_at = 0;
+            session->others_until = 0;
+            session->others_sender = 0;
+            session->others_target = 0;
             session->collision_count = 0;
             session->collision_window_end = 0;
             session->identity_renewed_at = 0;
