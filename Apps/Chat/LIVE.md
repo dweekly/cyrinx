@@ -133,7 +133,8 @@ on the air is not interrupted: in simulation, the receipt for a text queued
 behind a four-frame part from a phone took up to 22 seconds. The app
 offers three sizes. From a phone, "small", the first choice, fits two sound frames,
 "medium" one part of four frames, and "large" three parts. A Mac's frames hold more:
-there the sizes are one, two and three frames, always in one part.
+there the sizes are one, two and three frames, always in one part. Two phones that hear each other clearly and
+steadily use a dense sound instead, which holds "small" or "medium" whole; the times below are older than that.
 
 A picture goes only to the device that was connected when you began to choose it. If
 another one is connected by then, the picture waits and asks.
