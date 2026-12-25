@@ -1587,7 +1587,7 @@ static cyrinx_abi_status_t srx_try_waiting(cyrinx_stream_rx_t *rx, srx_located *
     }
     const uint64_t window = srx_window(rx, listed, index);
     const uint64_t end = listed->peak + (after < window ? after : window);
-    const int short_of = after < rx->shapes[index].frame_samples;
+    const int short_of = cut_short || after < rx->shapes[index].frame_samples;
     const cyrinx_abi_status_t status =
         srx_decode_frame(rx, listed, index, asks, end, short_of, &settled, &valid);
     if (status != CYRINX_STATUS_OK) {
