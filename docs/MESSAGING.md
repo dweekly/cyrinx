@@ -78,9 +78,9 @@ calls are the same.
   has since taken the first one's place. When a device comes back, that is a new connection, and nothing is
   sent again by itself.
 - **Read `events` from one task for as long as the messenger runs.** Up to 16 received messages wait there and
-  some more behind them: 14 in Swift, 8 in Kotlin. Beyond that,
-  further messages are refused, and the other device may learn that but not why. If more than 1,024 events pile up, the messenger fails with `eventsNotRead`. What had arrived when a
-  messenger stopped or failed can still be read afterwards.
+  some more behind them: 14 in Swift, 8 in Kotlin. Beyond that, further messages are refused, and the other
+  device may learn that but not why. If more than 1,024 events pile up, the messenger fails with
+  `eventsNotRead`. What had arrived when a messenger stopped or failed can still be read afterwards.
 - **Messages go out one at a time, in the order you queued them.** A short text waits for a long picture before it.
 - **It never changes or checks the volume.** If nothing connects, look at that first.
 - **A messenger runs once.** After `stop`, or after `failed`, make a new one.
