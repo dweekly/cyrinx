@@ -85,14 +85,14 @@
     </div>
   </div>
 
-  <dl class="headline-metrics" aria-label="Benchmark speed with a phone resting on a laptop, and simulated message speed with the devices apart, with one measured picture time">
+  <dl class="headline-metrics" aria-label="Benchmark speed with a phone resting on a laptop, and simulated message speed with the devices apart, with one measured message time">
     <div>
       <dt>One-way benchmark, touching</dt>
       <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, one way, with the phone resting on the laptop. Decoded afterwards</small></dd>
     </div>
     <div>
-      <dt>Messages, apart on a desk</dt>
-      <dd>About 3 to 8 <span>kbps</span><small>a 10 KB picture takes about 10 seconds from a Mac to a phone and 24 the other way, once connected, with a confirmation. Simulated. With real sound, the chat app needed 13 to 18 seconds for a picture of at most 5.4 KB between two phones in a garage</small></dd>
+      <dt>Simulated messages, apart on a desk</dt>
+      <dd>About 4 to 11 <span>kbps</span><small>a 10 KB picture takes about 7 seconds from a Mac to a phone and 21 the other way, once connected, with a confirmation. Simulated. With real sound, 5,000 bytes took about 12 seconds between two still phones in a garage</small></dd>
     </div>
     <div>
       <dt>Recovered in that benchmark</dt>
@@ -157,21 +157,21 @@
     <h3>Why the two speeds are so far apart</h3>
     <p>
       In the benchmark’s format a 10 KB picture fits in one 3-second sound.
-      Across a desk it takes about 10 seconds from a Mac and 24 from a phone,
+      Across a desk it takes about 7 seconds from a Mac and 21 from a phone,
       once the devices have connected, in simulation. There are two reasons:
     </p>
     <ul>
-      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns. A “your turn” or “got it” on its own is a sound of less than a second, and it can share a sound with a short text. On 24 December, <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-short-sounds-2026-12-24.md">two phones lying still in a quiet garage</a> confirmed a 40-byte text each way about 12 seconds after the second phone started (median of 6 starts, at about half volume). In separate conversations at full volume, with a 3-second pause before each answer, a text was confirmed about 3 seconds after sending.</li>
+      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns. A “your turn” or “got it” on its own is a sound of less than a second, and it can share a sound with a short text. On 25 December, <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-quick-turns-2026-12-25.md">two phones lying still in a garage</a> confirmed a 40-byte text about 3 seconds after sending, 700 bytes in 4 to 5 seconds and 5,000 bytes in about 12, when nothing else was being sent. All 176 messages of that trial were confirmed.</li>
       <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, the default formats leave at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
     </ul>
     <p>
       The 10 KB time comes from a simulation without echo or noise, so expect
       real rooms to be slower. It also leaves out the time an app needs to check
-      the picture. With real sound, the sample chat app sent pictures of at most
-      5.4 KB, which took
+      the picture. The sample chat app, in a build from before the
+      newest speedups, needed
       <a href="https://github.com/dweekly/cyrinx/blob/main/Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25">13 to 18 seconds</a>
-      from sending to confirmed between the same two phones in a garage, in
-      six of six tries on 25 December.
+      for pictures of at most 5.4 KB between the same two phones, in six of six
+      tries.
       <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes">How it was worked out</a>
     </p>
   </div>
@@ -711,9 +711,10 @@ for await event in messenger.events {
       <h3>Seconds, not instant, and audible</h3>
       <ul class="check-list">
         <li>
-          Two phones lying still in a quiet garage connected and swapped a
-          short text each way, both confirmed, in about 12 seconds (median of
-          6 starts). In separate conversations a text took about 3 seconds.
+          Two phones lying still in a garage connected and swapped a short
+          text each way, both confirmed, about 10.5 seconds after the second one
+          started (median of 6 starts). In separate conversations a text took
+          about 3 seconds.
         </li>
         <li>
           A Mac and a phone were last timed with an older, slower control
@@ -721,9 +722,9 @@ for await event in messenger.events {
           has exchanged messages with the new one yet.
         </li>
         <li>
-          A picture of at most 5.4 KB took 13 to 18 seconds to be confirmed
-          in the chat app between those phones, once connected. In a simulation
-          without echo or noise, 10 KB takes about 10 seconds from a Mac and 24
+          A message of 5,000 bytes, the size of a small picture, took about 12
+          seconds to be confirmed between those phones. In a simulation
+          without echo or noise, 10 KB takes about 7 seconds from a Mac and 21
           from a phone.
         </li>
       </ul>
