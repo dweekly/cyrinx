@@ -47,7 +47,7 @@ struct ChatRootView: View {
                     ConnectionBannerView(text: banner)
                 }
                 Group {
-                    if session.isLive && session.model.hasFailed {
+                    if session.isLive && session.model.hasFailed && !isConversationActive(session) {
                         // The banner says why. No device can be connected to any more.
                         ContentUnavailableView {
                             Label("This session has ended", systemImage: "waveform.slash")
@@ -58,6 +58,12 @@ struct ChatRootView: View {
                         }
                     } else if isConversationActive(session) {
                         ConversationView(model: session.model, composerText: $composerText, isLive: session.isLive)
+                        if session.isLive && session.model.hasFailed {
+                            Button("Start again") { startAgain(session) }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(session.isBench)
+                                .padding(.bottom)
+                        }
                     } else {
                         PeerBrowserView(model: session.model)
                     }
@@ -93,7 +99,8 @@ struct ChatRootView: View {
 
     private func isConversationActive(_ session: ChatAppSession) -> Bool {
         switch session.model.connection {
-        case .disconnected: return false
+        // What was said by sound stays readable after the connection has ended.
+        case .disconnected: return session.isLive && !session.model.conversationRows.isEmpty
         case .connecting, .connected, .degraded: return true
         }
     }

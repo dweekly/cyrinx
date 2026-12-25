@@ -1992,6 +1992,20 @@ void cyrinx_internal_stream_rx_dismiss(cyrinx_stream_rx_t *rx, uint64_t resume) 
     srx_resume_after(rx, resume);
 }
 
+bool cyrinx_internal_stream_rx_dismiss_waiting(cyrinx_stream_rx_t *rx, uint64_t until, uint64_t reaches) {
+    const uint64_t longest = rx->shapes[rx->shape_count - 1].frame_samples;
+    bool dismissed = false;
+    for (uint32_t i = rx->waiting_count; i-- > 0;) {
+        const uint64_t peak = rx->waiting[i].peak;
+        if (peak < until && peak + longest >= reaches) {
+            rx->frames_abandoned += 1;
+            srx_unlist(rx, &rx->waiting[i]);
+            dismissed = true;
+        }
+    }
+    return dismissed;
+}
+
 void cyrinx_internal_stream_rx_on_cut(cyrinx_stream_rx_t *rx, cyrinx_internal_stream_rx_cut_fn cut,
                                       void *context) {
     rx->on_cut = cut;

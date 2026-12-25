@@ -222,6 +222,9 @@ class ChatViewModel(
      * `MutableStateFlow.update`'s retry loop), never once per retry. */
     private fun applyEvent(event: ChatEvent) {
         val onlyPictures = pictures.handle(event)
+        val peer = pictures.peer
+        val isAnother = peer != null && lastPeer != null && peer != lastPeer
+        if (peer != null) lastPeer = peer
         var committed: ChatUiState? = null
         _uiState.update { current ->
             val reduced = ChatProjection.reduce(current, event)
@@ -232,8 +235,9 @@ class ChatViewModel(
                 } else {
                     reduced
                 }
-            committed = next
-            next
+            val withPeer = next.withPeer(peer, isAnother)
+            committed = withPeer
+            withPeer
         }
         modelTraceRecorder?.record(requireNotNull(committed), event.eventSeq)
         // The live link elects its peer itself (no Connect tap): record it for peer-loss guidance.
@@ -243,6 +247,22 @@ class ChatViewModel(
             }
         }
     }
+
+    /** The last connected device. Only [applyEvent] uses it. */
+    private var lastPeer: String? = null
+
+    private fun ChatUiState.withPeer(peer: String?, isAnother: Boolean): ChatUiState {
+        val now = copy(currentPeerIdHex = peer, chatPeerIdHex = chatPeerIdHex ?: peer)
+        if (!isAnother || (messages.isEmpty() && pictureRows.isEmpty())) return now
+        val caption = ChatMessageGapNotice(ChatBanner.OTHER_DEVICE_CAPTION, messages.size)
+        return now.copy(messageGapNotices = messageGapNotices + caption)
+    }
+
+    /** The person wants to write to [peerIdHex], the device that they were asked about. */
+    fun writeTo(peerIdHex: String) = _uiState.update { it.copy(chatPeerIdHex = peerIdHex) }
+
+    /** Whom a text or card is for: never a device that the person was not told of. */
+    private val recipient: String? get() = pictures.peer?.let { _uiState.value.chatPeerIdHex ?: it }
 
     /**
      * Design brief: "Send failures thrown synchronously from send() (...)
@@ -263,13 +283,13 @@ class ChatViewModel(
      */
     fun sendMessage(body: String) {
         if (body.isEmpty()) return
-        val recipient = pictures.peer
+        val recipient = recipient
         ownedScope.launch { send(ChatContent.Text(body), recipient) }
     }
 
     /** Sends the person's own contact card; same rules as [sendMessage]. */
     fun sendContact(contact: ChatContact) {
-        val recipient = pictures.peer
+        val recipient = recipient
         ownedScope.launch { send(ChatContent.Contact(contact), recipient) }
     }
 

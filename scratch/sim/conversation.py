@@ -4,8 +4,8 @@ Two copies of the live link (cyrinx_link.h) run as they do in the apps. What one
 a random room from rooms.py, and its own microphone too, much louder. The second phone may be held in a hand
 while the first lies still. SIMULATED: a slow case here is a lead, and a fast one is not evidence about a room.
 
-Decoding takes no time unless `--decode` says so. Left out: echo cancelling, loudness-dependent speakers and
-changing noise.
+Decoding takes no time and nothing sudden is heard unless `--decode` and `--knocks` say so. Left out: echo
+cancelling and loudness-dependent speakers.
 
   conversation.py run rows.jsonl [--rooms 0 100] [--commit HASH]     one row per room and way of holding
   conversation.py table rows.jsonl                           or rows.jsonl.gz
@@ -34,6 +34,8 @@ PLAYBACK = 12000       # samples from hand-over to sound: 0.25 s, between the 0.
 OWN = 0.12             # metres from a phone's speaker to its own microphone, about a phone's length
 LOUDEST = 0.8          # a phone's own sound peaks here in its microphone, and everything else follows from distance
 NOISE = 1 << 21        # samples of noise before it repeats, 44 s
+KNOCK = (0.03, 3.0)    # seconds a sudden sound lasts: from a tap on the table to a slammed door or a shout
+KNOCK_DB = (0.0, 20.0)  # how far above a data frame it starts, between 2 and 20 kHz
 MARGIN = 64            # extra samples around a chunk, for interpolation
 DATA_SOUND = 1.2       # seconds: only data frames sound this long without a break
 LONGEST = 400.0        # seconds a conversation may last; clocks 60 parts per million apart drift 24 ms by then
@@ -195,7 +197,7 @@ def _span(x, a, b):
 class Air:
     """Everything between two phones. The second one's clock runs fast by room.ppm, and it is the one that moves."""
 
-    def __init__(self, room, reference, seconds):
+    def __init__(self, room, reference, seconds, knocks=0.0):
         self.room, self.position = room, 0
         self.played = np.zeros((2, int(seconds * SR) + 2 * CHUNK))
         way = rooms._rng(room, 34).normal(size=3)
@@ -211,7 +213,9 @@ class Air:
         still = replace(room, motion="still", ppm=0.0)
         far = Path(still).heard(reference, 0, len(reference))
         first = int(self.between[1][0].response.arrivals(np.zeros(3))[0].min())
-        level = np.sqrt(rooms.band_power(far[first:])) * 10 ** (-room.snr_db / 20)
+        loud = np.sqrt(rooms.band_power(far[first:]))
+        level = loud * 10 ** (-room.snr_db / 20)
+        self.knocks = _knocks(room, loud, seconds, knocks) if knocks else []
         self.scale = [LOUDEST / max(np.max(np.abs(path.heard(reference, 0, len(reference)))) for path in own)
                       for own in self.own]
         self.noise = [np.stack([level * rooms.noise(room.noise, NOISE, _noise_rng(room, end, mic))
@@ -238,6 +242,10 @@ class Air:
                 own = self.own[end][mic].heard(self.played[end], start - PLAYBACK, CHUNK)
                 column.append(far + own)
             x = np.stack(column, axis=1) + self.noise[end][(start + np.arange(CHUNK)) % NOISE]
+            for first, sounds in self.knocks:
+                a, b = max(first, start), min(first + len(sounds[end]), start + CHUNK)
+                if a < b:
+                    x[a - start:b - start] += sounds[end][a - first:b - first]
             heard.append(np.clip(x * self.scale[end], -1, 1).astype(np.float32))
         return heard
 
@@ -265,6 +273,24 @@ class Decoding:
         return now < self.until
 
 
+def _knocks(room, loud, seconds, every):
+    """Sudden sounds at random moments, one in `every` seconds on average: where each starts, and what each phone's
+    microphones hear of it. Both phones hear it at once, up to 6 dB louder or softer than one another, and it
+    dies away by 40 dB over its length. `loud` is a data frame's strength at the other phone."""
+    rng = np.random.default_rng([39, room.seed])
+    found, at = [], rng.exponential(every)
+    while at < seconds:
+        n = int(SR * np.exp(rng.uniform(*np.log(KNOCK))))
+        kind = ("white", "pink")[rng.integers(2)]
+        top = loud * 10 ** (rng.uniform(*KNOCK_DB) / 20)
+        fade = 10 ** (-2 * np.arange(n) / n)
+        found.append((int(at * SR), [
+            np.stack([top * 10 ** (side / 20) * fade * rooms.noise(kind, n, rng) for _ in range(room.mics)], axis=1)
+            for side in rng.uniform(-3, 3, 2)]))
+        at += rng.exponential(every)
+    return found
+
+
 def _noise_rng(room, end, mic):
     return np.random.default_rng([37, room.seed, end, mic])
 
@@ -287,15 +313,17 @@ class Message:
                     arrived=self.arrived, confirmed=self.confirmed, failures=self.failures)
 
 
-def converse(core, room, seed, texts=8, sizes=SIZES, pause=(3.0, 3.0), settings=None, decode=0.0):
+def converse(core, room, seed, texts=8, sizes=SIZES, pause=(3.0, 3.0), settings=None, decode=0.0,
+             knocks=0.0):
     """A cold start with a text each way, `texts` more taken in turns, then one message of each of `sizes` bytes, from
     either phone. After each receipt a time between the two of `pause`, in seconds, passes before the next. The
     second phone starts up to 10 seconds after the first. An application sends as soon as it may, and sends again
     when a message ends without a receipt. The conversation ends when one takes longer than PATIENCE. Decoding a
-    data frame takes a phone `decode` seconds. Returns times in seconds from the first phone's start."""
+    data frame takes a phone `decode` seconds. A sudden loud sound comes every `knocks` seconds on average, or
+    never if that is 0. Returns times in seconds from the first phone's start."""
     rng = np.random.default_rng([53, seed])
     reference, _ = core.encode(14, seed)
-    air = Air(room, reference, LONGEST)
+    air = Air(room, reference, LONGEST, knocks)
     lib = core.lib
     offset = float(rng.uniform(0, 10))
     give_up = offset + PATIENCE
@@ -382,11 +410,12 @@ def open_core(path):
 
 def one(job):
     seed, hold, made_by = job
-    sound, texts, sizes, pause, decode = (made_by[k] for k in ("sound", "texts", "sizes", "pause", "decode"))
+    names = ("sound", "texts", "sizes", "pause", "decode", "knocks")
+    sound, texts, sizes, pause, decode, knocks = (made_by[k] for k in names)
     motion, speed, mics = HOLDS[hold]
     room = replace(room_for(seed), motion=motion, speed=speed, mics=mics, both=hold.startswith("both"))
     settings = {} if sound == 14 else dict(tx_profile_id=sound, rx_profile_id=sound)
-    result, _ = converse(CORES[0], room, seed, texts, sizes, pause, settings, decode)
+    result, _ = converse(CORES[0], room, seed, texts, sizes, pause, settings, decode, knocks)
     return dict(evidence_class=EVIDENCE, seed=seed, hold=hold, made_by=made_by, room=room.describe(),
                 direct_to_reverberant_db=rooms.direct_to_reverberant_db(room), **result)
 
@@ -403,7 +432,7 @@ def code_version(source):
 def run(args):
     done = set()
     made_by = dict(core=args.commit or "checkout", sound=args.sound, texts=args.texts, sizes=list(args.sizes),
-                   pause=list(args.pause), decode=args.decode)
+                   pause=list(args.pause), decode=args.decode, knocks=args.knocks)
     with tempfile.TemporaryDirectory(prefix="cyrinx-conversation-") as folder:
         source = at_commit(args.commit, folder) if args.commit else CORE
         made_by["code"] = code_version(source)
@@ -482,6 +511,8 @@ def main():
     parser.add_argument("--pause", type=float, nargs=2, default=(3.0, 3.0), metavar=("LEAST", "MOST"),
                         help="seconds between a receipt and the next message")
     parser.add_argument("--decode", type=float, default=0.0, help="seconds a phone needs to decode a data frame")
+    parser.add_argument("--knocks", type=float, default=0.0,
+                        help="seconds between sudden loud sounds on average, 0 for none")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     args = parser.parse_args()
     if args.what == "run":
