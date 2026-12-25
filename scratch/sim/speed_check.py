@@ -40,6 +40,7 @@ FIRST, END = 100, 112
 PAUSE = ("0.5", "20")  # seconds before the next message: sometimes both phones speak at once
 TEXTS = 8
 SLOWER = {"cold": 1.35, "text": 1.05, "long": 1.05}  # times the stored time
+SLOWER_ONE_PHONE = 1.2  # long messages of one of the two phones: only 3 to 9 of a size, so a wider limit
 # A text counts as at most this many seconds in the average. So a few that had to be repeated cannot fail the check,
 # and many can.
 LONGEST_TEXT = 3.5
@@ -147,6 +148,9 @@ def judge(rows, stored):
         ratios = np.array([wait / stored[what] for side in ("opener", "other")
                            for what in [f"long {size} {side}"] for wait in found["still"][what]])
         limit(f"still: {size} bytes: times as long as stored", float(np.median(ratios)), SLOWER["long"])
+        for side in ("opener", "other"):
+            what = f"long {size} {side}"
+            limit(f"still: {what}: seconds", typical(what, found["still"][what]), SLOWER_ONE_PHONE * stored[what])
         limit(f"still: {size} bytes: messages that took {FAR_SLOWER} times as long", int(np.sum(ratios > FAR_SLOWER)),
               FAR_SLOWER_LONG, "d")
     texts = [w for f in found.values() for what, waits in f.items() if what.startswith("text") for w in waits]
@@ -199,7 +203,7 @@ def main():
         print("\n".join(["", "Clearly faster than the stored times. Store these, or a later change can lose the gain "
                          "unnoticed:", *gains]))
         if os.environ.get("GITHUB_ACTIONS"):  # shown on the run's page
-            print("::notice title=Messages got faster (SIMULATED)::Store the new times with speed_check.py store. "
+            print("::notice title=Messages got faster (SIMULATED)::Store the new ones with speed_check.py store FOLDER. "
                   + "; ".join(gains))
 
 

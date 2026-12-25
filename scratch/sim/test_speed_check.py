@@ -59,6 +59,17 @@ def test_messages_that_take_longer_fail(rows, hold, kind, sender, every, seconds
     assert reasons(rows)
 
 
+def test_long_messages_of_the_phone_that_sent_fewer_of_them_count_too(rows):
+    longest = [m for m in chosen(rows, "still", "long") if m["size"] == 10800]
+    for k, m in enumerate(longest):
+        m["sender"] = int(k < 3)
+        m["confirmed"] = m["pressed"] + STORED[f"long 10800 {SIDES[m['sender']]}"]
+    assert reasons(rows) == []
+    for m in longest[:3]:
+        m["confirmed"] += 6
+    assert [reason.split(" seconds")[0] for reason in reasons(rows)] == ["still: long 10800 other:"]
+
+
 def test_a_few_long_messages_that_take_very_long_fail(rows):
     photos = [m for m in chosen(rows, "still", "long") if m["size"] == 10800]
     for m in photos[:2]:
@@ -108,6 +119,8 @@ def test_a_clear_gain_is_named_so_that_it_gets_stored(rows, kind, saved, still_q
         assert reasons(rows) == []
         gains = speed_check.faster(rows, STORED)
         assert bool(gains) == named
+        if named and kind != "cold":  # both phones' and every size's
+            assert len(gains) == sum(what.startswith(kind) for what in STORED)
         assert all(line.startswith(kind) for line in gains)
 
 
