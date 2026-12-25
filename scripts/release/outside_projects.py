@@ -156,7 +156,8 @@ android {
     }
 }
 """ + own)
-    write(app / "app/src/main/AndroidManifest.xml", """<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    write(app / "app/src/main/AndroidManifest.xml", """<manifest
+    xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:label="Outside">
         <activity android:name=".SwapActivity" android:exported="true">
             <intent-filter>
