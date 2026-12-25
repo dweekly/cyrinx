@@ -30,11 +30,12 @@ class ScriptedLinkPort : LinkPort {
 
     var disconnectCount = 0
 
-    /** The stop came before the end of the connection had been read. */
+    /** The stop came before the end of the connection was reported. */
     var stoppedTooSoon = false
 
-    /** Report the end of the connection, as the link does once the other device was told. */
+    /** Report the end of the connection a little later, as the link does once the other device was told. */
     var answersDisconnect = true
+    private var servicesUntilClosed = 0
 
     override fun disconnect(): Boolean {
         if (refuseCommands > 0) {
@@ -42,7 +43,7 @@ class ScriptedLinkPort : LinkPort {
             return false
         }
         disconnectCount += 1
-        if (answersDisconnect) events += Script.connection(LinkCodes.CONNECTION_CLOSED, reason = 1)
+        if (answersDisconnect) servicesUntilClosed = 3
         return true
     }
 
@@ -55,7 +56,7 @@ class ScriptedLinkPort : LinkPort {
             return false
         }
         stopCount += 1
-        stoppedTooSoon = disconnectCount > 0 && events.isNotEmpty()
+        stoppedTooSoon = servicesUntilClosed > 0
         lifecycleValue = LinkCodes.LIFECYCLE_STOPPED
         return true
     }
@@ -77,7 +78,11 @@ class ScriptedLinkPort : LinkPort {
         return true
     }
 
-    override fun service() {}
+    override fun service() {
+        if (servicesUntilClosed == 0) return
+        servicesUntilClosed -= 1
+        if (servicesUntilClosed == 0) events += Script.connection(LinkCodes.CONNECTION_CLOSED, reason = 1)
+    }
 
     override fun pollEvent(): LinkEvent? = events.removeFirstOrNull()
 

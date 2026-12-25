@@ -30,7 +30,7 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
             return false
         }
         stopCount += 1
-        stoppedTooSoon = disconnectCount > 0 && !events.isEmpty
+        stoppedTooSoon = servicesUntilClosed > 0
         lifecycleValue = LinkConstants.lifecycleStopped
         return true
     }
@@ -44,10 +44,11 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
     }
 
     var disconnectCount = 0
-    /// The stop came before the end of the connection had been read.
+    /// The stop came before the end of the connection was reported.
     var stoppedTooSoon = false
-    /// Report the end of the connection, as the link does once the other device was told.
+    /// Report the end of the connection a little later, as the link does once the other device was told.
     var answersDisconnect = true
+    private var servicesUntilClosed = 0
 
     func disconnect() -> Bool {
         if refuseCommands > 0 {
@@ -55,7 +56,7 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
             return false
         }
         disconnectCount += 1
-        if answersDisconnect { events.append(Script.connection(LinkConstants.connectionClosed, reason: 1)) }
+        if answersDisconnect { servicesUntilClosed = 3 }
         return true
     }
 
@@ -70,7 +71,13 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
         cancels.append(transfer)
         return true
     }
-    func service() {}
+    func service() {
+        guard servicesUntilClosed > 0 else { return }
+        servicesUntilClosed -= 1
+        if servicesUntilClosed == 0 {
+            events.append(Script.connection(LinkConstants.connectionClosed, reason: 1))
+        }
+    }
 
     func pollEvent() -> LinkPortEvent? { events.isEmpty ? nil : events.removeFirst() }
 

@@ -51,8 +51,9 @@ struct LiveChatRobustnessTests {
     @Test("the other device is told before the link stops, if there is one and for a while only")
     func goodbye() async throws {
         let port = ScriptedLinkPort()
-        port.events.append(Script.rejected(command: 77, reason: 9))  // of an older cancel: changes nothing
-        try await connected(port).stop()
+        let ending = try await connected(port)
+        port.events.append(Script.rejected(command: 77, reason: 16))  // of an older cancel: changes nothing
+        await ending.stop()
         #expect(!port.stoppedTooSoon)
         #expect(port.disconnectCount == 1 && port.stopCount == 1 && port.shutDownCount == 1)
 

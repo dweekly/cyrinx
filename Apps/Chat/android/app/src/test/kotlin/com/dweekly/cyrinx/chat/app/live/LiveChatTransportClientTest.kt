@@ -260,7 +260,7 @@ class LiveChatTransportClientTest {
         val port = ScriptedLinkPort()
         val client = connected(port, backgroundScope)
         port.refuseCommands = 1 // a full queue: asked again
-        port.events += Script.rejected(command = 77, reason = 9) // of an older cancel: changes nothing
+        port.events += Script.rejected(command = 77, reason = 16) // of an older cancel: changes nothing
         client.disconnect()
         assertFalse(port.stoppedTooSoon)
         assertEquals(ChatConnectionState.Disconnected("userInitiated"), client.connectionState)

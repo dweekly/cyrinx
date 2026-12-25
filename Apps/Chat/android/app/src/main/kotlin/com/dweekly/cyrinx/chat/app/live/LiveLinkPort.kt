@@ -14,8 +14,8 @@ import com.dweekly.cyrinx.audio.LiveLink
 import com.dweekly.cyrinx.audio.LiveLinkAudio
 import com.dweekly.cyrinx.audio.RenderRequest
 import java.security.SecureRandom
-import java.util.concurrent.Semaphore
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
 
 /**
  * A [LinkPort] over one cyrinx-audio [LiveLink]. [shutdown] runs [beforeDestroy] (stop the audio,
@@ -102,13 +102,19 @@ class LiveLinkPort(
          * Opens the microphone (stereo, unprocessed source, as the HIL `link` command does) and the
          * speaker, creates the link and starts the audio threads. The caller must hold
          * RECORD_AUDIO; [com.dweekly.cyrinx.audio.CaptureUnavailableException] says why capture
-         * could not open. Everything opened is released if a later step fails. Call it on a thread that may
-         * wait: it lets an earlier session finish first.
+         * could not open. Everything opened is released if a later step fails. It lets an earlier session
+         * finish first; cancelled meanwhile, it opens nothing.
          */
-        fun open(context: Context, channels: Int = 2): LiveLinkPort {
+        suspend fun open(context: Context, channels: Int = 2): LiveLinkPort {
             // An earlier session may still be telling its device that it ended: two at once would talk over
             // each other. One that never lets go must not keep the person from chatting, so the wait ends.
-            val alone = soundInUse.tryAcquire(20, TimeUnit.SECONDS)
+            var alone = soundInUse.tryAcquire()
+            var waitedMs = 0L
+            while (!alone && waitedMs < 20_000) {
+                delay(50)
+                waitedMs += 50
+                alone = soundInUse.tryAcquire()
+            }
             val release = { if (alone) soundInUse.release() }
             try {
                 return openAudio(context, channels, release)
