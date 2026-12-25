@@ -63,8 +63,8 @@ Conversation state is in-memory only for 3.0.
 Accounts, cloud sync, background delivery, push notifications, read receipts,
 typing indicators, contact identity, attachments other than small pictures, and
 encryption. A contact card
-is whatever its sender typed; it identifies nobody. Live audio on iOS is not
-built yet.
+is whatever its sender typed; it identifies nobody. The iPhone app
+has not chatted by sound on a phone yet ([LIVE.md](LIVE.md)).
 
 ## Why the simulated version comes first
 

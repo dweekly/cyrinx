@@ -486,6 +486,8 @@ cyrinx_abi_status_t session_handle_claim(cyrinx_session_engine_t *session,
 /* A received control message that is neither a beacon nor a connection
  * message: true when it was a well-formed message announcement. */
 bool session_transfer_receive_control(cyrinx_session_engine_t *session, const uint8_t *data, size_t length);
+/* Whether this valid data block is one the peer sent on the current connection. */
+bool session_transfer_from_peer(const cyrinx_session_engine_t *session, const uint8_t *block);
 /* One bulk frame whose geometry the caller has already bounded. */
 void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8_t *data,
                                    const uint8_t *valid, uint32_t blocks, uint32_t block_bytes,

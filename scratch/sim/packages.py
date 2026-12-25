@@ -124,7 +124,7 @@ def read(signal, x, payload):
     package, setting, _ = SIGNALS[signal]
     if package in ("own", "ggwave"):
         ok, blocks, wrong = codecs.read(setting, x, payload)
-        return {"ok": int(ok == blocks), "extra": int(wrong > 0)}
+        return {"ok": int(ok == blocks), "extra": int(wrong > 0), "blocks_ok": ok, "blocks": blocks}
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
         out = folder / "out"

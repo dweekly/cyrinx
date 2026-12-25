@@ -1270,7 +1270,6 @@ static bool transmit_planned_text(cyrinx_session_engine_t *session, uint64_t bud
 }
 
 bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget) {
-    session_messages_t *msg = &session->msg;
     /* An acknowledgement owed goes first in the turn. */
     /* One acknowledgement per turn (its fragments together): one that falls
      * due later in the turn, say for a frame decoded after the grant, waits
@@ -1439,6 +1438,12 @@ static bool from_peer(const cyrinx_session_engine_t *session, uint32_t associati
     }
     bool peer_initiator = conn->role == CYRINX_SESSION_ROLE_RESPONDER;
     return ((message_id & MESSAGE_FROM_INITIATOR) != 0) == peer_initiator;
+}
+
+bool session_transfer_from_peer(const cyrinx_session_engine_t *session, const uint8_t *block) {
+    session_block_t header;
+    return session_block_decode(block, &header) == SESSION_WIRE_DATA &&
+           from_peer(session, header.association, header.message_id);
 }
 
 /* A 15-bit message id at or up to 1,023 behind the newest one announced:

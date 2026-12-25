@@ -71,6 +71,9 @@ public struct LiveChatDiagnostics: Equatable, Sendable {
     public var startRequested = false
     /// Peers the link has reported and not lost.
     public var peersHeard = 0
+    /// `LinkPort.audioReport`, and what `LinkPort.audioProblem` ended the session with.
+    public var audioReport: String?
+    public var audioProblem: String?
 }
 
 /// `ChatTransportClient` over the C live link (`cyrinx_link.h`, through a `LinkPort`).
@@ -330,6 +333,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             snapshot.localWireIdHex = localWireId.map { String(format: "%08x", $0) }
             snapshot.connectionPeerIdHex = connectionPeer.map { String(format: "%08x", $0) }
             snapshot.peersHeard = presentPeers.count
+            snapshot.audioReport = port.audioReport
             snapshot.outbound = outgoing.map { message in
                 var status = "queued"
                 var reason: String?
@@ -377,7 +381,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         // Complete messages whose events were lost to a full event queue.
         while let entry = port.mailboxPeek() {
             guard let bytes = port.claim(transfer: entry.transfer) else { break }
-            deliver(bytes, transfer: entry.transfer, from: connectionPeer, over: scopeConnection)
+            deliver(bytes, transfer: entry.transfer, from: entry.peerWireId, over: entry.connection)
         }
         // A lost event may have said that the connection changed, and the link does not repeat it. Going on
         // could mean refusing every message, so the session ends; what had arrived was handed over above.
@@ -386,6 +390,13 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
                 emit(.clientFailed(reason: "The app fell behind and lost track of the connection."))
             }
             terminate(statusReason: "linkEventsLost", connectionReason: "linkEventsLost")
+        }
+        // Without sound the link's clock stands still, and no timeout of its own would ever end the session.
+        if diagnosticsState.audioProblem == nil, let why = port.audioProblem() {
+            diagnosticsState.audioProblem = why
+            guard !terminal else { return }
+            emit(.clientFailed(reason: why))
+            terminate(statusReason: "audioStopped", connectionReason: "audioStopped")
         }
     }
 
@@ -634,7 +645,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         while clock.now < deadline {
             let done: Bool = lock.withLock {
                 guard !portShutDown else { return true }
-                guard started else { return true }
+                guard started, diagnosticsState.audioProblem == nil else { return true }
                 if clock.now >= goodbyeDeadline { goodbye = false }
                 if !goodbye { deadline = min(deadline, clock.now + stopTimeout) }
                 askLinkToEnd()
