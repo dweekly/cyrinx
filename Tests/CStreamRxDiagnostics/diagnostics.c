@@ -5,6 +5,7 @@
 
 #include <stdlib.h>
 
+#include "../../Sources/CCyrinx/cyrinx_batch_internal.h"
 #include "../../Sources/CCyrinx/cyrinx_bulk_choice.h"
 #include "../../Sources/CCyrinx/cyrinx_bulk_internal.h"
 #include "../../Sources/CCyrinx/cyrinx_profiles_internal.h"

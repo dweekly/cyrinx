@@ -47,7 +47,7 @@
 #include "cyrinx/cyrinx_batch.h"
 #include "cyrinx/cyrinx_bulk.h"
 #include "cyrinx/cyrinx_fft.h"
-#include "cyrinx_bulk_internal.h"
+#include "cyrinx_batch_internal.h"
 #include "cyrinx_profiles_internal.h"
 #include "cyrinx_stream_rx_internal.h"
 

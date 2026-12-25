@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cyrinx_batch_internal.h"
 #include "cyrinx_bulk_internal.h"
 #include "cyrinx_profiles_internal.h"
 
