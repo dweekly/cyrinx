@@ -83,6 +83,7 @@ typedef struct session_messages {
     bool short_sent;                        /* a short frame carried some of it (session_set_short_frame) */
     bool short_lost;                        /* and then something had to go again: no more of them */
     bool own_broke;                         /* one of the host's own frames broke on this message */
+    bool chosen;                            /* whether the head begins in sturdy frames was decided */
     bool sturdy;                            /* the host's own frames bring too little: no more of them */
     uint32_t own_frames;                    /* the host's own frames played since that was last judged, */
     uint64_t own[SESSION_SEGMENT_WORDS];    /* the segments they carried, */
@@ -268,9 +269,10 @@ struct cyrinx_session_engine {
     uint32_t short_blocks;
     uint32_t sturdy_profile_id; /* session_set_sturdy_frame; 0: none */
     uint32_t sturdy_blocks;
-    bool prefer_sturdy;     /* session_prefer_sturdy */
-    bool reads_dense;       /* session_set_reads_dense */
-    uint64_t follows_ticks; /* session_set_follows; 0: a frame is only known once it is read */
+    bool prefer_sturdy;            /* session_prefer_sturdy */
+    bool reads_dense;              /* session_set_reads_dense */
+    uint64_t sturdy_airtime_ticks; /* of a sturdy frame, when shorter than bulk_airtime_ticks, or 0 */
+    uint64_t follows_ticks;        /* session_set_follows; 0: a frame is only known once it is read */
 
     uint64_t random_state;
 
@@ -529,8 +531,10 @@ void session_set_reads_dense(cyrinx_session_engine_t *session, bool reads);
 bool session_peer_reads_dense(const cyrinx_session_engine_t *session);
 /* The host's own frames carry more than `blocks` blocks, but break more easily than those of `profile_id`,
  * which it can also send. A peer that reads short frames reads these too. What fits in one goes in one, and
- * so does the rest of a message once its own frames bring less than that. Block size as for short frames. */
-void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks);
+ * so does the rest of a message once its own frames bring less than that. Block size as for short frames.
+ * `airtime_ticks`: theirs, and that of the host's own frames with no more blocks, or 0 for the longest's. */
+void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks,
+                              uint64_t airtime_ticks);
 /* Whether a message begun from now on goes in sturdy frames from the start: the host does not expect its own
  * ones to arrive. */
 void session_prefer_sturdy(cyrinx_session_engine_t *session, bool prefer);

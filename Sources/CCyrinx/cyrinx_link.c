@@ -3340,7 +3340,9 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         session_set_short_frame(link->engine, SHORT_PROFILE, BLOCK_BYTES, link->short_payload / BLOCK_BYTES);
     }
     if (link->sturdy_payload != 0) {
-        session_set_sturdy_frame(link->engine, STURDY_PROFILE, link->sturdy_payload / BLOCK_BYTES);
+        /* A link that sends the dense frame too has these as its own. */
+        session_set_sturdy_frame(link->engine, STURDY_PROFILE, link->sturdy_payload / BLOCK_BYTES,
+                                 link->fast_payload != 0 ? samples_to_ticks(tx_frame) + 1u + pad_ticks : 0u);
         session_prefer_sturdy(link->engine, link->fast_payload != 0); /* until the peer is heard */
     }
 

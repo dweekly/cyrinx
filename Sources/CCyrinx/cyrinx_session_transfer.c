@@ -181,6 +181,7 @@ static void reset_head(session_messages_t *msg, uint64_t id) {
     msg->short_sent = false;
     msg->short_lost = false;
     msg->sturdy = false;
+    msg->chosen = false;
     msg->own_broke = false;
     start_judging(msg);
     memset(msg->acked, 0, sizeof(msg->acked));
@@ -336,6 +337,20 @@ static uint64_t turn_budget(const cyrinx_session_engine_t *session) {
     return left > session->control_airtime_ticks ? left - session->control_airtime_ticks : 0;
 }
 
+/* The airtime of one of the host's own bulk frames with `blocks` blocks, or of a sturdy one: that may be
+ * shorter than the longest one it sends or receives. */
+static uint64_t frame_airtime(const cyrinx_session_engine_t *session, uint32_t blocks) {
+    return session->sturdy_airtime_ticks != 0 && blocks <= session->sturdy_blocks
+               ? session->sturdy_airtime_ticks
+               : session->bulk_airtime_ticks;
+}
+
+/* What a transfer's frames hold: its own ones, or sturdy ones once those are chosen for it. */
+static uint32_t frame_blocks(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    return session->msg.head == transfer->id && session->msg.sturdy ? session->sturdy_blocks
+                                                                    : transfer->blocks_per_frame;
+}
+
 /* Frames one full turn of this endpoint carries even while it owes one
  * acknowledgement fragment (on a lossless link it never owes more in one
  * turn): frames_per_turn, and no more than fit: for a responder, in the
@@ -344,8 +359,8 @@ static uint64_t turn_budget(const cyrinx_session_engine_t *session) {
  * after an announcement and the acknowledgement, keeping the reserve for
  * its peer's answer. Admission and the partial-turn deferral both count
  * rounds at it, so a peer that keeps an acknowledgement owed every turn
- * cannot starve an admitted message. */
-static uint64_t frames_per_round(const cyrinx_session_engine_t *session) {
+ * cannot starve an admitted message. The frames hold `blocks` blocks. */
+static uint64_t frames_per_round(const cyrinx_session_engine_t *session, uint32_t blocks) {
     uint64_t per_round = session->frames_per_turn;
     uint64_t room = 0;
     if (session->conn.role == CYRINX_SESSION_ROLE_RESPONDER) {
@@ -356,15 +371,16 @@ static uint64_t frames_per_round(const cyrinx_session_engine_t *session) {
         uint64_t spent = initiator_reserve(session) + 2u * session->control_airtime_ticks;
         room = session->link_timeout_ticks > spent ? session->link_timeout_ticks - spent : 0;
     }
-    uint64_t fit = room / session->bulk_airtime_ticks;
+    uint64_t fit = room / frame_airtime(session, blocks);
     return fit < per_round ? fit : per_round;
 }
 
 /* The least a turn must hold to carry the message on: a short text, or an
  * announcement and one frame. */
 static uint64_t least_airtime(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
-    return transfer->text ? session->text_airtime_ticks
-                          : session->control_airtime_ticks + session->bulk_airtime_ticks;
+    return transfer->text
+               ? session->text_airtime_ticks
+               : session->control_airtime_ticks + frame_airtime(session, frame_blocks(session, transfer));
 }
 
 /* A transmission that carries message bytes. */
@@ -451,14 +467,10 @@ static bool sends_sturdy(const cyrinx_session_engine_t *session, const transfer_
            transfer->blocks_per_frame > session->sturdy_blocks;
 }
 
-/* The most segments one frame of this message carries now. */
-static uint32_t frame_blocks(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
-    return session->msg.sturdy ? session->sturdy_blocks : transfer->blocks_per_frame;
-}
-
 /* Whether `rounds` rounds carry so many segments in sturdy frames. */
 static bool sturdy_carries(const cyrinx_session_engine_t *session, uint32_t segments, uint32_t rounds) {
-    return segments <= (uint64_t)rounds * frames_per_round(session) * session->sturdy_blocks;
+    return segments <=
+           (uint64_t)rounds * frames_per_round(session, session->sturdy_blocks) * session->sturdy_blocks;
 }
 
 /* A new message goes in sturdy frames from the start if the host prefers that and the rounds can carry it, or
@@ -472,6 +484,7 @@ static bool begins_sturdy(const cyrinx_session_engine_t *session, const transfer
 
 static void choose_frames(cyrinx_session_engine_t *session, const transfer_t *transfer) {
     session_messages_t *msg = &session->msg;
+    msg->chosen = true;
     msg->sturdy = begins_sturdy(session, transfer);
     if (!session->prefer_sturdy && session->conn.own_skip > 0 && sends_sturdy(session, transfer) &&
         transfer->segments > session->sturdy_blocks) {
@@ -550,7 +563,6 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         }
         if (msg->head != transfer->id) {
             reset_head(msg, transfer->id);
-            choose_frames(session, transfer);
         }
         if (msg->planned) {
             return;
@@ -582,9 +594,13 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
             }
             return;
         }
+        if (!msg->chosen) {
+            choose_frames(session, transfer); /* now, by what was heard last */
+        }
         /* What this turn still allows: earlier messages may have used it. */
-        uint64_t frames =
-            transfer->text ? 1u : (budget - session->control_airtime_ticks) / session->bulk_airtime_ticks;
+        uint64_t frames = transfer->text ? 1u
+                                         : (budget - session->control_airtime_ticks) /
+                                               frame_airtime(session, frame_blocks(session, transfer));
         uint64_t left = session->frames_per_turn - msg->turn_frames;
         frames = frames < left ? frames : left;
         if (frames == 0) {
@@ -599,7 +615,7 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         const uint32_t per_frame = frame_blocks(session, transfer);
         uint64_t unsent = transfer->segments - bit_count(msg->sent);
         uint64_t needed = (unsent + per_frame - 1u) / per_frame;
-        uint64_t per_round = frames_per_round(session);
+        uint64_t per_round = frames_per_round(session, per_frame);
         uint64_t later = (uint64_t)(session->max_rounds - transfer->rounds - 1u) * per_round;
         if (frames < per_round && frames + later < needed && later + per_round >= needed) {
             if (!msg->deferred) {
@@ -758,7 +774,7 @@ bool session_transfer_floor_first(const cyrinx_session_engine_t *session, uint64
     }
     const uint32_t blocks = begins_sturdy(session, first) ? session->sturdy_blocks : first->blocks_per_frame;
     const uint32_t frames = (first->segments + blocks - 1u) / blocks;
-    *out_airtime = session->control_airtime_ticks + frames * session->bulk_airtime_ticks;
+    *out_airtime = session->control_airtime_ticks + frames * frame_airtime(session, blocks);
     return first->rounds == 0 && frames <= session->frames_per_turn;
 }
 
@@ -802,7 +818,7 @@ cyrinx_abi_status_t session_handle_send(cyrinx_session_engine_t *session,
     /* A full turn must hold an announcement and a frame (and for a
      * responder its return), or this endpoint could never send. */
     if (block_bytes < SESSION_MIN_BLOCK_BYTES || block_bytes > SESSION_MAX_BLOCK_BYTES || blocks == 0 ||
-        blocks > CYRINX_SESSION_MAX_BLOCKS || frames_per_round(session) == 0) {
+        blocks > CYRINX_SESSION_MAX_BLOCKS || frames_per_round(session, blocks) == 0) {
         return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT,
                               CYRINX_SESSION_REASON_PROFILE_INVALID);
     }
@@ -824,7 +840,7 @@ cyrinx_abi_status_t session_handle_send(cyrinx_session_engine_t *session,
     /* A message that cannot fit in max_rounds full turns is refused rather
      * than accepted and cut short. A responder's full turn is its own lease
      * less an announcement and a return. */
-    if (segments > SESSION_MAX_SEGMENTS || frames > frames_per_round(session) * session->max_rounds) {
+    if (segments > SESSION_MAX_SEGMENTS || frames > frames_per_round(session, blocks) * session->max_rounds) {
         return session_reject(session, CYRINX_STATUS_ERR_INVALID_ARGUMENT, CYRINX_SESSION_REASON_TOO_LARGE);
     }
     uint32_t slot = 0;
@@ -1011,7 +1027,7 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
     session->tx_kind = SESSION_TX_TRANSFER;
     cyrinx_session_effect_t *effect =
         session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token,
-                     session_start_by(session, session->bulk_airtime_ticks));
+                     session_start_by(session, frame_airtime(session, capacity)));
     effect->length = msg->tx_frame_length;
     effect->profile_id = is_short    ? session->short_profile_id
                          : is_sturdy ? session->sturdy_profile_id
@@ -1304,7 +1320,8 @@ bool session_transfer_transmit_message(cyrinx_session_engine_t *session, uint64_
     if (transfer->text) {
         return transmit_planned_text(session, budget);
     }
-    uint64_t slots = plan_budget(session) / session->bulk_airtime_ticks;
+    const uint64_t airtime = frame_airtime(session, frame_blocks(session, transfer));
+    uint64_t slots = plan_budget(session) / airtime;
     uint64_t left = session->frames_per_turn - msg->turn_frames;
     slots = slots < left ? slots : left;
     if (msg->refill && slots > 0) {
@@ -1325,7 +1342,7 @@ bool session_transfer_transmit_message(cyrinx_session_engine_t *session, uint64_
         msg->ack_seen = false;
     }
     if (plan_empty(msg) || msg->turn_frames >= session->frames_per_turn ||
-        budget < session->bulk_airtime_ticks) {
+        budget < frame_airtime(session, frame_blocks(session, transfer))) {
         return false;
     }
     msg->turn_traffic = true;
