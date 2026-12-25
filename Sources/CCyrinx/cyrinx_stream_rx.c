@@ -108,9 +108,6 @@ _Static_assert(SRX_SCAN_BEHIND >= SRX_CHIRP_LEN + 2u * SRX_PEAK_LAGS, "the peak 
  * one. Being wrong about it costs computing time or a later report, not a frame. */
 #define SRX_GUARD_SHARE 0.15
 
-/* An echo of a chirp comes at most this long after it: a quarter of a second, 86 m. */
-#define SRX_ECHO_SPAN 12000u
-
 /* A frame may be of this shape when what repeats outside the guard intervals is at most this share of what
  * repeats inside them. Being wrong costs computing time, or a frame that only following echoes would read. */
 #define SRX_OUTSIDE_SHARE 0.5
@@ -128,10 +125,6 @@ typedef struct {
     uint64_t frame_samples;
     uint64_t payload_bytes;
     uint32_t n_blocks;
-    /* Samples from the chirp on that were certainly sent when every block is valid: the symbols that hold
-     * fewer coded bits than the frame has data bits. Nothing can be told from less, so a frame whose
-     * blocks are all valid was not broken off before this. */
-    uint64_t certain;
     int follow; /* decode with the echo-following receiver what the profile's own leaves unfinished */
 } srx_shape;
 
@@ -139,7 +132,7 @@ typedef struct {
 typedef struct {
     uint64_t peak;    /* its chirp's first sample */
     uint64_t preroll; /* extra decode lead, SRX_PREROLL when the primary did not confirm the chirp */
-    double heard[2];  /* how loud each microphone received its chirp, relative to the chirp as sent */
+    double strength;  /* how loud its chirp was received, relative to the chirp as sent */
     uint32_t shape;   /* the one to try next */
     uint32_t unread;  /* 1 + the `follow` shape to try again if the sound ended with it, or 0 */
     int quiet;        /* not reported when no block is valid: it starts inside a frame that was reported,
@@ -224,9 +217,7 @@ struct cyrinx_stream_rx {
     srx_located vain; /* its shape is the one that was tried */
     uint64_t last_frame_start;
     uint64_t last_frame_end;
-    uint64_t last_uncut; /* samples from its start in which its sender cannot have begun another, or 0 */
-    double last_heard;   /* how loud the first microphone received its chirp */
-    int last_readable;   /* a block of it was valid */
+    int last_readable; /* a block of it was valid */
     cyrinx_internal_stream_rx_cut_fn on_cut;
     void *on_cut_context;
     uint64_t suppressed_candidates;
@@ -356,10 +347,6 @@ static cyrinx_abi_status_t srx_plan_shape(const cyrinx_profile_v2_t *profile, sr
     shape->frame_samples = (uint64_t)geometry.frame_samples;
     shape->payload_bytes = (uint64_t)geometry.payload_bytes;
     shape->n_blocks = (uint32_t)geometry.n_blocks;
-    const uint64_t symbol = (uint64_t)profile->fft_size + profile->cyclic_prefix;
-    const uint64_t data_bits = shape->n_blocks * 8u * ((uint64_t)CYRINX_BULK_CRC_BLOCK + 4u);
-    shape->certain = shape->frame_samples - profile->symbol_count * symbol +
-                     data_bits / (uint64_t)geometry.bits_per_sym * symbol;
     *f0 = cfg.chirp_f0 > 0 ? cfg.chirp_f0 : CYRINX_BULK_CHIRP_F0;
     *f1 = cfg.chirp_f1 > 0 ? cfg.chirp_f1 : CYRINX_BULK_CHIRP_F1;
     return CYRINX_STATUS_OK;
@@ -551,7 +538,6 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->last_shape = 0;
     rx->last_frame_start = 0;
     rx->last_frame_end = 0;
-    rx->last_uncut = 0;
     rx->last_readable = 0;
     rx->suppressed_candidates = 0;
     rx->suppressed_duplicates = 0;
@@ -1038,23 +1024,18 @@ static void srx_cut_off(cyrinx_stream_rx_t *rx, srx_located *frame) {
     srx_give_up(rx, frame);
 }
 
-/* How loud a frame's chirp was where it was louder. */
-static double srx_loudness(const srx_located *frame) {
-    return fmax(frame->heard[0], frame->heard[1]);
-}
-
 /* List a frame for its next shape. */
 static void srx_list(cyrinx_stream_rx_t *rx, const srx_located *frame) {
     if (rx->waiting_count == SRX_WAITING) {
         srx_located *faintest = &rx->waiting[0];
         for (uint32_t i = 1; i < SRX_WAITING; ++i) {
             const srx_located *other = &rx->waiting[i];
-            if (srx_loudness(other) < srx_loudness(faintest) ||
-                (srx_loudness(other) == srx_loudness(faintest) && other->peak > faintest->peak)) {
+            if (other->strength < faintest->strength ||
+                (other->strength == faintest->strength && other->peak > faintest->peak)) {
                 faintest = &rx->waiting[i];
             }
         }
-        if (srx_loudness(frame) <= srx_loudness(faintest)) {
+        if (frame->strength <= faintest->strength) {
             if (frame->quiet) {
                 rx->suppressed_candidates += 1;
             } else {
@@ -1254,40 +1235,22 @@ static int srx_quieter(const cyrinx_stream_rx_t *rx, int quiet) {
     return quiet == SRX_QUIET || rx->last_readable ? SRX_QUIET : SRX_QUIET_UNSURE;
 }
 
-/* Whether a chirp can only be an echo of the frame delivered last: there is one microphone, that frame was
- * whole, its sender cannot have stopped before this chirp, and this one comes no later than an echo can and
- * is no louder. Another sender's frame that begins there has the first one on top of its training symbols and
- * cannot be read. Two microphones can tell two senders apart, so there every chirp is tried. */
-static int srx_only_echo(const cyrinx_stream_rx_t *rx, const srx_located *frame) {
-    return rx->channels == 1 && rx->has_last_frame && frame->peak >= rx->last_frame_start &&
-           frame->peak - rx->last_frame_start < rx->last_uncut && frame->heard[0] <= rx->last_heard;
-}
-
-/* Go on from the chirp just located without trying it. */
-static void srx_pass_over_found(cyrinx_stream_rx_t *rx) {
-    rx->suppressed_candidates += 1;
-    srx_resume_after(rx, rx->found.peak + SRX_LOBE_SKIP);
-}
-
-/* The frame rx->last_* was just reported, with `valid` valid blocks. What that says about the others. */
-static void srx_mark_others(cyrinx_stream_rx_t *rx, uint32_t valid) {
+/* The frame rx->last_* was just reported. What that says about the others that are located. */
+static void srx_mark_others(cyrinx_stream_rx_t *rx, int readable, int whole) {
     if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING && srx_inside_last(rx, rx->found.peak)) {
         rx->found.quiet = srx_quieter(rx, rx->found.quiet);
-        if (srx_only_echo(rx, &rx->found)) {
-            srx_pass_over_found(rx);
-        }
     }
     const uint64_t start = rx->last_frame_start;
     for (uint32_t i = rx->waiting_count; i-- > 0;) {
         srx_located *frame = &rx->waiting[i];
         if (srx_inside_last(rx, frame->peak)) {
             frame->quiet = srx_quieter(rx, frame->quiet);
-            if (srx_only_echo(rx, frame) || (rx->last_uncut > 0 && frame->peak - start < SRX_TRAINING)) {
+            if (whole && frame->peak - start < SRX_TRAINING) {
                 /* This is its echo, and has nothing to add. After a frame that was read in part it can: the
                  * other microphone may hold a cleaner copy that starts there. */
                 srx_give_up(rx, frame);
             }
-        } else if (valid > 0 && frame->peak < start &&
+        } else if (readable && frame->peak < start &&
                    start - frame->peak < rx->shapes[rx->shape_count - 1].frame_samples) {
             /* Whatever this chirp began, a readable frame followed inside its longest span. It is still
              * tried, but to report it as lost after what followed it would only mislead. */
@@ -1508,11 +1471,6 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
     rx->has_last_frame = 1;
     rx->last_frame_start = frame->peak;
     rx->last_frame_end = frame_end;
-    rx->last_uncut = 0;
-    if (rx->shape_count > 1 && valid == shape->n_blocks) {
-        rx->last_uncut = shape->certain < SRX_ECHO_SPAN ? shape->certain : SRX_ECHO_SPAN;
-    }
-    rx->last_heard = frame->heard[0];
     rx->last_readable = valid != 0;
     rx->last_shape = index;
     memcpy(rx->last_payload, payload, (size_t)shape->payload_bytes);
@@ -1565,7 +1523,7 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
     srx_resume_after(rx, rx->found.peak + (valid > 0 ? SRX_PEAK_LAGS : SRX_LOBE_SKIP));
     *out_moved_on = 1;
     if (settled) {
-        srx_mark_others(rx, valid);
+        srx_mark_others(rx, valid > 0, valid == rx->shapes[rx->last_shape].n_blocks);
     }
     return CYRINX_STATUS_OK;
 }
@@ -1608,7 +1566,7 @@ static int srx_goes_on(const cyrinx_stream_rx_t *rx, const srx_located *frame, c
 static int srx_followed_already(const cyrinx_stream_rx_t *rx, const srx_located *frame) {
     return rx->has_vain && frame->peak >= rx->vain.peak &&
            frame->peak - rx->vain.peak < rx->shapes[rx->vain.shape].frame_samples &&
-           srx_loudness(frame) <= srx_loudness(&rx->vain);
+           frame->strength <= rx->vain.strength;
 }
 
 /* Do the next thing with a listed frame: decode it as its next shape, or, if the sound ended with the one
@@ -1637,7 +1595,7 @@ static cyrinx_abi_status_t srx_try_waiting(cyrinx_stream_rx_t *rx, srx_located *
     }
     if (settled) {
         srx_unlist(rx, listed);
-        srx_mark_others(rx, valid);
+        srx_mark_others(rx, valid > 0, valid == rx->shapes[rx->last_shape].n_blocks);
     } else if (asks) {
         listed->unread = 0;
         rx->vain = *listed;
@@ -1652,14 +1610,6 @@ static cyrinx_abi_status_t srx_try_waiting(cyrinx_stream_rx_t *rx, srx_located *
         srx_cut_off(rx, listed); /* nothing longer to try */
     }
     return CYRINX_STATUS_OK;
-}
-
-/* The chirp rx->found is located: wait for its frame, unless there can be none. */
-static void srx_await_found(cyrinx_stream_rx_t *rx) {
-    rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
-    if (srx_only_echo(rx, &rx->found)) {
-        srx_pass_over_found(rx);
-    }
 }
 
 /* PEAK_PENDING: locate the chirp once its lags are in history. Returns 1 when
@@ -1678,17 +1628,17 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
         double score = 0.0, strength = 0.0;
         rx->found.peak = rx->trigger_lag + srx_direct_peak(rx, x, SRX_PEAK_LAGS, &score, &strength);
         rx->found.preroll = 0;
-        rx->found.heard[rx->trigger_channel] = strength;
-        rx->found.heard[1 - rx->trigger_channel] = 0.0;
+        rx->found.strength = strength;
         rx->found.shape = 0;
         rx->found.quiet = 0;
         rx->found.unread = 0;
         if (rx->trigger_channel == 0) {
             if (rx->shape_count > 1 && rx->channels > 1) { /* how loud it is counts, wherever it is louder */
                 x = rx->hist[1] + (rx->trigger_lag - rx->hist_start);
-                (void)srx_direct_peak(rx, x, SRX_PEAK_LAGS, &score, &rx->found.heard[1]);
+                (void)srx_direct_peak(rx, x, SRX_PEAK_LAGS, &score, &strength);
+                rx->found.strength = fmax(strength, rx->found.strength);
             }
-            srx_await_found(rx);
+            rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
         } else {
             rx->secondary_peak = 1;
         }
@@ -1710,14 +1660,14 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
         lo + srx_direct_peak(rx, rx->hist[0] + (lo - rx->hist_start), count, &score, &strength);
     if (score >= rx->threshold) {
         rx->found.peak = primary;
-        rx->found.heard[0] = strength;
+        rx->found.strength = fmax(strength, rx->found.strength);
     } else {
         /* The primary does not confirm the chirp: decode from further back, so a
          * weak primary chirp earlier than the secondary's is still in the window. */
         rx->found.preroll = SRX_PREROLL;
     }
     rx->secondary_peak = 0;
-    srx_await_found(rx);
+    rx->state = CYRINX_STREAM_RX_STATE_FRAME_PENDING;
     return 1;
 }
 
@@ -1769,11 +1719,10 @@ void cyrinx_internal_stream_rx_read_elsewhere(cyrinx_stream_rx_t *rx, uint64_t s
     rx->has_last_frame = 1;
     rx->last_frame_start = start;
     rx->last_frame_end = end;
-    rx->last_uncut = 0;
     rx->last_readable = 1;
     rx->last_shape = rx->shape_count - 1; /* read by another receiver: its length is not one of these */
     memset(rx->last_validity, 0, rx->block_stride); /* nothing of it was delivered here: no duplicates */
-    srx_mark_others(rx, 1);
+    srx_mark_others(rx, 1, 0);
     for (uint32_t i = rx->waiting_count; i-- > 0;) {
         if (rx->waiting[i].peak + SRX_PEAK_LAGS >= start && rx->waiting[i].peak < resume) {
             srx_unlist(rx, &rx->waiting[i]);

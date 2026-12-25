@@ -28,7 +28,26 @@ class ScriptedLinkPort : LinkPort {
 
     override fun start() = true
 
-    /** How many stop and cancel commands to refuse as a full queue would, before accepting. */
+    var disconnectCount = 0
+
+    /** The stop came before the end of the connection was reported. */
+    var stoppedTooSoon = false
+
+    /** Report the end of the connection a little later, as the link does once the other device was told. */
+    var answersDisconnect = true
+    private var servicesUntilClosed = 0
+
+    override fun disconnect(): Boolean {
+        if (refuseCommands > 0) {
+            refuseCommands -= 1
+            return false
+        }
+        disconnectCount += 1
+        if (answersDisconnect) servicesUntilClosed = 3
+        return true
+    }
+
+    /** How many stop, disconnect and cancel commands to refuse as a full queue would, before accepting. */
     var refuseCommands = 0
 
     override fun stop(): Boolean {
@@ -37,6 +56,7 @@ class ScriptedLinkPort : LinkPort {
             return false
         }
         stopCount += 1
+        stoppedTooSoon = servicesUntilClosed > 0
         lifecycleValue = LinkCodes.LIFECYCLE_STOPPED
         return true
     }
@@ -58,7 +78,11 @@ class ScriptedLinkPort : LinkPort {
         return true
     }
 
-    override fun service() {}
+    override fun service() {
+        if (servicesUntilClosed == 0) return
+        servicesUntilClosed -= 1
+        if (servicesUntilClosed == 0) events += Script.connection(LinkCodes.CONNECTION_CLOSED, reason = 1)
+    }
 
     override fun pollEvent(): LinkEvent? = events.removeFirstOrNull()
 
@@ -146,7 +170,7 @@ object Script {
 fun makeClient(port: ScriptedLinkPort, scope: CoroutineScope): LiveChatTransportClient {
     var counter = 0
     return LiveChatTransportClient(
-        port, scope, pumpIntervalMs = null, stopTimeoutMs = 200, nowWallClockMs = { 1234 },
+        port, scope, pumpIntervalMs = null, stopTimeoutMs = 200, goodbyeTimeoutMs = 100, nowWallClockMs = { 1234 },
         randomBytes = { n -> counter += 1; ByteArray(n) { counter.toByte() } },
     )
 }

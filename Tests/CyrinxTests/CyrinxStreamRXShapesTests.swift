@@ -160,16 +160,6 @@ import Testing
         #expect(cut.map(\.payload) == sent.map(\.payload))
     }
 
-    /// The echoes of a short frame that arrived whole are not tried at all, so they cost no decoding.
-    @Test func echoesInsideAWholeFrameAreLeftAlone() throws {
-        let profiles = try Self.family()
-        let (clean, sent) = try Self.air(profiles, order: [1], silence: 0)
-        let heard = try Self.listen(profiles, Self.echo(clean, delay: 5_200, gain: 0.35))
-        #expect(heard.frames.map(\.payload) == sent.map(\.payload))
-        #expect(heard.snapshot.suppressed_duplicates == 0)
-        #expect(try #require(heard.awaiting.last) <= sent[0].end + 960)
-    }
-
     /// One microphone hears a frame badly, the other whole but later. What the first one gives is no reason
     /// to pass over the second one's copy.
     @Test func aCleanerCopyAfterOneReadInPartIsRead() throws {
@@ -370,6 +360,41 @@ extension CyrinxStreamRXShapesTests {
         let frames = try Self.listen(
             profiles, zip(a, b).map { $0 + 0.8 * $1 }, second: zip(a, b).map { $0 - 0.8 * $1 }
         ).frames
+        #expect(frames.map(\.payload) == [first[0].payload, other[0].payload])
+    }
+
+    /// Both senders fade alike, so each is alone where the other one is weak. The second is quieter, starts
+    /// within the first one's whole frame, and one microphone reads both.
+    @Test func aQuieterFadingSenderIsHeardWithOneMicrophone() throws {
+        let profiles = try [UInt32(17), 14].map { try #require(SRX.profile($0)) }
+        let (one, first) = try Self.air(profiles, order: [1], silence: 0)
+        let two = try #require(
+            C3V2.encode(profiles[1], payload: C3V2.varied(first[0].payload.count, seed: 9)))
+        let start = first[0].start
+        var air = one
+        for i in air.indices { air[i] = 0 }
+        for (i, sample) in two.enumerated() {
+            let fade = Float(0.5 - 0.5 * sin(2 * Double.pi * Double(i - 6_144) / 16_384))
+            air[start + i] += fade * one[start + i]
+            air[start + 8_192 + i] += 0.8 * fade * sample
+        }
+        let frames = try Self.listen(profiles, air).frames
+        #expect(
+            frames.map(\.payload) == [first[0].payload, C3V2.varied(first[0].payload.count, seed: 9)])
+        #expect(frames.map(\.start) == [start, start + 8_192])
+    }
+
+    /// An echo of a whole frame decodes to nothing between that frame and a second sender's: that says
+    /// nothing about the second sender.
+    @Test func anEchoDoesNotHideASecondSender() throws {
+        let profiles = try [UInt32(17), 16].map { try #require(SRX.profile($0)) }
+        let (one, first) = try Self.air(profiles, order: [0], silence: 0)
+        let (two, other) = try Self.air(profiles, order: [1], silence: 0)
+        let a = one + [Float](repeating: 0, count: two.count + 5_600 - one.count)
+        let b = [Float](repeating: 0, count: 5_600) + two
+        let near = zip(Self.echo(a, delay: 1_024, gain: 0.25), b).map { $0 + 0.1 * $1 }
+        let far = zip(a, b).map { 0.1 * $0 + $1 }
+        let frames = try Self.listen(profiles, near, second: far).frames
         #expect(frames.map(\.payload) == [first[0].payload, other[0].payload])
     }
 
