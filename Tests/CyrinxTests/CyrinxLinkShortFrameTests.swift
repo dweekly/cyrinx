@@ -187,10 +187,11 @@ struct CyrinxLinkShortFrameTests {
 }
 
 extension CyrinxLinkShortFrameTests {
-    /// Two phones and photos of 5,000 bytes, one after the other. How long each data sound was, in ms.
+    /// Two phones and photos of 5,000 bytes, one after the other: the data sounds of each. `before` is called
+    /// with the number of the next photo.
     private func photos(
         _ count: Int, from sender: Int = 0, options: LinkVirtualChannel.Options = .init(),
-        lost: [Range<Int>] = []
+        lost: [Range<Int>] = [], before: (LinkVirtualChannel, Int) -> Void = { _, _ in }
     ) throws -> [[PlayedSound]] {
         let phone = { (config: inout cyrinx_link_config_t) in
             ControlSound.byDefault.apply(&config)
@@ -204,6 +205,7 @@ extension CyrinxLinkShortFrameTests {
         try #require(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
         let end = sender == 0 ? pair.a : pair.b
         return try (0..<count).map { index in
+            before(pair, index)
             let from = pair.position
             end.send([UInt8](repeating: UInt8(index + 1), count: 5_000))
             let done = pair.run(seconds: 90) {
@@ -251,5 +253,32 @@ extension CyrinxLinkShortFrameTests {
         options.noiseRMS = 0.05
         let sent = try photos(1, options: options).map(lengths)
         #expect(!sent[0].isEmpty && !sent[0].contains(where: Self.fast.contains), "\(sent)")
+    }
+    /// The phones still hear each other clearly afterwards, but fainter and with more echo: what stops the
+    /// dense sound is the change. One signal before it is among the last four heard for three photos more, each answered by one signal.
+    /// The first photo after the change isn't judged: its sender has heard nothing since.
+    @Test("After a phone was moved, photos avoid the dense sound until it has lain still for a while")
+    func aMovedPhone() throws {
+        let sent = try photos(6) { pair, next in
+            if next == 1 { pair.options.gain = 0.2 }
+        }.map(lengths)
+        try #require(sent.count == 6)
+        #expect(sent[0].count == 1 && Self.fast.contains(sent[0][0]), "\(sent)")
+        for photo in sent[2...4] {
+            #expect(photo.count == 2 && photo.allSatisfy(Self.long.contains), "\(sent)")
+        }
+        #expect(sent[5].count == 1 && Self.fast.contains(sent[5][0]), "\(sent)")
+    }
+    /// The first photo of the new conversation is judged by what was heard since the old one ended.
+    @Test("What was heard before the connection ended does not count in the next one")
+    func movedBetweenConnections() throws {
+        let sent = try photos(2) { pair, next in
+            guard next == 1 else { return }
+            _ = pair.b.disconnectCommand()
+            #expect(pair.run(seconds: 30) { !pair.a.isConnected && !pair.b.isConnected })
+            pair.options.gain = 0.2
+            #expect(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
+        }.map(lengths)
+        #expect(sent.allSatisfy { $0.count == 1 && Self.fast.contains($0[0]) }, "\(sent)")
     }
 }
