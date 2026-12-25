@@ -1,4 +1,4 @@
-# Python packages for the research suites in the macOS CI job (scripts/test-research.sh).
+# Python packages for the research suites in CI (scripts/test-research.sh).
 numpy==2.5.5
 scipy==1.18.1
 pytest==9.2.0

@@ -133,9 +133,10 @@ mkdir -p "$GRADLE_USER_HOME" && printf '%s\n' org.gradle.java.installations.auto
 
 The tools go under `~/.cache/cyrinx-ci`. On macOS use the tools named above.
 
-Four other workflows also use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
+Five other workflows also use GitHub-hosted runners: `batch-replay.yml` replays the fixtures on
 macOS with both FFT backends when the C core or the replay changes, `chat-c3-28.yml` runs a
-Swift 6.0 compatibility lane and the macOS chat suites when the chat apps change, and after a merge
+Swift 6.0 compatibility lane and the macOS chat suites when the chat apps change, `research.yml` runs the
+research suites that need no Mac (`./scripts/test-research.sh --portable`), and after a merge
 that changes the C core `message-speed.yml` plays simulated conversations between two phones and
 fails if messages got clearly slower or were lost (a held phone may still lose some long ones).
 
@@ -149,7 +150,8 @@ macOS jobs run at once for the account, so work that can run on Linux belongs th
 | swift-test | `./scripts/test-package.sh` | `main`, or by hand |
 | sanitizers | `./scripts/test-sanitizers.sh --apple-only` | pull requests |
 | sanitizers | `./scripts/test-sanitizers.sh address`, `./scripts/test-sanitizers.sh thread --apple-only` | `main`, or by hand |
-| research | `./scripts/test-research.sh`, then `./scripts/test-accelerate.sh` | pull requests, `main` |
+| research | `./scripts/test-research.sh --mac-only`, then `./scripts/test-accelerate.sh` | pull requests |
+| research | `./scripts/test-research.sh`, then `./scripts/test-accelerate.sh` | `main`, or by hand |
 
 The Swift library imports CryptoKit and Accelerate, which do not exist on Linux, so there the
 package's test target leaves out the files `Package.swift` lists in `appleOnlyTests`. Add a new
