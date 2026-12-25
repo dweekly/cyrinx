@@ -382,8 +382,9 @@ zero). Connection ids are unique within an epoch.
   initiator, and then a turn is wasted; the next wait is a full one, so a peer that is
   there gets a return through.
   *Known limit (2026-12-25):* a turn taken back early counts as one of the two
-  unanswered turns after which a newly heard device can end the connection (above). That
-  still takes a second one, waited for in full, and a peer unheard for as long as said there.
+  unanswered turns after which a newly heard device can end the connection ("A connected
+  peer that restarted", below). That still takes a second one, waited for in full, and a
+  peer unheard for as long as said there.
   The two may now speak at once here too, because a responder can have been held up.
   The usual repeats then apply, but a best-effort message may be lost. Some rules
   keep the rest as it was:
