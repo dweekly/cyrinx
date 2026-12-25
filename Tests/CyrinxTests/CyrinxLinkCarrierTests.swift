@@ -290,7 +290,7 @@ struct CyrinxLinkCarrierTests {
 
 extension CyrinxLinkCarrierTests {
     /// Heard in the garage: the end of a data sound, taken for a new one, delayed the receipt for it by over a second.
-    @Test("A faint echo of the end of a data sound does not hold the channel")
+    @Test("A faint echo of the end of a data sound holds the channel only until it is known for one")
     func theTailOfADataSoundHoldsNothing() throws {
         let beacon = try Self.compactSound(CYRINX_CONTROL_CLASS_BEACON)
         let sender = try LinkEndpoint(name: "sender") {
@@ -298,20 +298,24 @@ extension CyrinxLinkCarrierTests {
         }
         let first = try #require(Self.run(sender, seconds: 12) { _, _ in 0 }.first)
         let data = Array(sender.rendered[first..<(first + 4_224 * 48)])
-        func gap(chirpAfterMs: Int?) throws -> Int {
-            let chirp = chirpAfterMs.map { Self.silence(ms: $0) + Self.faintChirp(beacon) } ?? []
-            return try Self.sixthAfterFifth(
-                delayMs: 200, sound: Self.silence(ms: 700) + data + chirp, seconds: 20
-            ) {
+        func gap(afterMs: Int = 0, _ chirp: [Float] = []) throws -> Int {
+            let sound = Self.silence(ms: 700) + data + Self.silence(ms: afterMs) + chirp
+            return try Self.sixthAfterFifth(delayMs: 200, sound: sound, seconds: 20) {
                 Self.busyCompact(&$0)
                 ($0.tx_profile_id, $0.rx_profile_id) = (14, 14)
                 $0.beacon_interval_ticks = 600
                 $0.beacon_jitter_ticks = 150
             }
         }
-        let quiet = try gap(chirpAfterMs: nil)
+        let quiet = try gap()
         for afterMs in [20, 60, 133] {
-            #expect(try gap(chirpAfterMs: afterMs) <= quiet + 100, "\(afterMs) ms")
+            #expect(try gap(afterMs: afterMs, Self.faintChirp(beacon)) <= quiet + 300, "\(afterMs) ms")
+        }
+        // Another device that starts there is not talked over, not even before its chirp is located. (One that starts
+        // later begins too close to this device's own next sound to be heard in time.)
+        for afterMs in [20, 60] {
+            let end = 200 + 700 + 4_224 + afterMs + beacon.count / 48
+            #expect(try gap(afterMs: afterMs, beacon) >= end, "another device after \(afterMs) ms")
         }
     }
 }
