@@ -150,9 +150,10 @@ sound began 168 ms after its last at the earliest. All false chirps there scored
 the threshold is taken for a device that had not heard the frame, and holds the
 channel. (A chirp that is ignored may prove to begin a little later than that, up to
 about 190 ms after the frame, because finding its exact start takes longer.)
-Sound that has only been sensed holds the channel for as long as it may last. Once
-a frame is read that ended after the last such sound began, that hold is over and
-only the guard is left, counted from the frame's end. Any other chirp may be another station's, also one
+The start of a sound holds the channel for as long as a control frame may last. Once
+the frame that began there has been read, that hold is over and only the guard is
+left, counted from the frame's end; what the channel is held for on account of any
+other sound stays. Any other chirp may be another station's, also one
 that starts during this link's transmission, and holds the channel. So does a
 control frame that the receiver has found to be longer than this link's own: it
 is taken for another station's, though it can also be this link's, damaged.
