@@ -224,9 +224,8 @@ Then include its two libraries. These are the complete files of a small new app,
 [trial with real sound](research/message-library-garage-2026-12-25.md); only the names differ. In an app that
 you already have, add the lines that name `cyrinx` to your own files, and the `com.android.library` line.
 
-`settings.gradle.kts`:
-
 ```kotlin
+// settings.gradle.kts
 pluginManagement {
     repositories {
         google()
@@ -249,18 +248,16 @@ project(":cyrinx-audio").projectDir = file("third_party/cyrinx/Apps/HIL/android/
 project(":cyrinx-messaging").projectDir = file("third_party/cyrinx/Apps/HIL/android/cyrinx-messaging")
 ```
 
-`build.gradle.kts`, at the top of the project:
-
 ```kotlin
+// build.gradle.kts, at the top of the project
 plugins {
     id("com.android.application") version "9.2.1" apply false
     id("com.android.library") version "9.2.1" apply false // the same version as the line above
 }
 ```
 
-`app/build.gradle.kts`:
-
 ```kotlin
+// app/build.gradle.kts
 plugins {
     id("com.android.application")
 }
