@@ -147,7 +147,9 @@ let package = Package(
                 // compiled in double precision to match the numpy oracle.
                 .headerSearchPath("kissfft"),
                 .define("kiss_fft_scalar", to: "double")
-            ]
+            ],
+            // A Swift program gets the maths library with Foundation; one written in C needs this.
+            linkerSettings: [.linkedLibrary("m", .when(platforms: [.linux, .android]))]
         ),
         // Real-time PCM bridge of the Apple audio adapter (C3-14): the code an audio callback
         // runs, in C so it runs no Swift runtime code. Internal to the package, not a product.
