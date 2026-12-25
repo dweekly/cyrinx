@@ -234,8 +234,8 @@ arrives after 1.4 s from the device that opened the connection and 3.7 s from th
 5,456 bytes after 9.7 and 14.0 s. What delayed the card in run 2 for 8.5 s is not known; both phones heard
 every sound the other sent.
 
-This is one placement. Nobody was there to handle the phones, but the distance and the noise were not
-recorded, and it says nothing about a noisy room or a phone in the hand.
+This is one placement. The distance, the noise and whether the phones were moved were not recorded, and
+it says nothing about a noisy room or a phone in the hand.
 
 ## What should change elsewhere
 
