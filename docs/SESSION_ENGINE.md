@@ -378,8 +378,8 @@ zero). Connection ids are unique within an epoch.
   A sound that turns out to be the beacon or the turn message of a third endpoint
   counts no more than for speaking up (see above), except that the peer is left half a
   `turn_latency_ticks` to begin an answer that waited for it to end. When a short text of
-  the peer's is read, the turn comes back after half a `turn_latency_ticks` of silence: a
-  peer that has the turn sends something right behind its text, at least the return, so
+  the peer's, or the last data frame of a longer message, is read, the turn comes back after half a `turn_latency_ticks` of silence: a
+  peer that has the turn sends something right behind it, at least the return, so
   one that falls silent probably never got the grant. Both hold only for the first turn
   that goes unanswered. The return may have ended and still be on its way to the
   initiator, and then a turn is wasted; the next wait is a full one, so a peer that is

@@ -7,7 +7,7 @@ import Testing
 struct CyrinxLinkOwnSoundTests {
     enum Lost: CaseIterable, Sendable { case recording, playback }
 
-    /// Seconds from sending to the receipt of six short messages, by turns from each end, after A lost
+    /// Seconds from sending to the receipt of six messages, by turns from each end, after A lost
     /// `milliseconds` of audio in a conversation; 60 for one with no receipt by then.
     private static func waits(
         _ lost: Lost, milliseconds: Int, control: ControlSound, selfGain: Float
@@ -38,7 +38,9 @@ struct CyrinxLinkOwnSoundTests {
             let sender = index % 2 == 0 ? pair.a : pair.b
             let before = sender.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count
             let from = pair.position
-            sender.send([UInt8](repeating: UInt8(index), count: 40))
+            // The last two are too long for a control sound, with the default one.
+            let length = index >= 4 && control == .byDefault ? 600 : 40
+            sender.send([UInt8](repeating: UInt8(index), count: length))
             pair.run(seconds: 60) {
                 sender.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > before
             }
@@ -64,6 +66,7 @@ struct CyrinxLinkOwnSoundTests {
             }
         }
     }
+
     @Test("A beacon heard after 16 other sounds, whose bytes are forgotten, is recognised by sender id")
     func forgottenSelfEchoCaughtById() throws {
         let pair = try makeLinkPair(

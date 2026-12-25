@@ -133,18 +133,21 @@ overlaps an own transmission, widened by `self_gate_margin_samples` (default 960
 200 ms) on each side. An older own beacon is dropped by sender id and nonce
 (`self_frames_by_id`), and any other own message by the engine.
 
-A device plays sound some time after it was handed over, so it hears its own
-frame late. The link measures that delay each time it reads one of its own frames,
-for delays up to half a second (or `self_gate_margin_samples`, if longer).
-A larger difference, or a frame heard before it was played, means that samples were
-lost that nobody could count: a capture gap declared with length 0, or an output
-that stopped asking for sound. The link then moves the places where it expects its
-own sounds by that much. A device that never hears itself, because its system
-removes its own sound from the capture, gets no such correction. It still
-reads its peer, but may hold its transmissions back for sounds at the wrong place.
-Until December 2026 the place alone decided. After a loss of 0.8 to 2 seconds of
+The place is a position in the capture. It is worked out from the position in the
+render stream by comparing how many samples were captured (with the declared gaps)
+and rendered. The two drift apart when samples are lost that nobody could count: a
+capture gap declared with length 0, or an output that stopped asking for sound. The
+link follows such a change after one to two seconds, so that capture which only comes
+late, and catches up, does not count. Until December 2026 the two were taken as equal,
+and the place alone decided whose a frame was. After a loss of 0.8 to 2 seconds of
 recording, a link then dropped its peer's answers as its own sounds, and messages
 all but stopped (simulated, two links, 48 messages for each length).
+
+A device plays sound some time after it was handed over, so it hears its own
+frame late. The link measures that delay each time it reads one of its own frames,
+for delays up to half a second (or `self_gate_margin_samples`, if longer). A frame
+heard later than that is still its own, but measures nothing: it may be an echo or
+a recording of an earlier sound.
 
 Carrier sense ignores a pending chirp, of either receiver or of the control receiver, that
 starts within about 30 ms of where the link's own sound is expected, and a bulk receiver's

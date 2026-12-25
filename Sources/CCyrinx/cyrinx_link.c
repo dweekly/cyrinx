@@ -427,7 +427,7 @@ struct cyrinx_link {
     int64_t apart_low[2];   /* least and most of that seen in this second [0] and the one before [1] */
     int64_t apart_high[2];
     uint64_t apart_since; /* tick at which this second began */
-    uint32_t carrier;       /* CARRIER_*: a foreign frame is being received */
+    uint32_t carrier;     /* CARRIER_*: a foreign frame is being received */
 
     cyrinx_link_snapshot_t stats; /* counters; prefix and derived fields filled by snapshot */
     cyrinx_link_event_t discard;  /* where an event that finds the queue full is written */
@@ -1491,8 +1491,7 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
     f->handle = handle;
     f->kind = item->kind;
     /* Not of a message's envelope: over data that ends in its own CRC-32 another says little. */
-    f->content =
-        item->kind == TX_ENGINE ? content_of(item->bytes, item->length) : content_of(p, BLOCK_BYTES);
+    f->content = item->kind == TX_ENGINE ? content_of(item->bytes, item->length) : content_of(p, BLOCK_BYTES);
     f->epoch = item->epoch;
     f->token = item->token;
     f->transfer = item->kind == TX_BULK ? frame_transfer(link, p) : 0;
@@ -2592,8 +2591,7 @@ static void track_clocks(cyrinx_link_t *link, uint64_t captured, uint64_t render
     }
     link->apart_low[0] = apart < link->apart_low[0] ? apart : link->apart_low[0];
     link->apart_high[0] = apart > link->apart_high[0] ? apart : link->apart_high[0];
-    const int64_t low =
-        link->apart_low[0] < link->apart_low[1] ? link->apart_low[0] : link->apart_low[1];
+    const int64_t low = link->apart_low[0] < link->apart_low[1] ? link->apart_low[0] : link->apart_low[1];
     const int64_t high =
         link->apart_high[0] > link->apart_high[1] ? link->apart_high[0] : link->apart_high[1];
     if (link->clocks_apart < low - CLOCKS_SLACK || link->clocks_apart > high + CLOCKS_SLACK) {
