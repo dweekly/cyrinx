@@ -18,20 +18,20 @@ struct CyrinxSessionLostTurnTests {
         link.nodes[0].snapshot().connection.role == UInt32(role) ? 0 : 1
     }
 
-    /// How long after a lost grant the initiator takes the turn back, with these sounds. The host reports each
-    /// 200 ticks after its start, and again when it is read.
-    private func takenBackAfter(_ sounds: (MessageLink) -> [Sound]) throws -> UInt64 {
+    /// How long after a lost grant, the first or the second in a row, the initiator takes the turn back, with
+    /// these sounds. The host reports each 200 ticks after its start, and again when it is read.
+    private func takenBackAfter(second: Bool = false, _ sounds: (MessageLink) -> [Sound]) throws -> UInt64 {
         let link = try flaggedLink(seed: 19, flags: CYRINX_SESSION_SPEAK_UP)
         try #require(link.establish())
         let node = role(link, CYRINX_SESSION_ROLE_INITIATOR)
         link.run(until: link.air.now + 60_000) { link.air.frames.contains { wireType($0.bytes) == 6 } }
-        var lost: UInt64?
-        link.air.dropFrame = { _, _, _ in true }
-        link.run(until: link.air.now + 60_000) {
-            lost = link.air.frames.last { $0.sender == node && wireType($0.bytes) == 4 }?.end
-            return (lost ?? .max) >= link.air.now && lost != nil
+        var lost = 0
+        link.air.dropFrame = { sender, bytes, _ in
+            lost += sender == node && wireType(bytes) == 4 ? 1 : 0
+            return lost > 0
         }
-        let at = try #require(lost)
+        link.run(until: link.air.now + 60_000) { lost == (second ? 2 : 1) }
+        let at = try #require(link.air.frames.last { $0.sender == node && wireType($0.bytes) == 4 }).end
         let before = link.nodes[node].snapshot().turns_reclaimed
         let epoch = link.nodes[node].snapshot().epoch
         for sound in sounds(link) {
@@ -50,64 +50,91 @@ struct CyrinxSessionLostTurnTests {
         return tick - at
     }
 
+    // An answer time is 5,200 here: a latency of 2,000 and a control message of 3,200.
     @Test("The beacons of a third device do not put off taking it back")
     func beaconsDoNotCount() throws {
         let silent = try takenBackAfter { _ in [] }
-        for start in stride(from: UInt64(500), to: silent, by: 700) {
+        for start in stride(from: UInt64(100), to: silent - 200, by: 300) {
             let after = try takenBackAfter { _ in [Sound(start: start, bytes: Self.beacon)] }
-            // The peer may have waited for the beacon to end: it is left the time to begin.
-            #expect(after < max(silent, start + 1_100) + 2_100, "\(start): \(after), else \(silent)")
+            // The peer may have waited for the beacon to end: it is left half a latency to begin.
+            #expect(after <= max(silent, start + 1_100 + 1_000) + 50, "\(start): \(after), else \(silent)")
             let unread = try takenBackAfter { _ in [Sound(start: start)] }
             #expect(unread >= start + 200 + 1_100 + 5_200, "\(start): \(unread)")
         }
+    }
+
+    /// Taking back a second one can end the connection.
+    @Test("They do for the second in a row")
+    func beaconsCountForTheSecond() throws {
+        let after = try takenBackAfter(second: true) { _ in [Sound(start: 1_500, bytes: Self.beacon)] }
+        #expect(after >= 1_500 + 1_100 + 5_200, "\(after)")
     }
 
     @Test("A sound that nobody could read still does, also with a beacon right after it")
     func anUnreadSoundCounts() throws {
         for gap in [UInt64(0), 1, 400] {
             let after = try takenBackAfter { _ in
-                [Sound(start: 1_500), Sound(start: 2_600 + gap, bytes: Self.beacon)]
+                [Sound(start: 500), Sound(start: 1_600 + gap, bytes: Self.beacon)]
             }
-            #expect(after >= 1_700 + 1_100 + 5_200, "\(gap): \(after)")
+            #expect(after >= 700 + 1_100 + 5_200, "\(gap): \(after)")
         }
     }
 
-    /// Whoever sends a text without a turn has not read the grant.
-    @Test("A text sent without a turn ends the wait, one sent in a turn does not")
-    func aTextWithoutATurn() throws {
-        func text(_ link: MessageLink, flags: UInt8) -> [UInt8] {
-            var bytes = makeText(tag: link.nodes[0].snapshot().connection.tag, id: 1, [5])
-            bytes[6] = flags
-            return bytes.recrc()
+    /// A peer that has the turn sends something right behind its text.
+    @Test("After a text of the peer's, silence soon ends the wait, a sound does not")
+    func aTextFollowedByNothing() throws {
+        func text(_ link: MessageLink, id: UInt16 = 1) -> [UInt8] {
+            makeText(tag: link.nodes[0].snapshot().connection.tag, id: id, [5])
         }
-        let start: UInt64 = 2_500
-        let read = start + 4_500
-        func after(_ start: UInt64, airtime: UInt64 = 4_500, flags: UInt8) throws -> UInt64 {
-            try takenBackAfter { [Sound(start: start, airtime: airtime, bytes: text($0, flags: flags))] }
+        let start: UInt64 = 500
+        let read = start + 1_100
+        let silent = try takenBackAfter { [Sound(start: start, bytes: text($0))] }
+        // The airtime given with it, which may be another sound's, and half the latency.
+        #expect((read + 1_000...read + 1_100 + 1_000 + 50).contains(silent), "\(silent)")
+        let followed = try takenBackAfter {
+            [Sound(start: start, bytes: text($0)), Sound(start: read + 500)]
         }
-        #expect(try (read...read + 100).contains(after(start, flags: 3)))
-        #expect(try after(start, flags: 1) >= read + 5_200)
-        // It may have begun before the grant could be read: then its sender goes on at once.
-        let crossed = try after(100, airtime: 1_000, flags: 3)
-        #expect((1_500...3_400).contains(crossed), "\(crossed)")
+        #expect(followed >= read + 500 + 200 + 1_100 + 5_200, "\(followed)")
+        // Noticed before the text was read, and long.
+        let bulk = try takenBackAfter {
+            [Sound(start: read - 300, airtime: 4_000), Sound(start: start, bytes: text($0))]
+        }
+        #expect(bulk >= read + 3_900, "\(bulk)")
+        // One that is refused, here as from the wrong side, counts as any sound.
+        let refused = try takenBackAfter { [Sound(start: start, bytes: text($0, id: 0x8001))] }
+        #expect(refused >= read + 5_200, "\(refused)")
     }
 
-    @Test("A text says whether it was sent without a turn")
-    func saysSo() throws {
-        let link = try flaggedLink(seed: 12, flags: CYRINX_SESSION_SPEAK_UP)
-        try #require(link.establish())
-        let node = role(link, CYRINX_SESSION_ROLE_RESPONDER)
-        let returns = { link.air.frames.filter { wireType($0.bytes) == 6 }.count }
-        let before = returns()
-        link.run(until: link.air.now + 60_000) { returns() > before + 1 }
-        link.run(until: link.air.now + 6_000) { false }
-        link.send(node, [1], reliable: true)
-        link.run(until: link.air.now + 60_000) { link.settled }
-        link.send(1 - node, [2], reliable: true)
-        link.run(until: link.air.now + 60_000) { link.settled }
-        let texts = link.air.frames.filter { wireType($0.bytes) == 11 }
-        #expect(texts.map(\.sender) == [node, 1 - node])
-        #expect(texts.map { $0.bytes[6] } == [3, 1])
-        #expect(link.claimed[node] == [[2]] && link.claimed[1 - node] == [[1]])
+    /// Texts both ways, with a beacon of a third device right after every turn lent.
+    @Test("A peer that answers is not talked over")
+    func aLivePeerKeepsItsTurn() throws {
+        for seed in testSeeds(10) {
+            let link = try flaggedLink(seed: seed, flags: CYRINX_SESSION_SPEAK_UP)
+            try #require(link.establish())
+            let node = role(link, CYRINX_SESSION_ROLE_INITIATOR)
+            let epoch = link.nodes[node].snapshot().epoch
+            let first = link.air.now
+            for number: UInt8 in 0..<4 {
+                link.send(node, [number], reliable: true)
+                link.send(1 - node, [number], reliable: true)
+            }
+            var beacons = 0
+            link.run(until: first + 200_000) {
+                let grants = link.air.frames.filter {
+                    $0.sender == node && $0.start >= first && wireType($0.bytes) == 4
+                }
+                if grants.count > beacons, let end = grants.last?.end {
+                    beacons = grants.count
+                    let heard = VirtualAir.Event.deliver([], epoch: epoch, airtime: 1_100)
+                    link.air.schedule(at: max(end, link.air.now) + 300, node: node, event: heard)
+                    let read = VirtualAir.Event.deliver(Self.beacon, epoch: epoch, airtime: 1_100)
+                    link.air.schedule(at: max(end, link.air.now) + 1_200, node: node, event: read)
+                }
+                return link.settled
+            }
+            #expect(link.settled && beacons > 1, "seed \(seed): \(beacons)")
+            #expect(link.nodes[node].snapshot().turns_reclaimed == 0, "seed \(seed)")
+            #expect(link.claimed == [0, 1].map { _ in (0..<4).map { [$0] } }, "seed \(seed)")
+        }
     }
 }

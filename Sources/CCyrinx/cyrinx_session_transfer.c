@@ -879,7 +879,6 @@ static uint32_t write_text(cyrinx_session_engine_t *session, const transfer_t *t
     announce.association = session->conn.association;
     announce.message_id = transfer->message_id;
     announce.reliable = (transfer->flags & CYRINX_SESSION_SEND_RELIABLE) != 0;
-    announce.unlent = session->conn.spoke_up;
     announce.length = transfer->length;
     size_t length = session_text_encode(&announce, outbound_bytes(session, transfer->slot),
                                         (uint16_t)session->service_id, out);
@@ -1534,8 +1533,8 @@ bool session_transfer_receive_control(cyrinx_session_engine_t *session, const ui
     session_ack_t ack;
     if (session_text_decode(data, length, (uint16_t)session->service_id, &announce)) {
         receive_text(session, &announce, data);
-        if (announce.unlent && announce.association == session->conn.association) {
-            session_connection_unlent(session);
+        if (session->conn.last_heard == session->now) { /* not refused */
+            session_connection_text_read(session);
         }
         return true;
     }

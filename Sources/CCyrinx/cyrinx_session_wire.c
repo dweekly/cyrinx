@@ -271,7 +271,7 @@ uint8_t session_block_decode(const uint8_t *data, session_block_t *out) {
  *   0  version | type 11
  *   1  association id, u24 (never 0)
  *   4  message id, u16 (low 15 bits never 0)
- *   6  flags: bit 0 reliable, bit 1 sent without a turn; others zero
+ *   6  flags: bit 0 reliable; others zero
  *   7  message length in bytes, u8 (never 0): exactly what is left
  *   8  the message
  *   8 + n  CRC-16 of the service id (u16, not sent) then every byte before it
@@ -281,8 +281,7 @@ size_t session_text_encode(const session_announce_t *announce, const uint8_t *me
     out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_TEXT);
     put24(out + 1, announce->association);
     put16(out + 4, announce->message_id);
-    out[6] = (uint8_t)((announce->reliable ? SESSION_TEXT_RELIABLE : 0u) |
-                       (announce->unlent ? SESSION_TEXT_UNLENT : 0u));
+    out[6] = announce->reliable ? 1u : 0u;
     out[7] = (uint8_t)announce->length;
     memcpy(out + SESSION_WIRE_TEXT_HEADER, message, announce->length);
     size_t end = SESSION_WIRE_TEXT_HEADER + (size_t)announce->length;
@@ -292,8 +291,7 @@ size_t session_text_encode(const session_announce_t *announce, const uint8_t *me
 
 bool session_text_decode(const uint8_t *data, size_t length, uint16_t service, session_announce_t *announce) {
     if (data == NULL || length <= SESSION_WIRE_TEXT_OVERHEAD ||
-        data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_TEXT) ||
-        (data[6] & ~(SESSION_TEXT_RELIABLE | SESSION_TEXT_UNLENT)) != 0 ||
+        data[0] != ((SESSION_WIRE_VERSION << 4) | SESSION_WIRE_TEXT) || (data[6] & ~1u) != 0 ||
         length != SESSION_WIRE_TEXT_OVERHEAD + (size_t)data[7] ||
         get16(data + length - 2) != service_crc16(service, data, length - 2)) {
         return false;
@@ -302,8 +300,7 @@ bool session_text_decode(const uint8_t *data, size_t length, uint16_t service, s
     memset(announce, 0, sizeof(*announce));
     announce->association = get24(data + 1);
     announce->message_id = get16(data + 4);
-    announce->reliable = (data[6] & SESSION_TEXT_RELIABLE) != 0;
-    announce->unlent = (data[6] & SESSION_TEXT_UNLENT) != 0;
+    announce->reliable = data[6] != 0;
     announce->length = data[7];
     announce->segment_bytes = data[7];
     cyrinx_sha256(data + SESSION_WIRE_TEXT_HEADER, announce->length, digest);

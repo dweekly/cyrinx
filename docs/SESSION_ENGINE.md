@@ -364,11 +364,12 @@ zero). Connection ids are unique within an epoch.
   after that sound, if that is later, but never past the lease's own limit above.
   So the host must report sound as soon as it senses it, as the live link does.
   A sound that turns out to be the beacon or the turn message of a third endpoint
-  counts no more than for speaking up (see above), except that the peer is left two
-  `lbt_guard_ticks` to begin an answer that waited for it to end. A short text marked
-  as sent without a turn shows that its sender had not read the grant when it began:
-  the turn is taken back at once, or two `lbt_guard_ticks` later if grant and text may
-  have crossed.
+  counts no more than for speaking up (see above), except that the peer is left half a
+  `turn_latency_ticks` to begin an answer that waited for it to end. This holds for the
+  first turn that goes unanswered; the next can end the connection, so there every
+  sound counts. When a short text of the peer's is read, the turn comes back after half a
+  `turn_latency_ticks` of silence: a peer that has the turn sends something right behind
+  its text, at least the return, so one that falls silent never got the grant.
   The two may now speak at once here too, because a responder can have been held up.
   The usual repeats then apply, but a best-effort message may be lost. Some rules
   keep the rest as it was:

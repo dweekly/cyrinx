@@ -1157,6 +1157,9 @@ void session_connection_stranger(cyrinx_session_engine_t *session, uint32_t send
     if (moment == NULL || sender == conn->peer_wire_id) {
         return;
     }
+    if (moment == &conn->reclaim_at && conn->unanswered > 0) {
+        return; /* taking back a second one can end the connection (peer_restarted) */
+    }
     uint32_t i = 0;
     while (i < conn->puts && session->now - conn->put_off[i].at > airtime) {
         i++;
@@ -1166,26 +1169,26 @@ void session_connection_stranger(cyrinx_session_engine_t *session, uint32_t send
     }
     uint64_t back = conn->put_off[i].before;
     if (moment == &conn->reclaim_at) {
-        uint64_t held_up = session_add_ticks(session->now, 2u * session->lbt_guard_ticks);
+        uint64_t held_up = session_add_ticks(session->now, session->turn_latency_ticks / 2u);
         back = back > held_up ? back : held_up;
     }
     *moment = back < *moment ? back : *moment;
     conn->puts = i;
 }
 
-/* The peer sent a text without a turn, so it had not read a grant of ours when it
- * began: one still out is lost. Unless the two crossed: then it goes on right after its
- * text, and is left the time to begin. */
-void session_connection_unlent(cyrinx_session_engine_t *session) {
+/* The peer's text was read. One that has the turn sends its next frame, or the return,
+ * right behind it. So silence now means that it never got the turn. */
+void session_connection_text_read(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     uint64_t *moment = silence_ends(session);
     if (moment != &conn->reclaim_at) {
         return;
     }
-    uint64_t begin = 2u * session->lbt_guard_ticks;
-    bool crossed = session->now < session_add_ticks(conn->lent_at, session->text_airtime_ticks + begin);
-    uint64_t back = crossed ? session_add_ticks(session->now, begin) : session->now;
-    *moment = back < *moment ? back : *moment;
+    /* From the end of any sound still on: that frame may have been noticed before this text was read. */
+    uint64_t begun =
+        session_add_ticks(session->busy_until > session->now ? session->busy_until : session->now,
+                          session->turn_latency_ticks / 2u);
+    *moment = begun < *moment ? begun : *moment;
     conn->puts = 0;
 }
 
@@ -1421,7 +1424,6 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
          * latency) and its return ends inside the lease; the return is
          * decoded here by one more latency bound. Reclaiming earlier would
          * supersede a return still on its way. */
-        conn->lent_at = session->now;
         conn->reclaim_by = session_add_ticks(
             session->now, session_add_ticks(conn->granted_lease, 2u * session->turn_latency_ticks + 1u));
         conn->reclaim_at = conn->reclaim_by;
