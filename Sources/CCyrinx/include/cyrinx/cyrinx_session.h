@@ -133,7 +133,8 @@ typedef struct cyrinx_session_allocator {
  * and then speak at once; what is lost that way goes again only as after any
  * other loss, so a best-effort message does not. The initiator also
  * takes most turns back early when it hears no answer, so a host must report
- * sound it senses but cannot read yet, as an empty CONTROL_RECEIVED (docs/SESSION_ENGINE.md, "Speaking up"). */
+ * sound it senses but cannot read yet, as an empty CONTROL_RECEIVED
+ * (docs/SESSION_ENGINE.md, "Speaking up"). */
 #define CYRINX_SESSION_SPEAK_UP 2u
 /* Send a receipt, a short text and the change of turn in one control frame
  * where they fit (docs/SESSION_MESSAGES.md, "Bundles"). Needs short texts, and
@@ -241,7 +242,7 @@ typedef enum {
      * decoded message; arg0: its airtime in ticks, 0 if unknown. 0 bytes mark
      * the channel busy; with an airtime they also say that a sound is coming in
      * which cannot be read yet, and with SPEAK_UP nothing new is then started
-     * on a connection until it is read or that airtime is over. */
+     * on a connection until some frame is read or that airtime is over. */
     CYRINX_SESSION_INPUT_CONTROL_RECEIVED = 11,
     /* TX_DONE: epoch + token of a TX_CONTROL or TX_BULK; status. */
     CYRINX_SESSION_INPUT_TX_DONE = 12,

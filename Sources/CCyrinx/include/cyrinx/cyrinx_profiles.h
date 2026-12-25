@@ -174,7 +174,8 @@ typedef enum {
      * at which all pilots add in phase. A two-input frame still missing blocks
      * is decoded again from the second input alone, and blocks valid there are
      * added when the two decodes started at about the same place and agree on
-     * every block that both read. */
+     * every block that both read, of which there has to be one unless the first
+     * read none. */
     CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 = 1,
     /* Experimental: no profile names it, and its results may change between
      * releases. The clock-corrected receiver first. A frame it leaves

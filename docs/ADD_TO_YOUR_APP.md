@@ -117,6 +117,8 @@ import Foundation
 
 func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
     var partner: SoundMessenger.Connection?  // the one connection that this swap belongs to
+    var delivered = false
+    var received = false
     try await messenger.start()
     for await event in messenger.events {
         switch event {
@@ -129,8 +131,12 @@ func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
             }
         case .received(let message, let connection) where connection == partner:
             print("Received \(message.count) bytes")  // check them, then ask the person
+            received = true
+            if delivered { await messenger.stop() }  // both cards are across
         case .sent(_, let outcome):
             print("My card: \(outcome)")
+            delivered = outcome == .delivered
+            if received || !delivered { await messenger.stop() }
         case .disconnected(let connection) where connection == partner:
             await messenger.stop()  // the next device may be somebody else's: let the person decide
         case .failed(let failure):
@@ -151,7 +157,8 @@ Task {
 }
 ```
 
-The loop ends when the messenger has stopped, by your button, by itself, or because the other device left.
+The loop ends when the messenger has stopped: after the swap, by your button, by itself, or because the other device
+left.
 
 **4. Look at how each message ended.** Every message that `send` accepts gets exactly one outcome:
 
@@ -238,6 +245,8 @@ import com.dweekly.cyrinx.messaging.SoundMessenger
 
 suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray) {
     var partner: SoundMessenger.Connection? = null // the one connection that this swap belongs to
+    var delivered = false
+    var received = false
     try {
         messenger.start()
         messenger.events.collect { event ->
@@ -253,8 +262,14 @@ suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray) {
                 }
                 is SoundMessenger.Event.Received -> if (event.from == partner) {
                     println("Received ${event.message.size} bytes") // check them, then ask the person
+                    received = true
+                    if (delivered) messenger.stop() // both cards are across
                 }
-                is SoundMessenger.Event.Sent -> println("My card: ${event.outcome}")
+                is SoundMessenger.Event.Sent -> {
+                    println("My card: ${event.outcome}")
+                    delivered = event.outcome == SoundMessenger.Outcome.Delivered
+                    if (received || !delivered) messenger.stop()
+                }
                 is SoundMessenger.Event.Disconnected ->
                     if (event.connection == partner) messenger.stop() // let the person decide what next
                 is SoundMessenger.Event.Failed -> println("Stopped by itself: ${event.failure}")
@@ -270,11 +285,12 @@ suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray) {
 Messages end in the same four ways as on a Mac.
 
 **5. Call it, and stop when your app leaves the screen,** because Android then takes the microphone away. This
-activity asks for the microphone, swaps cards and stops:
+code asks for the microphone, runs one swap at a time and stops:
 
 ```kotlin
 import android.Manifest.permission.RECORD_AUDIO
 import android.app.Activity
+import android.content.Context
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import com.dweekly.cyrinx.messaging.SoundMessenger
 import kotlinx.coroutines.CoroutineScope
@@ -282,40 +298,56 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-class SwapActivity : Activity() {
-    // Not tied to the screen, so that stopping can finish after the person has left it.
+/** The one swap of the app. It outlives a screen, which Android replaces when the phone is turned. */
+object CardSwap {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var messenger: SoundMessenger? = null
-    private val myCard = "MYAPP1 Sam Example, sam@example.com".toByteArray() // begins with a mark of your own
 
-    /** Call this from your button. */
-    fun swap() {
-        if (checkSelfPermission(RECORD_AUDIO) != PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(RECORD_AUDIO), 1) // the answer arrives below
-            return
-        }
-        if (messenger != null) return // still running, or still stopping
-        val current = SoundMessenger(this)
+    /** Does nothing while a swap is running or still stopping. */
+    @Synchronized
+    fun start(context: Context, myCard: ByteArray) {
+        if (messenger != null) return
+        val current = SoundMessenger(context)
         messenger = current
         scope.launch {
             try {
                 swapCards(current, myCard)
             } catch (e: SoundMessenger.StartException) {
                 println(e.message) // the microphone is not allowed, or cannot be opened
+            } catch (e: SoundMessenger.SendException) {
+                println(e.message) // for example, the card is too long
             } finally {
-                runOnUiThread { messenger = null }
+                synchronized(CardSwap) { messenger = null }
             }
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        messenger?.let { scope.launch { it.stop() } }
+    }
+}
+
+class SwapActivity : Activity() {
+    private val microphoneRequest = 1
+
+    /** Call this from your button, and `CardSwap.stop()` from another. */
+    fun swap() {
+        if (checkSelfPermission(RECORD_AUDIO) == PERMISSION_GRANTED) {
+            CardSwap.start(this, "MYAPP1 Sam Example, sam@example.com".toByteArray()) // starts with your own mark
+        } else {
+            requestPermissions(arrayOf(RECORD_AUDIO), microphoneRequest) // the answer arrives below
         }
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
-        if (results.firstOrNull() == PERMISSION_GRANTED) swap()
+        if (code == microphoneRequest && results.firstOrNull() == PERMISSION_GRANTED) swap()
     }
 
     override fun onStop() {
         super.onStop()
-        messenger?.let { scope.launch { it.stop() } }
+        CardSwap.stop()
     }
 }
 ```
