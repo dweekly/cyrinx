@@ -85,6 +85,25 @@ import Testing
         #expect(zip(before, after).allSatisfy { $0 == $1 || ($0 == 0 && $1 == 2) })
     }
 
+    /// The same short message twice, too noisy on the first microphone, and the second time also clean on the
+    /// other one, a little later. Adding up reads it first, but only the clean copy says that it was sent now.
+    @Test func aCleanCopyIsReportedAfterOneThatWasAddedUp() throws {
+        let profile = try #require(SRX.profile(17))
+        let payload = C3V2.varied(3 * 256, seed: 3)
+        let clean = try #require(C3V2.encode(profile, payload: payload))
+        var addedFirst = 0
+        for seed in UInt64(1)...6 {
+            let air = try Self.noisy([(profile, payload), (profile, payload)], noise: Self.loud, seed: seed)
+            var second = [Float](repeating: 0, count: air.count)
+            let from = 9_000 + clean.count + 9_600 + 9_000
+            second.replaceSubrange(from..<(from + clean.count), with: clean)
+            let frames = try Shapes.listen([profile], air, second: second, addCopies: true).frames
+            addedFirst += frames.contains { $0.validity.contains(2) } ? 1 : 0
+            #expect(frames.contains { $0.validity == [1, 1, 1] }, "\(frames.map(\.validity)), seed \(seed)")
+        }
+        #expect(addedFirst > 0, "the noise is meant to leave some to be added up")
+    }
+
     /// Frames of different blocks, with an echo that is tried as a frame of its own, are read as without it.
     @Test func differentBlocksAreNotAddedUp() throws {
         let profile = try #require(SRX.profile(14))

@@ -236,7 +236,8 @@ checks the finished message once more. So this is for callers that go by a
 block's header, as the session engine does. A block read this way has validity 2
 instead of 1, and the live link does not ask it whether the frame was its own.
 A sound that is found twice, for example by its echo, is not added to itself,
-and what was heard over 60 seconds ago is dropped. A block that was read never
+and what has had no copy for 60 seconds is no longer used. A copy that is read
+by itself later is reported even if nothing else about it is new. A block that was read never
 changes.
 
 One valid block names the profile, so the profiles must be ones that cannot be
