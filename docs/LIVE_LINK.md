@@ -217,7 +217,7 @@ sound, the channel is held for the short one's length at first and then a little
 time, because the start does not say which of the two it is.
 
 **The dense data sound between phones.** Such a link listens for profile 16 as well, which
-has profile 14's band and length but 47 blocks where that has 11. A link that sends
+has profile 14's band but 47 blocks where that has 11, and lasts 4.48 s instead of 4.22. A link that sends
 profile 14 sends what does not fit in one of those in profile 16, but only
 
 - to a peer that said, when they connected, that it reads that sound;
