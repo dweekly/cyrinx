@@ -154,3 +154,17 @@ def test_a_conversation_gets_past_sudden_sounds():
     calm, loud = (conversation.converse(core(), room, 4, texts=6, sizes=(), knocks=k)[0] for k in (0.0, 4.0))
     assert all(m["confirmed"] for m in loud["messages"]) and loud["wrong"] == 0
     assert loud["ended"] > calm["ended"]
+
+
+def test_devices_colour_what_the_other_phone_hears_and_keep_its_loudness():
+    room, reference = replace(room_for(4), ppm=0.0, snr_db=80.0), np.random.default_rng(1).normal(size=2 * SR)
+    heard = {}
+    for devices in (None, conversation.MEASURED):
+        air = conversation.Air(room, reference, 5, devices=devices)
+        air.played[0, :len(reference)] = reference
+        heard[devices] = np.concatenate([_advance(air)[1][:, 0] / air.scale[1] for _ in range(12)])
+    flat, coloured = heard.values()
+    pair = air.pairs[0]
+    np.testing.assert_allclose(air.sent[0, :SR], rooms.fftconvolve(reference, pair)[:SR], atol=1e-9)
+    assert rooms.band_power(coloured) == pytest.approx(rooms.band_power(flat), rel=0.1)
+    assert np.std(coloured - flat) > 0.3 * np.std(flat)
