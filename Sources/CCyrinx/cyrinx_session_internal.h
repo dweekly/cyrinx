@@ -180,7 +180,7 @@ typedef struct session_connection {
     uint64_t close_after;       /* no CLOSE before this tick: our last acknowledgement may be decoding */
     /* A message was completed at this tick, the last one seen. */
     uint64_t reply_from;
-    uint64_t reply_until;       /* the application may be about to answer it (session_connection_await_reply) */
+    uint64_t reply_until;       /* the application may be about to answer it (awaiting_reply) */
     uint32_t replies_missed;    /* so many times in a row it did not */
     uint64_t hold_until;        /* no turn transmission before this tick; a responder's message may go */
     uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
