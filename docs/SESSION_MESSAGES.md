@@ -412,7 +412,7 @@ Receiving:
   answer before it sends the receipt: 4/3 of the turn guard, 0.2 s on the live link, or until a message is
   queued. The time begins at the first input or timer after the message was handed over, because a host that was
   busy decoding has a clock that is behind until then. Then both go in one sound. It does not wait when too
-  little of its turn is left for the answer. After two messages without an answer it no longer waits, until the
+  little of its turn is left for the answer. After two messages without an answer it no longer waits for one, until the
   application sends something. SIMULATED: a short answer to 10,800 bytes arrives 6.5 s after sending, before that
   after 8.1 to 8.6; without an answer the receipt comes up to 0.06 s later. Two phones took 0.03 to 0.09 s to
   check and unpack a picture.
@@ -420,6 +420,8 @@ Receiving:
   turn: applications often send the next message then, such as a picture after a greeting. SIMULATED, a picture of
   5,078 bytes asked for 0.15 s after the greeting was confirmed is itself confirmed after 6.0 s from the phone that
   was called and 6.7 s from the other one, before that 8.2 and 7.9 s, because the turn had just gone back.
+- It waits as long after connecting, for the application's first message. Each of the three cases counts its own
+  misses.
 - When every segment is held, the SHA-256 prefix of the whole message is
   checked (`failed`, `INTEGRITY` if wrong); then a free mailbox slot takes a
   copy (`failed`, `MAILBOX_FULL` if none); only then is the transfer

@@ -59,6 +59,28 @@ struct CyrinxLinkReplyTests {
         #expect(waits[0] < 24_000, "\(waits)")
     }
 
+    /// Nothing followed the greeting, and the first picture got no answer. That is one miss of each kind, not two.
+    @Test(
+        "One picture without an answer after a greeting does not end the wait for answers", arguments: [0, 1])
+    func missesOfEachKind(sender: Int) throws {
+        let pair = try connected()
+        let (own, other) = sender == 0 ? (pair.a, pair.b) : (pair.b, pair.a)
+        other.send(Array(repeating: 1, count: 90))
+        try #require(pair.run(seconds: 30) { ended(other, CYRINX_LINK_DIRECTION_OUTBOUND) == 1 })
+        pair.run(seconds: 5) { false }
+        for picture in 1...2 {
+            own.send((0..<2_500).map { UInt8(truncatingIfNeeded: $0 &+ picture) })
+            try #require(pair.run(seconds: 30) { ended(other, CYRINX_LINK_DIRECTION_INBOUND) == picture })
+            if picture == 1 { pair.run(seconds: 8) { false } }
+        }
+        let arrived = pair.position
+        pair.run(seconds: 0.1) { false }
+        other.send([1, 2, 3])
+        try #require(pair.run(seconds: 30) { ended(own, CYRINX_LINK_DIRECTION_INBOUND) == 2 })
+        let since = pair.sounds.filter { $0.from >= arrived }
+        #expect(since.count == 1 && since.first?.end == 1 - sender, "\(since)")
+    }
+
     /// Each application sends a greeting as soon as it is connected, and one of them a picture once its greeting
     /// is confirmed.
     @Test(

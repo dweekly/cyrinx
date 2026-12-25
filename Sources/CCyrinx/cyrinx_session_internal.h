@@ -157,6 +157,10 @@ typedef struct session_messages {
  * of the engine come out of it. */
 #define SESSION_ACCEPT_ROOM_TICKS 512u
 
+/* What an application is given a moment for: to answer a message, to send the next one after an outcome, or
+ * the first one after connecting. */
+enum { SESSION_REPLY_ANSWER, SESSION_REPLY_NEXT, SESSION_REPLY_FIRST, SESSION_REPLY_KINDS };
+
 typedef struct session_connection {
     uint64_t id; /* 0 when none this epoch */
     uint32_t state;
@@ -183,11 +187,11 @@ typedef struct session_connection {
     uint64_t last_request_done; /* TX_DONE of the latest request, 0 when none */
     uint64_t deadline;          /* responder establishing, or closing: give up at this tick */
     uint64_t close_after;       /* no CLOSE before this tick: our last acknowledgement may be decoding */
-    /* A message was completed at this tick, the last one seen. */
+    /* The wait for the application began at this tick, by a clock that may be behind. */
     uint64_t reply_from;
-    uint64_t reply_until;       /* the application may be about to answer it (awaiting_reply) */
-    uint32_t replies_missed;    /* so many times in a row it did not */
-    bool reply_first;           /* the wait goes on since the connection opened */
+    uint64_t reply_until; /* the application may be about to answer it (awaiting_reply) */
+    uint32_t reply_kind;  /* what it may be about to say, SESSION_REPLY_... */
+    uint32_t replies_missed[SESSION_REPLY_KINDS]; /* so many times in a row it did not */
     uint64_t hold_until;        /* no turn transmission before this tick; a responder's message may go */
     uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
     bool peer_reads_short;      /* it said so in its request or acceptance, */
@@ -497,7 +501,7 @@ bool session_connection_confirmable(const cyrinx_session_engine_t *session);
 void session_connection_confirm(cyrinx_session_engine_t *session);
 /* The peer's message was announced: in the initiator's own turn its frames may follow. */
 void session_connection_announced(cyrinx_session_engine_t *session);
-/* A data frame was read, with all that is in it. */
+/* A frame was read, with all that is in it: the application may be about to say something. */
 void session_connection_await_reply(cyrinx_session_engine_t *session);
 /* A frame of it was read, and more of it may follow, or not. */
 void session_connection_frame_read(cyrinx_session_engine_t *session, bool more);

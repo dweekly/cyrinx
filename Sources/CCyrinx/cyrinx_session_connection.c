@@ -627,23 +627,25 @@ static uint64_t first_moment(const cyrinx_session_engine_t *session) {
  * later. So wait for it a little: a phone took up to 0.11 s to check and unpack a picture, and with the live
  * link's guard this is 0.2 s. The same when the frame brought the outcome of a message of ours: the next one
  * may follow, such as a picture after a greeting; and when the connection opened, for the first one. It ends
- * as soon as a message is waiting. An application that did not answer twice in a row, when the connection
- * opened not counted, is not waited for again until it sends something. */
+ * as soon as a message is waiting. One that did not answer, or did not send a next one, twice in a row is
+ * not waited for in that case again until it sends something. */
 #define REPLIES_MISSED_MAX 2u
-static void await_message(cyrinx_session_engine_t *session, bool first) {
+static void await_message(cyrinx_session_engine_t *session, uint32_t kind) {
     session_connection_t *conn = &session->conn;
     if (conn->turn == CYRINX_SESSION_TURN_LOCAL && !conn->spoke_up &&
         (session->association_flags & CYRINX_SESSION_BUNDLE) != 0 &&
-        conn->replies_missed < REPLIES_MISSED_MAX && !conn->close_pending) {
+        conn->replies_missed[kind] < REPLIES_MISSED_MAX && !conn->close_pending) {
         conn->reply_from = session->now;
         conn->reply_until = session_add_ticks(session->now, 1u);
-        conn->reply_first = first;
+        conn->reply_kind = kind;
     }
 }
 
 void session_connection_await_reply(cyrinx_session_engine_t *session) {
-    if (session_transfer_delivered(session) || session_transfer_judged(session)) {
-        await_message(session, false);
+    if (session_transfer_delivered(session)) {
+        await_message(session, SESSION_REPLY_ANSWER);
+    } else if (session_transfer_judged(session)) {
+        await_message(session, SESSION_REPLY_NEXT);
     }
 }
 
@@ -671,7 +673,8 @@ static bool awaiting_reply(cyrinx_session_engine_t *session) {
     if (!answered && !conn->close_pending && room && session->now < conn->reply_until) {
         return true;
     }
-    conn->replies_missed = answered ? 0u : conn->replies_missed + (room && !conn->reply_first ? 1u : 0u);
+    uint32_t *missed = &conn->replies_missed[conn->reply_kind];
+    *missed = answered ? 0u : *missed + (room ? 1u : 0u);
     conn->reply_from = 0;
     conn->reply_until = 0;
     return false;
@@ -719,7 +722,7 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
     /* A message may go before the responder ever held a turn: its
      * announcement confirms the association as a grant would. */
     set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
-    await_message(session, true);
+    await_message(session, SESSION_REPLY_FIRST);
     session_transfer_turn_started(session);
 }
 
@@ -895,7 +898,7 @@ void session_connection_confirm(cyrinx_session_engine_t *session) {
         conn->hold_until = session_add_ticks(session->now, first_moment(session));
     }
     set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
-    await_message(session, true);
+    await_message(session, SESSION_REPLY_FIRST);
 }
 
 /* Two others connect to each other, so the device that was heard is not our peer looking for us. */

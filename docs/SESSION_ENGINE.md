@@ -334,10 +334,13 @@ zero). Connection ids are unique within an epoch.
   `idle_poll_ticks`.
 - **A moment for the application.** It learns of a connection, or of the receipt
   (or refusal) for its message, when the engine does, and may send something at that very
-  moment. So a responder with nothing to send holds its first transmission after
-  the acceptance (where bundles are on), and the return of a turn that came with a
-  receipt, for `lbt_guard_ticks`. A message given to it meanwhile goes at once, in
-  that turn. An acknowledgement it owes is not held back after a receipt.
+  moment. So where bundles are on, an endpoint that has the turn and nothing to send holds its
+  first transmission after connecting, after an outcome of its own message and after
+  a message it received in data frames, for 4/3 of `lbt_guard_ticks`, an acknowledgement it owes
+  included. The time begins at the first input or timer after the event, as a host that was busy decoding has a
+  clock that is behind. A message given to it meanwhile goes at once, in that turn. After two such
+  events of one kind that brought no message it no longer waits for that kind, until the application sends
+  something ([SESSION_MESSAGES.md](SESSION_MESSAGES.md#rules)).
 - **Speaking up.** Off by default. `CYRINX_SESSION_SPEAK_UP`, which needs short
   texts, governs what this endpoint does; nothing is negotiated, so set it on
   both. After a return that said nothing is waiting, a
