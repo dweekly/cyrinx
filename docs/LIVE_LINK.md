@@ -228,6 +228,11 @@ and a Moto G lying still in one garage: 15.2 to 16.3 dB in both directions, all 
 about 800 sounds; neighbouring ones were within 0.1 dB on the Moto G and 0.9 dB on the Pixel,
 so the Pixel may now and then choose the slower sound.
 
+SIMULATED, 20 other rooms, from sending to the receipt, before this sound and with it. Phones lying still:
+10,800 bytes 20.4 and 12.5 s on average (median 20.7 and 7.8; 27 of 40 faster, 6 slower, by about 3 s), 5,000
+bytes 11.6 and 10.0 s. Phones held in the hand: no clear difference (10,800 bytes 34.7 and 33.8 s, 33 and 32 of 40
+confirmed within two minutes). Not yet measured with real phones over the live link.
+
 **The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
 does, and listens for profile 14 uses that one towards such a peer for messages that fit in
 it (2,728 bytes), and for the rest of a message after its own sound brought little
