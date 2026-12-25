@@ -231,6 +231,23 @@ struct SoundMessengerLifecycleTests {
         #expect(events == [.failed(.soundStopped("unplugged")), .stopped])
     }
 
+    @Test("A messenger whose events nobody reads ends, and says why after them")
+    func eventsNotRead() async throws {
+        let queue = EventQueue()
+        let sound = ScriptedSound()
+        let messenger = SoundMessenger(configuration: .init(), sound: sound, queue: queue)
+        try await messenger.start()
+        let event = SoundMessenger.Event.peerFound(.init(id: 1))
+        for _ in 0..<SoundMessenger.maxUnreadEvents { queue.add(event) }
+        #expect(await messenger.update())
+        queue.add(event)
+        #expect(await messenger.update() == false)
+        #expect(sound.detached == 1)
+        let events = await Reader(messenger).task.value
+        #expect(events.count == SoundMessenger.maxUnreadEvents + 3)
+        #expect(events.suffix(3) == [event, .failed(.eventsNotRead), .stopped])
+    }
+
     @Test("A refused microphone leaves the messenger ready for another try")
     func refusedMicrophone() async throws {
         let sound = ScriptedSound()
