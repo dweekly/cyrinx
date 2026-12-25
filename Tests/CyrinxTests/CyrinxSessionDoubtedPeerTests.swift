@@ -95,6 +95,81 @@ struct CyrinxSessionDoubtedPeerTests {
         #expect(Self.questions(link, node, since: from).count <= 6, "one more for each idle poll")
     }
 
+    /// They may have been lost by chance, and were no reason for doubt when they were lent.
+    @Test("Turns lent before the new device was heard are not questions", arguments: [1, 2])
+    func turnsBeforeTheDoubt(turns: Int) throws {
+        let (link, node) = try Self.idle(initiator: true, seed: 1, poll: 12_000)
+        link.air.dropFrame = { sender, _, _ in sender != node }
+        let from = link.air.now
+        func lent() -> [VirtualAir.Frame] { Self.questions(link, node, since: from) }
+        link.run(until: from + 60_000) { lent().count == turns && lent()[turns - 1].end < link.air.now }
+        try #require(lent().count == turns)
+        let heard = link.air.now
+        Self.beacons(link, to: node, count: 10)
+        link.run(until: heard + 100_000) { link.nodes[node].snapshot().connection.state != Self.active }
+        let asked = Self.questions(link, node, since: heard).count
+        #expect(asked == 3, "asked \(asked) times")
+    }
+
+    /// The peer did not read the last grants, so it asks under the number of an earlier one. The initiator
+    /// threw that away before, and gave up a peer that it had heard.
+    @Test("A question under an old number is answered", arguments: (4..<24).map { UInt64($0) * 1_000 })
+    func anOldNumber(delay: UInt64) throws {
+        let (link, node) = try Self.idle(initiator: true, seed: 1)
+        var question = try #require(link.air.frames.last).bytes  // the return of the last grant it read
+        question[1] = 1  // it asks for a turn
+        link.air.dropFrame = { sender, _, _ in sender != node }  // nothing else of it is heard
+        let asked = link.air.now + delay
+        Self.beacons(link, to: node, count: 8)
+        let epoch = link.nodes[node].snapshot().epoch
+        link.air.schedule(
+            at: asked, node: node, event: .deliver(question.recrc(), epoch: epoch, airtime: 1_130))
+        link.run(until: asked + 1_000)
+        let own = link.air.frames.filter { $0.sender == node }
+        // Not when a grant is on the air or ended so late that the peer may not have read it before it asked.
+        if !own.contains(where: { $0.start < asked && $0.end + 2_000 >= asked }) {
+            #expect(own.last?.start == asked)
+        }
+        // Three questions without an answer would have ended it by now.
+        link.run(until: asked - delay + 28_000)
+        #expect(link.nodes[node].snapshot().connection.state == Self.active)
+    }
+
+    /// So long after the last sound of the peer that one more turn without an answer would end the
+    /// connection, even without further questions. The question's own turn must not be that one.
+    /// `beacon` is when the new device is first heard after that, `question` when the question is, and
+    /// `request` when another device asks to connect to the new one, which ends the doubt.
+    @Test(
+        "A question late in a long silence saves the connection",
+        arguments: [
+            (beacon: 0, question: 1_000, request: nil), (0, 4_000, nil), (0, 6_000, nil), (0, 9_000, nil),
+            (0, 4_300, 1_000), (0, 6_000, 4_000), (2_000, 0, nil), (4_000, 0, nil),
+        ] as [(beacon: UInt64, question: UInt64, request: UInt64?)])
+    func aLateQuestion(beacon: UInt64, question at: UInt64, request: UInt64?) throws {
+        let (link, node) = try Self.idle(initiator: true, seed: 1)
+        var question = try #require(link.air.frames.last).bytes
+        question[1] = 1
+        link.air.dropFrame = { sender, _, _ in sender != node }
+        link.run(until: link.air.now + 64_000)  // past lease, answer, poll and airtime
+        #expect(link.nodes[node].snapshot().connection.state == Self.active)
+        let from = link.air.now
+        let epoch = link.nodes[node].snapshot().epoch
+        func hear(_ bytes: [UInt8], at tick: UInt64) {
+            link.air.schedule(
+                at: from + 1 + tick, node: node, event: .deliver(bytes, epoch: epoch, airtime: 1_100))
+        }
+        hear(question.recrc(), at: at)
+        for index in 0..<3 {
+            hear(makeBeacon(sender: Self.stranger, nonce: 9, flags: 1), at: beacon + UInt64(index) * 5_000)
+        }
+        if let request {
+            hear(makeAssociation(request: true, sender: 0x55, target: Self.stranger, tag: 9), at: request)
+        }
+        link.run(until: from + at + 14_000)
+        #expect(link.nodes[node].snapshot().connection.state == Self.active)
+        #expect(Self.questions(link, node, since: from + at).count >= 1)
+    }
+
     @Test("When both hear the device, only the initiator asks")
     func bothHearIt() throws {
         let (link, node) = try Self.idle(initiator: true, seed: 1)
