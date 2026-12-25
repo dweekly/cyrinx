@@ -1142,8 +1142,9 @@ static int echo_open(echo_work *q, echo_ear *e) {
 }
 
 /* The other view, with the direct sound held in place, and where each of the two does best to start. This
- * takes as long as ten rounds or more. */
-static void echo_rank(echo_work *q, echo_ear *e) {
+ * takes as long as ten rounds or more. With `like`, the first microphone's, a second one starts where that
+ * does best instead: it hears the same movement. That is a little worse. */
+static void echo_rank(echo_work *q, echo_ear *e, const echo_ear *like) {
     const echo_room *m = &q->room;
     double slide[ECHO_SYMBOLS] = {0.0}, move[ECHO_SYMBOLS];
     for (int wide = 1; wide >= 0; --wide) {
@@ -1154,6 +1155,12 @@ static void echo_rank(echo_work *q, echo_ear *e) {
     }
     if (echo_look(q, &e->view[0], e->top) != 0)
         e->view[0] = e->view[1];
+    if (like != NULL) {
+        for (int i = 0; i < 2; ++i)
+            e->view[i].share = like->view[i].share, e->view[i].speed = like->view[i].speed;
+        e->better = like->better;
+        return;
+    }
     for (int i = 0; i < 2; ++i) {
         echo_view *v = &e->view[i];
         v->score = INFINITY;
@@ -1171,9 +1178,16 @@ static void echo_rank(echo_work *q, echo_ear *e) {
     e->better = e->view[1].score < e->view[0].score;
 }
 
-/* The rounds. payload and valid hold what the first receiver verified. Returns blocks valid. */
+/* Whether round r tries other speeds before it estimates the channel. */
+static int echo_retunes(int r) {
+    return r == 1 || r == 3 || r == 7 || r == 13;
+}
+
+/* The rounds. payload and valid hold what the first receiver verified. Does not begin
+ * a search or a round that would take it past `most` solutions of the channel, except that trying speeds can
+ * take a few more. Returns blocks valid. */
 static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, uint8_t *payload,
-                      uint8_t *valid, cyrinx_echo_report *report) {
+                      uint8_t *valid, double most, cyrinx_echo_report *report) {
     echo_room *m = &q->room;
     const cyrinx_bulk_geometry *g = code->g;
     const int S = m->S, n = m->n, every = q->cfg->pilot_every, cap = g->cap;
@@ -1220,6 +1234,8 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
      * started again. Blocks once valid stay, and their bits are known from then on. */
     int stop = 0, failed = 0; /* rounds of a quick start that failed */
     for (int t = 0; t < ECHO_STARTS && ears > 0 && total < g->n_blocks && !stop; ++t) {
+        if (t > 0 && m->solves + (t == 1 ? ECHO_NOISES * ECHO_SPEEDS : 0) + 6 * ears > most)
+            break; /* no time for a search, or for the first round: three estimates, of two solutions each */
         double doubt[ECHO_ROUNDS + 1] = {INFINITY};
         int gained = 0; /* the round that brought the last new block */
         ++report->starts;
@@ -1233,14 +1249,14 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
                 for (int k = 0; k < n; k += every)
                     q->hide[(size_t)s * n + k] = echo_uniform(&rng) < 0.2;
             for (int i = 0; i < ears; ++i)
-                echo_rank(q, &ear[i]);
+                echo_rank(q, &ear[i], i > 0 && most < INFINITY ? &ear[0] : NULL);
         }
         for (int i = 0; i < ears; ++i) {
             const int view = t == 2 ? !ear[i].better : ear[i].better, best = ear[i].view[view].speed;
             echo_take(q, &ear[i], view, t < 3 ? best : t == 3 ? (best < 4 ? 5 : 2) : (best < 4 ? 7 : 4));
         }
         for (int r = 0;; ++r) {
-            const int retune = r == 1 || r == 3 || r == 7 || r == 13;
+            const int retune = echo_retunes(r);
             if (retune) /* now that data points can be predicted too */
                 for (size_t i = 2 * (size_t)n; i < size; ++i)
                     q->hide[i] = q->spread[i] < 0.1 && echo_uniform(&rng) < 0.15;
@@ -1261,7 +1277,8 @@ static int echo_frame(echo_work *q, echo_code *code, echo_ear *ear, int ears, ui
             const int fresh = echo_check(code, plain, payload, valid);
             total += fresh;
             const int spent = report->rounds - failed;
-            stop = spent >= ECHO_ROUNDS || (total == 0 && spent >= ECHO_FIRST);
+            stop = spent >= ECHO_ROUNDS || (total == 0 && spent >= ECHO_FIRST) ||
+                   m->solves + (echo_retunes(r + 1) ? 5 : 2) * ears > most;
             if (total == g->n_blocks || stop || (t == 0 && total == 0 && r + 1 == ECHO_QUICK))
                 break;
             if (fresh) {
@@ -1303,7 +1320,7 @@ static float *echo_copy(echo_arena *a, const float *x, size_t len) {
 
 static int echo_run(const cyrinx_bulk_config *cfg, const cyrinx_bulk_geometry *g, uint32_t scrambler,
                     const float *const rx[2], const size_t rx_len[2], uint8_t *payload, uint8_t *valid,
-                    cyrinx_echo_report *report) {
+                    double work, cyrinx_echo_report *report) {
     const int S = cfg->n_sym + 2, n = g->n_used, N = cfg->nfft, lanes = (S + 8) / 8 * 8;
     const size_t size = (size_t)S * n, taps = (size_t)N * lanes, bins = (size_t)n * lanes;
     int total = report->shipped;
@@ -1363,7 +1380,8 @@ static int echo_run(const cyrinx_bulk_config *cfg, const cyrinx_bulk_geometry *g
     }
     for (size_t i = 2 * (size_t)n; i < size; ++i) /* nothing is known of a data point; pilots are below */
         q.spread[i] = (i % (size_t)n) % (size_t)cfg->pilot_every == 0 ? 0.0 : 1.0;
-    total = echo_frame(&q, &code, ear, ears, payload, valid, report);
+    const double most = work > 0.0 ? work / ((double)S * N) : INFINITY;
+    total = echo_frame(&q, &code, ear, ears, payload, valid, most, report);
 done:
     report->solves = m->solves;
     if (m->forward != NULL)
@@ -1376,6 +1394,25 @@ done:
     return total;
 }
 
+int cyrinx_internal_bulk_follow_echoes(const cyrinx_bulk_config *cfg, uint32_t payload_scrambler,
+                                       const float *rx, size_t rx_len, const float *rx2, size_t rx2_len,
+                                       uint8_t *payload, uint8_t *valid, int blocks_ok, double work,
+                                       cyrinx_echo_report *report) {
+    cyrinx_echo_report own;
+    cyrinx_bulk_geometry g;
+    if (report == NULL)
+        report = &own;
+    memset(report, 0, sizeof *report);
+    report->shipped = blocks_ok;
+    /* The transform needs a power of two, and the solver keeps every symbol in one row. */
+    if (cyrinx_bulk_compute_geometry(cfg, &g) != 0 || blocks_ok >= g.n_blocks ||
+        cfg->n_sym + 2 > ECHO_SYMBOLS || cfg->nfft < 1024 || (cfg->nfft & (cfg->nfft - 1)) != 0 ||
+        (cfg->bits_per_bin != 2 && cfg->bits_per_bin != 4))
+        return blocks_ok;
+    return echo_run(cfg, &g, payload_scrambler, (const float *const[]){rx, rx2},
+                    (const size_t[]){rx_len, rx2_len}, payload, valid, work, report);
+}
+
 long cyrinx_internal_bulk_demodulate_echo_following(const cyrinx_bulk_config *cfg, uint32_t payload_scrambler,
                                                     const float *rx, size_t rx_len, const float *rx2,
                                                     size_t rx2_len, uint8_t *out_payload, size_t out_cap,
@@ -1383,12 +1420,10 @@ long cyrinx_internal_bulk_demodulate_echo_following(const cyrinx_bulk_config *cf
                                                     uint8_t *block_valid_out, size_t block_valid_cap,
                                                     cyrinx_bulk_diversity_diagnostics *diagnostics,
                                                     cyrinx_echo_report *report) {
-    cyrinx_echo_report own;
     cyrinx_bulk_geometry g;
     int ok = 0, of = 0;
-    if (report == NULL)
-        report = &own;
-    memset(report, 0, sizeof *report);
+    if (report != NULL)
+        memset(report, 0, sizeof *report);
     if (cyrinx_bulk_compute_geometry(cfg, &g) != 0 || g.n_blocks < 1 ||
         (block_valid_out == NULL) != (block_valid_cap == 0))
         return -1;
@@ -1399,12 +1434,9 @@ long cyrinx_internal_bulk_demodulate_echo_following(const cyrinx_bulk_config *cf
         cfg, payload_scrambler, CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1, rx, rx_len, rx2, rx2_len,
         out_payload, out_cap, &ok, &of, evm_rms, valid,
         block_valid_out != NULL ? block_valid_cap : (size_t)g.n_blocks, diagnostics);
-    report->shipped = ok;
-    /* The transform needs a power of two, and the solver keeps every symbol in one row. */
-    if (n >= 0 && ok < g.n_blocks && cfg->n_sym + 2 <= ECHO_SYMBOLS && cfg->nfft >= 1024 &&
-        (cfg->nfft & (cfg->nfft - 1)) == 0 && (cfg->bits_per_bin == 2 || cfg->bits_per_bin == 4))
-        ok = echo_run(cfg, &g, payload_scrambler, (const float *const[]){rx, rx2},
-                      (const size_t[]){rx_len, rx2_len}, out_payload, valid, report);
+    if (n >= 0)
+        ok = cyrinx_internal_bulk_follow_echoes(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len, out_payload,
+                                                valid, ok, 0.0, report);
     if (blocks_ok != NULL)
         *blocks_ok = ok;
     if (blocks_total != NULL)

@@ -38,8 +38,9 @@ final class MessengerLink: @unchecked Sendable {
     init(configuration: SoundMessenger.Configuration, channels: Int) throws {
         var config = cyrinx_link_config_t()
         cyrinx_link_config_init(&config)
-        // The only place that knows the sound formats. A Mac sends 12 and a phone 14, and both listen for
-        // both, so that any two devices can find each other (docs/LIVE_LINK.md).
+        // The only place that knows the sound formats. A Mac prefers to send 12 and a phone 14, and both
+        // listen for both, so that any two devices can exchange messages. The link adds the short format 17
+        // by itself (docs/LIVE_LINK.md).
         switch configuration.device {
         case .computer:
             config.tx_profile_id = 12
