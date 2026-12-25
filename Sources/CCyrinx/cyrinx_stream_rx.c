@@ -376,6 +376,35 @@ static int srx_told_apart(const cyrinx_profile_v2_t *a, const cyrinx_profile_v2_
            a->symbol_count != b->symbol_count;
 }
 
+/* Where the first symbol of `longer` that starts after the end of `ended` starts, counted from the chirp. */
+static uint64_t srx_next_symbol(const srx_shape *ended, const srx_shape *longer) {
+    const uint64_t symbol = (uint64_t)longer->profile.cyclic_prefix + longer->profile.fft_size;
+    const uint64_t span = ended->frame_samples - SRX_TRAINING;
+    return SRX_TRAINING + (span + symbol - 1) / symbol * symbol;
+}
+
+/* Samples from its chirp to the end of its decode window, for a frame of this shape. An unconfirmed
+ * secondary peak can precede the primary's frame by up to the peak search span, so its tail is that much
+ * longer. */
+static uint64_t srx_shape_window(const srx_shape *shape, uint64_t preroll) {
+    return shape->frame_samples + SRX_TAIL + (preroll > 0 ? SRX_PEAK_LAGS : 0);
+}
+
+/* Samples after the chirp's start that srx_goes_on needs, to see whether a frame ended as `ended` does. */
+static uint64_t srx_shape_ended(const srx_shape *shapes, uint32_t count, const srx_shape *ended,
+                                uint64_t preroll) {
+    uint64_t needs = srx_shape_window(ended, preroll);
+    for (uint32_t i = 0; i < count; ++i) {
+        const srx_shape *longer = &shapes[i];
+        if (longer->frame_samples > ended->frame_samples) {
+            const uint64_t end =
+                srx_next_symbol(ended, longer) + longer->profile.cyclic_prefix + longer->profile.fft_size;
+            needs = end > needs && end <= longer->frame_samples ? end : needs;
+        }
+    }
+    return needs;
+}
+
 static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *const *profiles, uint32_t count,
                                            uint32_t follow, const cyrinx_stream_rx_config_t *config,
                                            srx_plan *plan) {
@@ -417,12 +446,14 @@ static cyrinx_abi_status_t srx_plan_layout(const cyrinx_profile_v2_t *const *pro
             plan->block_stride = shape.n_blocks;
         }
     }
-    uint32_t waits = 0; /* a listed frame remembers one shape to try again */
-    for (uint32_t i = 0; i + 1 < count; ++i) {
-        waits += (uint32_t)plan->shapes[i].follow;
-    }
-    if (waits > 1) {
-        return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+    /* A listed frame remembers one shape to try again, so whether it ended as that one must be known by the
+     * time the next is tried. Only the longest needs no remembering. */
+    for (uint32_t i = 0; i + 2 < count; ++i) {
+        if (plan->shapes[i].follow && plan->shapes[i + 1].follow &&
+            srx_shape_ended(plan->shapes, count, &plan->shapes[i], 0) >
+                srx_shape_window(&plan->shapes[i + 1], 0)) {
+            return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
+        }
     }
     if (!cyrinx_abi_accepts(config, CYRINX_STREAM_RX_CONFIG_V1_SIZE, CYRINX_STREAM_RX_CONFIG_ABI_VERSION) ||
         config->reserved0 != 0 || config->reserved1 != 0 || config->channel_count < 1 ||
@@ -953,33 +984,15 @@ static uint64_t srx_window_start(const cyrinx_stream_rx_t *rx, const srx_located
     return start < rx->hist_start ? rx->hist_start : start;
 }
 
-/* Where the first symbol of `longer` that starts after the end of `ended` starts, counted from the chirp. */
-static uint64_t srx_next_symbol(const srx_shape *ended, const srx_shape *longer) {
-    const uint64_t symbol = (uint64_t)longer->profile.cyclic_prefix + longer->profile.fft_size;
-    const uint64_t span = ended->frame_samples - SRX_TRAINING;
-    return SRX_TRAINING + (span + symbol - 1) / symbol * symbol;
-}
-
-/* Samples from its chirp to the end of its decode window, for shape `index`. An unconfirmed
- * secondary peak can precede the primary's frame by up to the peak search span, so its tail is that much
- * longer. */
+/* srx_shape_window for a located frame. */
 static uint64_t srx_window(const cyrinx_stream_rx_t *rx, const srx_located *frame, uint32_t index) {
-    return rx->shapes[index].frame_samples + SRX_TAIL + (frame->preroll > 0 ? SRX_PEAK_LAGS : 0);
+    return srx_shape_window(&rx->shapes[index], frame->preroll);
 }
 
-/* Samples after the chirp's start that srx_goes_on needs. */
+/* srx_shape_ended for a located frame. */
 static uint64_t srx_goes_on_needs(const cyrinx_stream_rx_t *rx, const srx_located *frame,
                                   const srx_shape *ended) {
-    uint64_t needs = srx_window(rx, frame, (uint32_t)(ended - rx->shapes));
-    for (uint32_t i = 0; i < rx->shape_count; ++i) {
-        const srx_shape *longer = &rx->shapes[i];
-        if (longer->frame_samples > ended->frame_samples) {
-            const uint64_t end =
-                srx_next_symbol(ended, longer) + longer->profile.cyclic_prefix + longer->profile.fft_size;
-            needs = end > needs && end <= longer->frame_samples ? end : needs;
-        }
-    }
-    return needs;
+    return srx_shape_ended(rx->shapes, rx->shape_count, ended, frame->preroll);
 }
 
 /* Whether the next thing to do with a frame is to see if the sound ended with the shape it was last tried

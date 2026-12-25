@@ -122,7 +122,9 @@ The codec accepted every geometry as specified. Identity digests are in
   with `cyrinx_profile_v2_compute_identity`, and decode with that copy; the sender needs no change.
   On 546 retained frames, where no device was moved on purpose, it read 424 whole against 290. A
   frame it has to work on takes seconds of CPU and tens of megabytes. The method, the results and
-  their limits are in [`scratch/moving`](../scratch/moving/README.md).
+  their limits are in [`scratch/moving`](../scratch/moving/README.md). The
+  live link goes on with this receiver, within a fixed amount of work, when a frame of profile 14 or 17
+  arrives with blocks missing.
 
 The code is `Sources/CCyrinx/cyrinx_bulk.c`, moved unchanged from the research decoder
 `scratch/garage/clock_offset.c`, which is now a thin wrapper over it. The receiver is an

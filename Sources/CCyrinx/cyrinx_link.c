@@ -3397,7 +3397,10 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     for (uint32_t r = 0; r < bulk_count; r++) {
         const cyrinx_profile_v2_t *listen[3] = {&rx_profile[r], &link->short_profile, &link->fast_profile};
         const bool family = link->short_payload != 0 && bulk[r].profile_id == STURDY_PROFILE;
-        st = cyrinx_internal_stream_rx_create_shapes(listen, family ? 3u : 1u, 0, &rc,
+        /* The first two are for phones, which move: a frame of theirs with blocks missing is decoded again
+         * following its echoes, which took the slowest phone at most 2.6 s, less than INGRESS_SAMPLES. The
+         * dense one is only sent where nothing gets lost. */
+        st = cyrinx_internal_stream_rx_create_shapes(listen, family ? 3u : 1u, family ? 3u : 0u, &rc,
                                                      has_alloc ? &link->rx_alloc : NULL, &link->bulk[r].rx);
         if (st != CYRINX_STATUS_OK) {
             cyrinx_link_destroy(link);
