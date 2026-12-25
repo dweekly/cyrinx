@@ -98,7 +98,8 @@ struct CyrinxLinkCarrierTests {
     /// to the start of its sixth. From the fifth on it hears `sound` instead, whose first sample
     /// arrives with the fifth's own.
     static func sixthAfterFifth(
-        delayMs: Int, sound: [Float], seconds: Int = 12, configure: (inout cyrinx_link_config_t) -> Void
+        delayMs: Int, sound: [Float], seconds: Int = 12, gapAtMs: Int? = nil,
+        configure: (inout cyrinx_link_config_t) -> Void
     ) throws -> Int {
         let end = try link(seed: 5, configure: configure)
         let delay = delayMs * 48
@@ -107,6 +108,7 @@ struct CyrinxLinkCarrierTests {
                 return index >= delay ? 0.4 * end.rendered[index - delay] : 0
             }
             let at = index - starts[4] - delay
+            if at == gapAtMs.map({ $0 * 48 }) { _ = cyrinx_link_declare_gap(end.link, 0) }
             return at < sound.count ? 0.4 * sound[at] : 0
         }
         try #require(starts.count >= 6)
@@ -228,9 +230,10 @@ struct CyrinxLinkCarrierTests {
     }
 
     /// Something like the start of a data sound, then a real one before the first could have ended. The
-    /// receiver tries the first as a short and as a long sound, in vain, while the real one is still on.
-    @Test("A false start does not hide the real sound that begins after it")
-    func aFalseStartHidesNothing() throws {
+    /// receiver tries the first as a short and as a long sound, in vain, while the real one is still on. With
+    /// `cut`, some of the real one is missing from the recording: it can't be read, but is still on.
+    @Test("A false start does not hide the real sound that begins after it", arguments: [false, true])
+    func aFalseStartHidesNothing(cut: Bool) throws {
         let long: UInt32 = 14
         let sender = try LinkEndpoint(name: "sender") {
             liveLinkConfig(&$0, seed: 9, txProfile: long, rxProfile: long)
@@ -240,7 +243,8 @@ struct CyrinxLinkCarrierTests {
         for laterMs in [1_000, 2_000, 3_000] {
             let start = Array(data.prefix(6_144)) + Self.silence(ms: laterMs - 128)
             let gap = try Self.sixthAfterFifth(
-                delayMs: 200, sound: Self.silence(ms: 900) + start + data, seconds: 40
+                delayMs: 200, sound: Self.silence(ms: 900) + start + data, seconds: 40,
+                gapAtMs: cut ? 900 + laterMs + 2_500 : nil
             ) {
                 Self.busyCompact(&$0)
                 ($0.tx_profile_id, $0.rx_profile_id) = (long, long)

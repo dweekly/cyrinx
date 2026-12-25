@@ -960,7 +960,7 @@ static void srx_give_up(cyrinx_stream_rx_t *rx, srx_located *frame) {
  * way, and the scan has long gone on behind it. */
 static void srx_cut_off(cyrinx_stream_rx_t *rx, srx_located *frame) {
     uint64_t unused = 0;
-    if (rx->on_cut != NULL && !frame->quiet) {
+    if (rx->on_cut != NULL && frame->quiet != SRX_QUIET) {
         (void)rx->on_cut(rx->on_cut_context, frame->peak, true, &unused);
     }
     srx_give_up(rx, frame);
