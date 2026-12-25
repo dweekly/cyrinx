@@ -416,7 +416,7 @@ class ChatViewModel(
     fun startLive() {
         val factory = liveTransportFactory ?: return
         synchronized(this) {
-            if (liveStarted) return
+            if (liveStarted || liveEnded) return
             liveStarted = true
         }
         liveStart = ownedScope.launch(Dispatchers.IO) {
