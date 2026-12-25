@@ -287,3 +287,31 @@ struct CyrinxLinkCarrierTests {
         #expect((next - started) / 48 >= 280 + 640)
     }
 }
+
+extension CyrinxLinkCarrierTests {
+    /// Heard in the garage: the end of a data sound, taken for a new one, delayed the receipt for it by over a second.
+    @Test("A faint echo of the end of a data sound does not hold the channel")
+    func theTailOfADataSoundHoldsNothing() throws {
+        let beacon = try Self.compactSound(CYRINX_CONTROL_CLASS_BEACON)
+        let sender = try LinkEndpoint(name: "sender") {
+            liveLinkConfig(&$0, seed: 9, txProfile: 14, rxProfile: 14)
+        }
+        let first = try #require(Self.run(sender, seconds: 12) { _, _ in 0 }.first)
+        let data = Array(sender.rendered[first..<(first + 4_224 * 48)])
+        func gap(chirpAfterMs: Int?) throws -> Int {
+            let chirp = chirpAfterMs.map { Self.silence(ms: $0) + Self.faintChirp(beacon) } ?? []
+            return try Self.sixthAfterFifth(
+                delayMs: 200, sound: Self.silence(ms: 700) + data + chirp, seconds: 20
+            ) {
+                Self.busyCompact(&$0)
+                ($0.tx_profile_id, $0.rx_profile_id) = (14, 14)
+                $0.beacon_interval_ticks = 600
+                $0.beacon_jitter_ticks = 150
+            }
+        }
+        let quiet = try gap(chirpAfterMs: nil)
+        for afterMs in [20, 60, 133] {
+            #expect(try gap(chirpAfterMs: afterMs) <= quiet + 100, "\(afterMs) ms")
+        }
+    }
+}

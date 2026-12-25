@@ -142,7 +142,9 @@ either receiver or of the control receiver, that starts within about 30 ms of
 where the link's own sound is expected, and a bulk receiver's chirp inside its
 own control frame as heard. It also ignores a chirp inside a control frame it has
 just decoded or soon after its end, up to about 90 ms for a bulk receiver's chirp and
-140 ms for a faint one of the control receiver: that is an echo of the frame. In 51
+140 ms for a faint one of the control receiver: that is an echo of the frame. A faint
+one of the control receiver in or right after a data frame it has just read is ignored
+in the same way. In 51
 recorded runs with two phones in one garage, the control receiver took such an echo
 for a chirp 8 times, 19 to 133 ms after the other phone's frame, and the sender's next
 sound began 168 ms after its last at the earliest. All false chirps there scored at most 0.14
@@ -283,9 +285,10 @@ worker thread:
   endpoint's own transmission heard back. Any other pending chirp of either
   receiver holds the channel.
 - A pending chirp is given up once the connected peer has sent a whole control
-  frame that began after it and ended before a bulk frame from that chirp could
-  have. The peer cannot send both at once, so the chirp was something else, most
-  often the end of this endpoint's own last sound, heard late.
+  frame that began after it and ended before the longest bulk frame from that chirp
+  could have. The peer cannot send both at once, so the chirp was something else, most
+  often the end of this endpoint's own last sound, heard late. So is one that could
+  not be read as a short data sound and still waits to be a long one.
 
 So `frames_received`, `frames_unparsed` and `fragments_damaged` count each frame
 once. The capture callback copies its samples into a second ring; it still does
