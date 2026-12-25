@@ -483,10 +483,12 @@ p {
 
   .uses-table tbody td:nth-child(2)::before {
     content: "First choice: ";
+    content: "First choice: " / ""; /* silent for screen readers, which read the column heading */
   }
 
   .uses-table tbody td:nth-child(3)::before {
     content: "Cyrinx: ";
+    content: "Cyrinx: " / ""; /* silent for screen readers, which read the column heading */
   }
 }
 
@@ -525,10 +527,12 @@ p {
 
   .results-table tbody td:nth-child(3)::before {
     content: "Setup: ";
+    content: "Setup: " / ""; /* silent for screen readers, which read the column heading */
   }
 
   .results-table tbody td:nth-child(4)::before {
     content: "What differs: ";
+    content: "What differs: " / ""; /* silent for screen readers, which read the column heading */
   }
 }
 

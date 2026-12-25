@@ -133,7 +133,7 @@ func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
                 // It left before anything was sent. Wait for the next device.
             }
         case .received(let message, let connection) where connection == partner:
-            guard message.starts(with: mark) else { break }  // not a card from your app
+            guard message.starts(with: mark) else { break }  // not from your app
             print("Received \(message.count) bytes")  // check the rest, then ask the person
             received = true
             if delivered { await messenger.stop() }  // both cards are across
@@ -151,7 +151,8 @@ func swapCards(_ messenger: SoundMessenger, myCard: Data) async throws {
 }
 ```
 
-Keep the messenger where your Stop button can reach it, and run the swap in a `Task`:
+In an app with a window, keep the messenger where your Stop button can reach it, and run the swap in a `Task`.
+A command-line program would end before the `Task` does: write `try await swapCards(...)` there instead.
 
 ```swift
 let messenger = SoundMessenger()  // real sound
@@ -190,7 +191,8 @@ microphone. It has been compiled but not yet run with sound:
 swift run -c release cyrinx-example-add-to-your-app --play-sound
 ```
 
-The other end can be the project's test app on an Android phone. Install its debug build as
+The other end can be the project's test app on an Android phone. You need `adb` from the Android SDK, and a phone
+with USB debugging allowed for this Mac. Install its debug build as
 [Apps/HIL/android/README.md](../Apps/HIL/android/README.md) says, allow the microphone, keep the phone
 unlocked with the app on screen, and start it at about the same time:
 
@@ -292,7 +294,7 @@ suspend fun swapCards(messenger: SoundMessenger, myCard: ByteArray) {
     }
 }
 
-/** Whether a message begins as your app's cards do. Anything else is not for you. */
+/** Whether a message begins as your app's do. That does not make it a good card: check the rest as well. */
 fun isCard(message: ByteArray) = message.decodeToString().startsWith(MARK)
 ```
 
@@ -450,7 +452,7 @@ receipt, so they leave out the chat app's own check of a picture
 | A long text (300 bytes), the same | 4.8 | 4.8 |
 | 10,000 bytes, such as a small picture, the same | 7.4 | 20.8 |
 
-Connecting took a median of 6.4 seconds in those 180 simulated runs, and never more than 12.7.
+Connecting took a median of 6.4 seconds in those 180 simulated runs, and the longest took 12.7.
 
 **Keep short messages short.** A message of up to 238 bytes, counting anything your app adds, travels in one sound
 of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
