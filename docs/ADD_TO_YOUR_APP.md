@@ -342,6 +342,9 @@ Connecting took under 13 seconds in 167 of those 180 runs. The longest took 35.
 of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
 sound of 1.4 seconds, and up to 1,488 bytes can take two. More than that takes sounds of about 4 seconds, each with up
 to 10,416 bytes from a Mac or 2,728 from a phone, and the last part can go in short ones.
+A Mac also uses the phones' sound, which carries less but breaks less easily, for messages of up to 2,728 bytes, and
+for the rest of a longer one when much of it was lost. In simulation that helped with a device held in the hand; it
+has [not been tried on real devices](SESSION_MESSAGES.md#the-sturdy-data-frame).
 
 **Why is this slower than the headline speed?** The 65.9 kbps benchmark is a phone resting on the laptop, sending
 one way without a pause for replies. The simulated picture above moves at about 4 kbps from a phone and 11 kbps from
