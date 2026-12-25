@@ -220,11 +220,11 @@ time, because the start does not say which of the two it is.
 has profile 14's band and length but 47 blocks where that has 11. A link that sends
 profile 14 sends what does not fit in one of those in profile 16, but only
 
-- to a peer that said it listens for the short sound. (Development builds that knew only the
-  short one say the same. To them the first dense sound is lost, and 14 follows);
+- to a peer that said, when they connected, that it reads that sound;
 - while it hears the peer clearly and steadily: each of the peer's last four control sounds
-  (or the two or three heard so far, its greeting included) measures 15 dB or more (`effective_snr_db`), and they lie within 0.6 dB of
-  each other. The measurement moves when a device does. Otherwise a message starts in profile 14;
+  (or the two or three heard so far, its greeting included) measures 15 dB or more
+  (`effective_snr_db`), and they lie within 0.6 dB of each other. The measurement moves when a
+  device does. Otherwise a message starts in profile 14;
 - as long as it arrives: after a break, the rest of the message and the next one go in
   profile 14 ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
 

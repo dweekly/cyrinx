@@ -135,7 +135,8 @@ typedef struct {
     uint32_t shape;   /* the one to try next */
     uint32_t unread;  /* 1 + the `follow` shape to try again if the sound ended with it, or 0 */
     uint32_t skipped; /* the shapes passed over for longer ones, a bit each (srx_looks_longer) */
-    int back;         /* the longer ones were tried: those are left, and `shape` is one of them */
+    int back;         /* the longer ones are done with: those are left, and `shape` is one of them */
+    int untried;      /* a longer one could not be tried, for want of audio: no block, no frame */
     int quiet;        /* not reported when no block is valid: it starts inside a frame that was reported,
                        * or a readable frame started inside its longest span (SRX_QUIET) */
 } srx_located;
@@ -1637,7 +1638,7 @@ static cyrinx_abi_status_t srx_try_waiting(cyrinx_stream_rx_t *rx, srx_located *
         listed->shape += 1;
         return CYRINX_STATUS_OK;
     }
-    const int more = !longest || listed->skipped != 0;
+    const int more = !longest || listed->skipped != 0 || listed->untried;
     const cyrinx_abi_status_t status =
         srx_decode_frame(rx, listed, index, asks, end, short_of, more, &settled, &valid);
     if (status != CYRINX_STATUS_OK) {
@@ -1684,6 +1685,7 @@ static int srx_peak_step(cyrinx_stream_rx_t *rx, uint64_t hist_end) {
         rx->found.unread = 0;
         rx->found.skipped = 0;
         rx->found.back = 0;
+        rx->found.untried = 0;
         if (rx->trigger_channel == 0) {
             if (rx->shape_count > 1 && rx->channels > 1) { /* how loud it is counts, wherever it is louder */
                 x = rx->hist[1] + (rx->trigger_lag - rx->hist_start);
@@ -1918,6 +1920,7 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
             if (next != NULL) {
                 if (next->unread == 0 &&
                     hist_end - srx_window_start(rx, next) < rx->shapes[next->shape].frame_samples) {
+                    next->untried = 1;
                     if (!srx_go_back(next)) {
                         srx_cut_off(rx, next);
                     }
