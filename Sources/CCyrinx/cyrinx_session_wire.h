@@ -28,7 +28,8 @@
 #define SESSION_WIRE_BEACON_SIZE 16u
 #define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
 #define SESSION_WIRE_ASSOC_SECURITY 0x80u
-#define SESSION_WIRE_MAX_REQUESTS 64u /* requests in one attempt, so the highest request number */
+#define SESSION_WIRE_ASSOC_SHORT 0x40u /* the sender also reads the short bulk frame */
+#define SESSION_WIRE_MAX_REQUESTS 64u  /* requests in one attempt, so the highest request number */
 /* Association ids are 24 bits, drawn from the engine's seeded generator. */
 #define SESSION_ASSOCIATION_MASK 0xFFFFFFu
 
@@ -103,6 +104,7 @@ typedef struct session_assoc {
      * requester's longest turn lease (what it lends if it leads). ACCEPT: the
      * responder's return time (the shortest lease it can hand a turn back in). */
     uint8_t timing;
+    bool reads_short; /* the sender also reads the short bulk frame (session_set_short_frame) */
 } session_assoc_t;
 
 /* Turn grant, turn return or close: addressed like an association message. */

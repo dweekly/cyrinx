@@ -402,6 +402,7 @@ static void open_inbound(cyrinx_session_engine_t *session, const session_assoc_t
  * an acknowledgement the initiator can see: it refuses reliable sends then. */
 static void judge_timing(cyrinx_session_engine_t *session, const session_assoc_t *request) {
     session_connection_t *conn = &session->conn;
+    conn->peer_reads_short = request->reads_short;
     uint64_t lent = (uint64_t)request->timing * SESSION_WIRE_LEASE_UNIT;
     uint64_t lease = lent < session->turn_lease_ticks ? lent : session->turn_lease_ticks;
     uint64_t silence = lease + CYRINX_SESSION_MAX_IDLE_POLL_TICKS + 2u * session->turn_latency_ticks +
@@ -591,6 +592,7 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_UNSUPPORTED_SECURITY);
         return;
     }
+    conn->peer_reads_short = accept->reads_short;
     conn->peer_return_ticks = (uint64_t)accept->timing * SESSION_WIRE_LEASE_UNIT;
     if (conn->peer_return_ticks > session->turn_lease_ticks ||
         accept->timing == SESSION_WIRE_TIMING_REFUSED) {
@@ -854,8 +856,14 @@ static void transmit_assoc(cyrinx_session_engine_t *session, uint8_t type) {
         units = SESSION_WIRE_TIMING_REFUSED;
     }
     uint8_t number = type == SESSION_WIRE_ASSOC_REQUEST ? (uint8_t)conn->attempts : conn->answered;
-    session_assoc_t assoc = {
-        type, false, number, session->local_wire_id, conn->peer_wire_id, conn->association, units};
+    session_assoc_t assoc = {type,
+                             false,
+                             number,
+                             session->local_wire_id,
+                             conn->peer_wire_id,
+                             conn->association,
+                             units,
+                             session->short_profile_id != 0};
     session_begin_tx(session);
     session->tx_kind = SESSION_TX_CONNECTION;
     conn->tx_message = type;

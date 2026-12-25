@@ -169,6 +169,8 @@ static void reset_head(session_messages_t *msg, uint64_t id) {
     msg->head = id;
     msg->loss_proven = false;
     memset(msg->sent, 0, sizeof(msg->sent));
+    msg->short_sent = false;
+    msg->short_lost = false;
     memset(msg->acked, 0, sizeof(msg->acked));
     memset(msg->owed, 0, sizeof(msg->owed));
     msg->repair_next = 0;
@@ -818,16 +820,39 @@ static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t
     session_announce_encode(&announce, (uint16_t)session->service_id, effect->control);
 }
 
+/* Whether the next frame is a short one: what is planned fits in one of them, or in two while the turn has
+ * room for two frames, which together last less than a long one. Once a message has needed a repeat after a
+ * short frame, the rest goes in long ones: those carry a few blocks several times over. */
+static bool short_frame(cyrinx_session_engine_t *session, const transfer_t *transfer, uint64_t frames) {
+    session_messages_t *msg = &session->msg;
+    if (session->short_profile_id == 0 || !session->conn.peer_reads_short ||
+        transfer->block_bytes != session->short_block_bytes ||
+        transfer->blocks_per_frame <= session->short_blocks) {
+        return false;
+    }
+    uint64_t planned = 0;
+    for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {
+        msg->short_lost = msg->short_lost || (msg->short_sent && (msg->plan[i] & msg->sent[i]) != 0);
+        planned |= msg->plan[i];
+    }
+    const uint32_t shorts = frames < 2u ? 1u : 2u;
+    return planned != 0 && !msg->short_lost && bit_count(msg->plan) <= shorts * session->short_blocks;
+}
+
 /* One bulk frame: the lowest planned segments, one per block, padded to the
  * profile's frame capacity with copies of them. The bytes are copied into the
- * frame buffer now, so cancelling the message cannot change a frame on the air. */
-static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfer) {
+ * frame buffer now, so cancelling the message cannot change a frame on the air.
+ * The turn has room for `frames`, this one included. */
+static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfer, uint64_t frames) {
     session_messages_t *msg = &session->msg;
+    const bool is_short = short_frame(session, transfer, frames);
+    const uint32_t capacity = is_short ? session->short_blocks : transfer->blocks_per_frame;
+    msg->short_sent = msg->short_sent || is_short;
     const uint8_t *message = outbound_bytes(session, transfer->slot);
     uint8_t *frame = frame_bytes(session);
     memset(msg->flight, 0, sizeof(msg->flight));
     uint32_t block = 0;
-    for (uint32_t index = 0; index < transfer->segments && block < transfer->blocks_per_frame; index++) {
+    for (uint32_t index = 0; index < transfer->segments && block < capacity; index++) {
         if (!bit_get(msg->plan, index)) {
             continue;
         }
@@ -844,12 +869,11 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
     }
     /* The frame lasts as long however few blocks it needs, so the rest of it carries them again: a
      * receiver that loses one copy may have another. The caller planned at least one segment. */
-    for (const size_t cycle = (size_t)block * transfer->block_bytes; block < transfer->blocks_per_frame;
-         block++) {
+    for (const size_t cycle = (size_t)block * transfer->block_bytes; block < capacity; block++) {
         uint8_t *out = frame + (size_t)block * transfer->block_bytes;
         memcpy(out, out - cycle, transfer->block_bytes);
     }
-    msg->tx_frame_length = transfer->blocks_per_frame * transfer->block_bytes;
+    msg->tx_frame_length = capacity * transfer->block_bytes;
     msg->tx_transfer = transfer->id;
     msg->tx_message = SESSION_WIRE_DATA;
     msg->loss_proven = false; /* this frame may fill the gap */
@@ -861,9 +885,9 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
         session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token,
                      session_start_by(session, session->bulk_airtime_ticks));
     effect->length = msg->tx_frame_length;
-    effect->profile_id = transfer->profile_id;
+    effect->profile_id = is_short ? session->short_profile_id : transfer->profile_id;
     effect->block_bytes = transfer->block_bytes;
-    effect->block_count = transfer->blocks_per_frame;
+    effect->block_count = capacity;
 }
 
 /* A short text: the message whole in one control frame. The host reads it
@@ -1167,7 +1191,7 @@ bool session_transfer_transmit(cyrinx_session_engine_t *session, uint64_t budget
     }
     msg->turn_traffic = true;
     msg->turn_bulk = true;
-    transmit_frame(session, transfer);
+    transmit_frame(session, transfer, slots);
     return true;
 }
 
