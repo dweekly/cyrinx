@@ -261,7 +261,7 @@ CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_get_by_id(uint32_t id, cyrinx_p
 
 /* The whole registry: the v2 view in its order, then every profile registered
  * with a receiver other than CYRINX_RECEIVER_RELEASED_V1 (desk profiles 11 to
- * 16, docs/DESK_PROFILES.md). Lookup contracts as for the v2 view. */
+ * 18, docs/DESK_PROFILES.md). Lookup contracts as for the v2 view. */
 CYRINX_API size_t cyrinx_profile_v2_get_count_all(void);
 CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_get_by_index_all(size_t index,
                                                                   cyrinx_profile_v2_t *out_profile);

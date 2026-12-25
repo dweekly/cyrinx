@@ -98,7 +98,7 @@ data class LinkMailboxEntry(
  * and two that differ do not hear each other's greetings. Leave both alone unless you need another sound.
  */
 data class LinkConfig(
-    /** The signal format this device sends. Phones send 14 and Macs send 12. */
+    /** The signal format of this device's long data sounds: 14 on a phone, 12 on a Mac. */
     val txProfile: Int,
     /** A format to listen for. Name the other of the two in [secondRxProfile], to hear Macs and phones. */
     val rxProfile: Int,

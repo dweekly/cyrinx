@@ -24,9 +24,9 @@ import Foundation
 /// - People hear it. It plays at the volume the person has set and never changes or checks that. The two
 ///   devices have to hear each other, so if nothing connects, look at the volume first.
 /// - It takes time. SIMULATED: a Mac and a phone needed 4 to 13 seconds to connect in most runs, and 35 in
-///   the slowest. Once two phones were connected, 100 bytes arrived in 1 to 2 seconds on average, 250 bytes
-///   in 5 to 8 and 5,400 bytes in 10 to 12. The confirmation comes after that. A real room can be slower:
-///   show people that your app is still trying.
+///   the slowest. With real sound, the layer below this confirmed 40 bytes about 3 seconds after sending, 700
+///   bytes after 4 to 5 and 5,000 bytes after about 12, between two phones lying still in one garage. Another
+///   room can be slower: show people that your app is still trying.
 /// - It connects by itself to a device in earshot that runs a compatible Cyrinx, one at a time. That may be a
 ///   stranger's, or run a different app. Begin your messages with a mark of your own, and ignore those
 ///   without it.
@@ -160,8 +160,9 @@ public actor SoundMessenger {
     /// that connection has ended, the message is not sent, even when another device has taken its place.
     ///
     /// Messages go out one at a time, in the order you queued them, so a short one waits for a long one
-    /// before it. At most 7 can be on their way. Up to 238 bytes travel in one short sound; anything longer
-    /// needs sounds of about 4 seconds.
+    /// before it. At most 7 can be on their way. Up to 238 bytes travel in one sound of about a second. A
+    /// longer message is announced first; up to 744 bytes then take one sound of 1.4 seconds, and more than
+    /// 1,488 need sounds of about 4 seconds.
     ///
     /// What became of it arrives as one `sent` event with the same `id`. That usually takes seconds, but it
     /// can take minutes when the other device has gone. To be sure that you know the number before that
