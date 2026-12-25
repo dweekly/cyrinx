@@ -47,6 +47,7 @@ LABELS = ("cyrinx c16", "ggwave g1x16", "cyrinx c140", "aicodix QPSK 1/2 short")
 GAP, BEFORE, AFTER = SR // 2, int(0.3 * SR), int(0.4 * SR)
 BLOCK = 8  # pieces in one recording
 MARKER = 0.3 * chirp(np.arange(SR // 4) / SR, 1500, 0.25, 7000) * np.hanning(SR // 4) ** 0.25
+CLEAR = 500  # a marker stands out from the middle value by more than this; false ones have reached 88
 PHONES = ("pixel", "moto")
 
 
@@ -203,6 +204,12 @@ def score_block(job):
     folder, b, block = job
     x = np.fromfile(folder / f"rx-{b:02d}.pcm", "<i2").reshape(-1, 2) / 32768
     found = markers(x.sum(axis=1), len(block), int(8 * SR))
+    if min(sharp for _, sharp in found) < CLEAR:  # then nothing says which piece is which
+        print(f"block {b}: NOT SCORED, a marker was not heard: {found}", flush=True)
+        return []
+    if found[-1][0] + block[-1]["starts"][-1] + block[-1]["lengths"][-1] + AFTER > len(x):
+        print(f"block {b}: NOT SCORED, the recording ends too early", flush=True)
+        return []
     ambient = [10 * np.log10(np.mean(weighted(x[SR:2 * SR + SR // 2, m]) ** 2)) for m in range(2)]
     rows = []
     for item, (start, sharp) in zip(block, found, strict=True):
@@ -228,7 +235,8 @@ def score(folder):
         rows = [r for part in pool.map(score_block, jobs) for r in part]
     (folder / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     report(rows)
-    print(f"\nweakest marker {min(r['marker'] for r in rows)} times the middle value; {len(jobs)} of {len(blocks)} blocks")
+    print(f"\nweakest marker of the scored blocks {min(r['marker'] for r in rows)} times the middle value; "
+          f"{len({r['block'] for r in rows})} of {len(blocks)} blocks scored")
 
 
 def report(rows):
