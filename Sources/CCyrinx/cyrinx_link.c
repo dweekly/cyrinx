@@ -139,20 +139,21 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
  * to such a peer, if STURDY_PROFILE is its own, what does not fit in one of those. */
 #define FAST_PROFILE 16u
 /* It does so only while it hears the peer's control frames this clearly, and the last FAST_HEARD of them
- * equally so: when one of the devices moves, the measurement moves too, and the sound that breaks first is
- * this one. In simulated rooms all 68 frames sent under both rules arrived, and 28 of 80 others; judged by
- * the last two alone, about 9 in 10 of those allowed. Two still phones in a garage heard each other at 15.2
- * to 16.3 dB and lost no block. */
-#define FAST_FROM_DB 15.0
-#define FAST_STEADY_DB 0.6
+ * about equally so: when one of the devices moves, the measurement moves too, and the sound that breaks first
+ * is this one. In 22 simulated rooms, 68 of the 77 sounds these limits allow arrived with most of their
+ * blocks, and 17 of the 54 others. With 15 and 0.6 dB it was 49 of 52, but a phone lying still in a garage,
+ * which heard the other at 14.5 to 15.2 dB, seldom sent one, though every one it sent since arrived whole. */
+#define FAST_FROM_DB 14.0
+#define FAST_STEADY_DB 1.5
 #define FAST_HEARD 4u
 #define FAST_HEARD_MIN 2u
 /* A link whose own frames are of another, denser profile than STURDY_PROFILE begins a message in that one
- * when it hears the peer less clearly than OWN_FROM_DB; equally clear frames (FAST_STEADY_DB) may be as weak
+ * when it hears the peer less clearly than OWN_FROM_DB; equally clear frames (OWN_STEADY_DB) may be as weak
  * as OWN_STEADY_FROM_DB. A frame that breaks costs about as much time as the sturdy ones take longer, so
  * this asks for even odds only. */
 #define OWN_FROM_DB 14.0
 #define OWN_STEADY_FROM_DB 10.0
+#define OWN_STEADY_DB 0.6
 #define READ_HISTORY 8u
 #define PAIR_HISTORY_MARGIN 24576u /* above the receiver's own minimum and slack beside the frame */
 #define MAX_XFERS (CYRINX_SESSION_MAX_TRANSFERS + 4u)
@@ -1106,27 +1107,37 @@ static void emit_transfer(cyrinx_link_t *link, const xfer_t *x) {
     }
 }
 
+/* How clearly the peer's last control frames were heard, and how many they are: 0 if one has no measure. */
+static uint32_t heard_range(const cyrinx_link_t *link, double *lowest, double *highest) {
+    const uint32_t count = link->heard_count < FAST_HEARD ? link->heard_count : FAST_HEARD;
+    *lowest = link->heard_db[0];
+    *highest = link->heard_db[0];
+    for (uint32_t i = 0; i < count; i++) {
+        if (!isfinite(link->heard_db[i])) {
+            return 0;
+        }
+        *lowest = fmin(*lowest, link->heard_db[i]);
+        *highest = fmax(*highest, link->heard_db[i]);
+    }
+    return count;
+}
+
 /* Whether to begin messages in sturdy frames, by how the peer's last control frames were heard. */
 static bool prefers_sturdy(const cyrinx_link_t *link) {
     const bool fast = link->fast_payload != 0;
     if (!fast && link->cfg.control_geometry != CYRINX_CONTROL_GEOMETRY_COMPACT) {
         return false; /* the others are not measured, and report 0 dB */
     }
-    const uint32_t count = link->heard_count < FAST_HEARD ? link->heard_count : FAST_HEARD;
-    if (count < FAST_HEARD_MIN) {
+    double lowest;
+    double highest;
+    if (heard_range(link, &lowest, &highest) < FAST_HEARD_MIN) {
         return fast; /* the fast frame is the exception, a link's own frame the rule */
     }
-    double lowest = link->heard_db[0];
-    double highest = link->heard_db[0];
-    for (uint32_t i = 0; i < count; i++) {
-        if (!isfinite(link->heard_db[i])) {
-            return fast;
-        }
-        lowest = fmin(lowest, link->heard_db[i]);
-        highest = fmax(highest, link->heard_db[i]);
+    const double spread = highest - lowest;
+    if (fast) {
+        return lowest < FAST_FROM_DB || spread >= FAST_STEADY_DB;
     }
-    const bool steady = highest - lowest < FAST_STEADY_DB;
-    return fast ? lowest < FAST_FROM_DB || !steady : lowest < (steady ? OWN_STEADY_FROM_DB : OWN_FROM_DB);
+    return lowest < (spread < OWN_STEADY_DB ? OWN_STEADY_FROM_DB : OWN_FROM_DB);
 }
 
 /* The control frames heard from now on are this device's: what was measured on another one says nothing. */
@@ -2163,9 +2174,19 @@ static bool collect_control(cyrinx_link_t *link) {
     return true;
 }
 
+static int32_t hundredths(double db) {
+    return (int32_t)lround(100.0 * fmin(fmax(db, -1000.0), 1000.0));
+}
+
 static void note_clarity(cyrinx_link_t *link, double snr_db) {
+    link->heard_db[link->heard_count++ % FAST_HEARD] = snr_db;
+    double lowest;
+    double highest;
+    if (heard_range(link, &lowest, &highest) > 0) {
+        link->stats.heard_least_cdb = hundredths(lowest);
+        link->stats.heard_most_cdb = hundredths(highest);
+    }
     if (link->sturdy_payload != 0) {
-        link->heard_db[link->heard_count++ % FAST_HEARD] = snr_db;
         session_prefer_sturdy(link->engine, prefers_sturdy(link));
     }
 }

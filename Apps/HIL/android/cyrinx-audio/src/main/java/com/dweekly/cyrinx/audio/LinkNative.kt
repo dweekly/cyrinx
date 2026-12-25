@@ -8,7 +8,7 @@ import java.nio.ByteBuffer
  */
 internal object LinkNative {
     const val EVENT_LONGS = 22
-    const val SNAPSHOT_LONGS = 23
+    const val SNAPSHOT_LONGS = 25
     const val MAILBOX_LONGS = 5
 
     @JvmStatic external fun linkCreate(

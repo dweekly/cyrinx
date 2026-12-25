@@ -1,11 +1,14 @@
 {
   "cold start": 9.5,
-  "long 600 opener": 3.12,
-  "long 600 other": 3.12,
-  "long 2000 opener": 5.94,
-  "long 2000 other": 5.94,
-  "long 10800 opener": 19.86,
+  "long 600 opener": 3.2,
+  "long 600 other": 3.2,
+  "long 2000 opener": 6.02,
+  "long 2000 other": 6.02,
+  "long 10800 opener": 6.38,
   "long 10800 other": 19.86,
   "text 40 opener": 2.888,
-  "text 40 other": 2.539
+  "text 40 other": 2.539,
+  "far slower 600": 0,
+  "far slower 2000": 0,
+  "far slower 10800": 4
 }

@@ -258,13 +258,15 @@ extension CyrinxLinkShortFrameTests {
         let sent = try photos(1, options: options).map(lengths)
         #expect(!sent[0].isEmpty && !sent[0].contains(where: Self.fast.contains), "\(sent)")
     }
+    /// The clarity falls from 25 to 18 dB: more than two phones lying still waver, and above the limit of 14.
+    private static let moved: Float = 0.03
     /// The phones still hear each other clearly afterwards, but fainter and with more echo: what stops the
     /// dense sound is the change. One signal before it is among the last four heard for three photos more, each answered by one signal.
     /// The first photo after the change isn't judged: its sender has heard nothing since.
     @Test("After a phone was moved, photos avoid the dense sound until it has lain still for a while")
     func aMovedPhone() throws {
         let sent = try photos(6) { pair, next in
-            if next == 1 { pair.options.gain = 0.2 }
+            if next == 1 { pair.options.gain = Self.moved }
         }.map(lengths)
         try #require(sent.count == 6)
         #expect(sent[0].count == 1 && Self.fast.contains(sent[0][0]), "\(sent)")
@@ -273,6 +275,14 @@ extension CyrinxLinkShortFrameTests {
         }
         #expect(sent[5].count == 1 && Self.fast.contains(sent[5][0]), "\(sent)")
     }
+    /// As lying phones do in a real room: heard at 23.8 dB instead of 25, and still far above the limit.
+    @Test("A small change in how the other phone is heard does not end the dense sound")
+    func aSmallChange() throws {
+        let sent = try photos(4) { pair, next in
+            if next == 1 { pair.options.gain = 0.2 }
+        }.map(lengths)
+        #expect(sent.allSatisfy { $0.count == 1 && Self.fast.contains($0[0]) }, "\(sent)")
+    }
     /// The first photo of the new conversation is judged by what was heard since the old one ended.
     @Test("What was heard before the connection ended does not count in the next one")
     func movedBetweenConnections() throws {
@@ -280,7 +290,7 @@ extension CyrinxLinkShortFrameTests {
             guard next == 1 else { return }
             _ = pair.b.disconnectCommand()
             #expect(pair.run(seconds: 30) { !pair.a.isConnected && !pair.b.isConnected })
-            pair.options.gain = 0.2
+            pair.options.gain = Self.moved
             #expect(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
         }.map(lengths)
         #expect(sent.allSatisfy { $0.count == 1 && Self.fast.contains($0[0]) }, "\(sent)")

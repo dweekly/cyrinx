@@ -17,7 +17,7 @@
 #define BINDING_NOT_BOUND (-100)
 
 #define EVENT_LONGS 22
-#define SNAPSHOT_LONGS 23
+#define SNAPSHOT_LONGS 25
 #define MAILBOX_LONGS 5
 
 typedef struct binding {
@@ -338,7 +338,7 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkClaim(JNIEnv
  * mailbox count, tick, captured, rendered, frames received, control received, self frames
  * gated, self frames by id, frames unparsed, fragments damaged, frames ignored, events dropped,
  * receiver overflows, transmissions, engine control rejected, carrier deferrals, render
- * underruns, transfers started. */
+ * underruns, transfers started, how clearly the peer is heard: least and most. */
 JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkSnapshot(JNIEnv *env, jclass cls, jlong ptr,
                                                                             jlongArray out) {
     (void)cls;
@@ -374,7 +374,9 @@ JNIEXPORT jint JNICALL Java_com_dweekly_cyrinx_audio_LinkNative_linkSnapshot(JNI
                                (jlong)s.engine_control_rejected,
                                (jlong)s.carrier_deferrals,
                                (jlong)s.render_underruns,
-                               (jlong)s.transfers_started};
+                               (jlong)s.transfers_started,
+                               s.heard_least_cdb,
+                               s.heard_most_cdb};
     (*env)->SetLongArrayRegion(env, out, 0, SNAPSHOT_LONGS, v);
     return CYRINX_STATUS_OK;
 }

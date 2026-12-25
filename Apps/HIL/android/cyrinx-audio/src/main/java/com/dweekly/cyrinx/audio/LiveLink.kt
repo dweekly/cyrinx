@@ -312,7 +312,7 @@ class LiveLink(val config: LinkConfig) : LinkPcm, AutoCloseable {
             "captured_samples", "rendered_samples", "frames_received", "control_received", "self_frames_gated",
             "self_frames_by_id", "frames_unparsed", "fragments_damaged", "frames_ignored", "events_dropped",
             "receiver_overflows", "transmissions", "engine_control_rejected", "carrier_deferrals",
-            "render_underruns", "transfers_started",
+            "render_underruns", "transfers_started", "heard_least_cdb", "heard_most_cdb",
         )
     }
 }

@@ -72,11 +72,12 @@ def test_long_messages_of_the_phone_that_sent_fewer_of_them_count_too(rows):
 
 def test_a_few_long_messages_that_take_very_long_fail(rows):
     photos = [m for m in chosen(rows, "still", "long") if m["size"] == 10800]
-    for m in photos[:2]:
+    most = STORED["far slower 10800"] + speed_check.FAR_SLOWER_LONG
+    for m in photos[:most]:
         m["confirmed"] += 60
-    assert reasons(rows) == []
-    photos[2]["confirmed"] += 60
-    assert reasons(rows)
+    assert not any("1.5 times as long" in reason for reason in reasons(rows))
+    photos[most]["confirmed"] += 60
+    assert any("1.5 times as long" in reason for reason in reasons(rows))
 
 
 @pytest.mark.parametrize("hold, kind", [("still", "cold"), ("still", "text"), ("still", "long"), ("held", "text")])
@@ -150,8 +151,10 @@ def test_rows_of_another_run_are_refused(rows, tmp_path):
 
 def test_only_a_run_in_which_all_went_well_is_stored(rows, tmp_path, monkeypatch):
     monkeypatch.setattr(speed_check, "STORED", tmp_path / "stored.json")
+    next(m for m in chosen(rows, "still", "long") if m["size"] == 10800)["confirmed"] += 60
     speed_check.store(rows)
-    assert json.loads(speed_check.STORED.read_text()) == pytest.approx(STORED, abs=0.002)
+    expected = STORED | {"far slower 600": 0, "far slower 2000": 0, "far slower 10800": 1}
+    assert json.loads(speed_check.STORED.read_text()) == pytest.approx(expected, abs=0.002)
     chosen(rows, "still", "text")[0]["confirmed"] = None
     with pytest.raises(SystemExit, match="Not stored"):
         speed_check.store(rows)
