@@ -236,6 +236,10 @@ Two papers describe the work: the [Cyrinx 1.0 system paper](docs/whitepaper/cyri
   of measured channels; simulated numbers only (fresh as of 2026-12-24; revisit
   when a moving phone is recorded, or when the receiver tracks the channel
   within a frame).
+- [docs/research/audio-compression-2026-12-25.md](docs/research/audio-compression-2026-12-25.md)
+  — whether each signal can still be read after MP3, AAC or Opus compression, clean and in 24 simulated
+  rooms, compared with ggwave (fresh as of 2026-12-25; revisit when a signal is recorded by a real phone
+  or camera, or a signal changes).
 - [docs/research/simulated-rooms-2026-12-24.md](docs/research/simulated-rooms-2026-12-24.md)
   — replaying one measured garage session and comparing it with what really
   decoded, and what noise and movement do in 100 made-up rooms (fresh as of
