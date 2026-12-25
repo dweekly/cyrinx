@@ -138,6 +138,76 @@ import Testing
         }
     }
 
+    /// The frame over 24 paths within 50 ms, each lengthening or shortening at its own steady rate of up to
+    /// 7 cm/s, as when a hand moves the phone in a room with echoes.
+    static func throughMovingEchoes(_ frame: [Float], random: inout Control.Random) -> [Float] {
+        func uniform(_ low: Double, _ high: Double) -> Double {
+            low + (high - low) * Double(random.below(1 << 30)) / Double(1 << 30)
+        }
+        var heard = [Float](repeating: 0, count: silence.count + frame.count + 80_000)
+        for path in 0..<24 {
+            let delay = path == 0 ? 0 : uniform(20, 2_400)
+            let sign: Double = random.below(2) == 0 ? 1 : -1
+            let gain = path == 0 ? 0.3 : 0.24 * sign * pow(10, -delay / 2_400)
+            let rate = uniform(-200e-6, 200e-6)  // 343 m/s times this is the path's speed
+            for index in 0..<(frame.count + 2_500) {
+                let at = Double(index) - delay - rate * Double(index)
+                let whole = Int(at.rounded(.down))
+                guard whole >= 1, whole + 2 < frame.count else { continue }
+                // cubic interpolation
+                let u = at - Double(whole)
+                let (a, b) = (Double(frame[whole - 1]), Double(frame[whole]))
+                let (c, d) = (Double(frame[whole + 1]), Double(frame[whole + 2]))
+                let first = c - a / 3 - b / 2 - d / 6
+                let second = (a + c) / 2 - b
+                let third = (d - a) / 6 + (b - c) / 2
+                heard[silence.count + index] += Float(gain * (b + u * (first + u * (second + u * third))))
+            }
+        }
+        return heard
+    }
+
+    /// A phone moved by hand: each echo changes at its own rate, so the channel the training symbols
+    /// showed is gone before the last symbol. The first attempt reads few of these, the second all.
+    @Test func textsFromAMovingPhoneAreRead() throws {
+        var random = Control.Random(state: 0x30E1)
+        var delivered = 0
+        for _ in 0..<8 {
+            let payload = random.bytes(Int(CYRINX_CONTROL_TEXT_SLOT_BYTES))
+            let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_TEXT, payload))
+            let stream = Self.throughMovingEchoes(frame, random: &random)
+            let found = try Self.messages(stream, noise: 0.003, seed: random.next())
+            #expect(found.allSatisfy { Control.payload($0) == payload })
+            delivered += found.count
+            // The path that got shorter fastest can win, so the start is known only roughly.
+            for event in found {
+                #expect(abs(Int(event.frame_start_sample) - Self.silence.count) < 2_400)
+                #expect(event.frame_end_sample == event.frame_start_sample + UInt64(frame.count))
+            }
+        }
+        #expect(delivered >= 7, "\(delivered) of 8")
+    }
+
+    /// Two microphones that each hear other echoes are put together in the second attempt.
+    @Test func aMovingPhoneIsReadWithBothMicrophones() throws {
+        var random = Control.Random(state: 0x30E2)
+        var together = 0
+        for _ in 0..<6 {
+            let payload = random.bytes(Int(CYRINX_CONTROL_LONG_TEXT_SLOT_BYTES))
+            let frame = try #require(Control.encode(Self.geometry, CYRINX_CONTROL_CLASS_LONG_TEXT, payload))
+            let lanes = (0..<2).map { _ in
+                let heard = Self.throughMovingEchoes(frame, random: &random)
+                return Control.add(heard, Control.noise(heard.count, rms: 0.003, seed: random.next()))
+            }
+            let events = Control.run(
+                try Self.receiver(channels: 2), [Control.Piece(samples: Control.interleave(lanes))],
+                chunk: { _, _ in 4_096 })
+            #expect(events.allSatisfy { Control.payload($0) == payload })
+            together += events.count { $0.decode_path == CYRINX_CONTROL_RX_PATH_COMBINED }
+        }
+        #expect(together >= 5, "\(together) of 6")
+    }
+
     /// White noise by the frame's own symbol level: full texts at 3 dB, where the shorter class has
     /// two copies of each bit, and long ones at 6 dB.
     @Test func noiseFloorsOfFullMessages() throws {
