@@ -164,6 +164,9 @@ test file takes minutes, so `--apple-only`, `--mac-only` and `test-accelerate.sh
 test of the C core that depends on the platform itself, such as its number formatting, allocator or
 threads, also goes in `macCoreTests`, so that a pull request runs it on a Mac as well.
 
+To try a release without publishing it, start the `release-rehearsal` workflow by hand
+([docs/RELEASING.md](docs/RELEASING.md)).
+
 **Not run by any CI; run these locally before merging a change they cover:**
 
 - `./scripts/check-api-inventory.sh` without `--structural-only` (part of `./scripts/check.sh`): it

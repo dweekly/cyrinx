@@ -1,0 +1,82 @@
+# Can the present main be released, and can somebody else's project use it? Publishes nothing: the version
+# and its tag exist only on these machines, the token can only read, and there are no secrets.
+# docs/RELEASING.md has the steps of a real release.
+#
+# Start it by hand before a release. It also runs when a pull request changes the rehearsal, or the parts of
+# the guide and the build files that it follows.
+name: release-rehearsal
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release-rehearsal.yml'
+      - 'scripts/release/**'
+      - 'Package.swift'
+      - 'Apps/HIL/android/cyrinx-*/build.gradle.kts'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to rehearse
+        default: 3.0.0
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-rehearsal-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  VERSION: ${{ inputs.version || '3.0.0' }}
+  GIT_AUTHOR_NAME: rehearsal
+  GIT_AUTHOR_EMAIL: rehearsal@example.invalid
+  GIT_COMMITTER_NAME: rehearsal
+  GIT_COMMITTER_EMAIL: rehearsal@example.invalid
+
+jobs:
+  apple:
+    name: Outside Swift project (Xcode ${{ matrix.xcode }})
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        xcode: ['16.4', '26.3']
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set the version and collect the changelog
+        run: &prepare |
+          python3 scripts/release/prepare.py collect "$VERSION"
+          git add --all && git commit --quiet --message "Rehearse $VERSION"
+      - name: Use the package from an outside project, on a Mac and for iPhone
+        run: python3 scripts/release/outside_projects.py swift "$VERSION"
+
+  other:
+    name: Outside Swift and Android projects on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install the pinned tools
+        run: scripts/ci/toolchain.sh github swift jdk android
+      - name: Ask Google's copies of the libraries first (linux-gates.yml says why)
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp scripts/ci/gradle-repositories.init.gradle.kts ~/.gradle/init.d/
+          echo "org.gradle.java.installations.paths=$CYRINX_GRADLE_JDKS" >>~/.gradle/gradle.properties
+      - name: Set the version and collect the changelog
+        run: *prepare
+      - name: Use the package from an outside project
+        run: python3 scripts/release/outside_projects.py swift "$VERSION"
+      - name: Use the Android libraries from an outside project
+        run: python3 scripts/release/outside_projects.py android "$VERSION"
+      - name: What a person still has to do
+        run: python3 scripts/release/prepare.py check "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY" || true
