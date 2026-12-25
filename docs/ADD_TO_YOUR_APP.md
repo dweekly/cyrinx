@@ -6,12 +6,13 @@ This guide shows how to let two copies of your app find each other and swap shor
 card, using only their speakers and microphones. A small library, `SoundMessenger`, does the work on a Mac and
 on Android. You can run it silently first, without a second device.
 
-It is a preview. The library is on `main`, not in a release, and can still change. On 2026-12-25 it ran with real
-sound for the first time: a small app made from this guide [swapped cards between two Android
-phones](research/message-library-garage-2026-12-25.md) in one garage. All 14 runs worked. Nobody has tried it on a Mac with real sound,
-in another room, or with phones that move. The parts below it have linked a Mac with a phone, using an older and much
-slower control sound: [in 15 of 20 tries](research/cold-start-matrix-2026-12-02.md) a short text went each way,
-confirmed, within 90 seconds. Where a number here is simulated, it says so.
+It is a preview. The library is on `main`, not in a release, and can still change. On 2026-12-25 it ran with
+real sound for the first time: a small app made from this guide [swapped cards between two Android
+phones](research/message-library-garage-2026-12-25.md) in one garage. All 14 runs worked. Nobody has tried it
+on a Mac with real sound, in another room, or with phones that move. The parts below it have linked a Mac with
+a phone, using an older and much slower control sound: [in 15 of 20
+tries](research/cold-start-matrix-2026-12-02.md) a short text went each way, confirmed, within 90 seconds.
+Where a number here is simulated, it says so.
 
 ## Will it do what you need?
 
@@ -211,31 +212,102 @@ adb exec-out run-as com.dweekly.cyrinxhil cat "files/$run.summary.json"
 
 **1. Install the tools.** There is no package to download, so your build compiles the libraries from this
 repository. You need Android SDK platform 37, NDK 27.2.12479018 and CMake 4.1.2 from Android Studio's SDK
-Manager, and Java 17.
+Manager, and Java 17 or 21.
 
-**2. Bring in the repository,** for example as a Git submodule at `third_party/cyrinx`, and include its two
-libraries. Add the lines below to the blocks your files already have:
+**2. Bring in the repository,** for example as a Git submodule at `third_party/cyrinx`:
+
+```sh
+git submodule add https://github.com/dweekly/cyrinx.git third_party/cyrinx
+```
+
+Then include its two libraries. These are the complete files of a small new app, almost as they were for the
+[trial with real sound](research/message-library-garage-2026-12-25.md); only the names differ. In an app that
+you already have, add the lines that name `cyrinx` to your own files, and the `com.android.library` line.
+
+`settings.gradle.kts`:
 
 ```kotlin
-// settings.gradle.kts
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "CardSwap"
+include(":app")
+
 include(":cyrinx-audio", ":cyrinx-messaging")
 project(":cyrinx-audio").projectDir = file("third_party/cyrinx/Apps/HIL/android/cyrinx-audio")
 project(":cyrinx-messaging").projectDir = file("third_party/cyrinx/Apps/HIL/android/cyrinx-messaging")
+```
 
-// build.gradle.kts at the top of your project
+`build.gradle.kts`, at the top of the project:
+
+```kotlin
 plugins {
-    id("com.android.library") version "9.2.1" apply false // the version your app plugin uses
+    id("com.android.application") version "9.2.1" apply false
+    id("com.android.library") version "9.2.1" apply false // the same version as the line above
+}
+```
+
+`app/build.gradle.kts`:
+
+```kotlin
+plugins {
+    id("com.android.application")
 }
 
-// your app's build.gradle.kts, with minSdk 28 or higher
+android {
+    namespace = "com.example.cardswap"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "com.example.cardswap"
+        minSdk = 28
+        targetSdk = 37
+        versionCode = 1
+        versionName = "1"
+    }
+}
+
 dependencies {
     implementation(project(":cyrinx-messaging"))
 }
 ```
 
-This repository is tested with Android plugin 9.2.1 and Gradle 9.4.1; start with those if a build fails. The
-plugin must be version 9 or newer, which compiles Kotlin without a separate plugin. The phone must be able to
-record two channels at 48,000 Hz and play at 48,000 Hz. `start` throws `SOUND_UNAVAILABLE` when it can't.
+`app/src/main/AndroidManifest.xml`, with the screen of step 5:
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Card swap">
+        <activity android:name=".SwapActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+```
+
+The Kotlin code of steps 4 and 5 goes in `app/src/main/java/com/example/cardswap/`. Begin each file with
+`package com.example.cardswap`.
+
+This repository is tested with Android plugin 9.2.1 and Gradle 9.4.1; start with those if a build fails.
+Android Studio adds the Gradle wrapper to a new project. Without it, the trial app used a copy of this
+repository's: `gradlew` and the `gradle` folder in `Apps/HIL/android`. The plugin must be version 9 or newer,
+which compiles Kotlin without a separate plugin. The phone must be able to record two channels at 48,000 Hz
+and play at 48,000 Hz. `start` throws `SOUND_UNAVAILABLE` when it can't. The library adds about 1.8 MB to the
+app for each type of processor.
 
 Android Studio knows where the SDK is. To build from a terminal, set `ANDROID_HOME` to it, or write
 `sdk.dir=` and its path in `local.properties`. The first build prints CMake deprecation warnings and says that
@@ -457,12 +529,13 @@ seconds. The starts were timed with the earlier build, in separate runs.
 These are messages sent while nothing else was being sent. Each 40-byte text went 3 seconds after the other phone's
 text arrived. With another message under way, 300 or 700 bytes took 4.7 to 10.6 seconds in the earlier build.
 
-All 176 messages of the trial were confirmed and none was sent twice, but a failure that happens once in twenty tries
-could have been missed for the longer ones. Starts can also take much longer than these six did: with an earlier
-build, [the slowest of 12](LIVE_LINK.md#what-has-and-has-not-been-shown) took 51 seconds, because both phones had begun
-to greet at the same moment. The phones listened for phones only, where the library listens for Macs too. Nobody has tried the short control sound in another room or with moving devices, or exchanged
-messages with a Mac using it. An earlier version of the sound was played between a Mac and phones, and the recordings
-were decoded afterwards.
+All 176 messages of the trial were confirmed and none was sent twice, but a failure that happens once in
+twenty tries could have been missed for the longer ones. Starts can also take much longer than these six did:
+with an earlier build, [the slowest of 12](LIVE_LINK.md#what-has-and-has-not-been-shown) took 51 seconds,
+because both phones had begun to greet at the same moment. The phones listened for phones only, where the
+library listens for Macs too. Nobody has tried the short control sound in another room or with moving devices,
+or exchanged messages with a Mac using it. An earlier version of the sound was played between a Mac and
+phones, and the recordings were decoded afterwards.
 
 The sample chat app, which also runs on the live link, was tried the same day in 14 runs between the same two phones
 in a garage, at full volume. The distance, the background noise and whether the phones were moved were not recorded.
@@ -485,10 +558,10 @@ each part it is sent in; the largest one here went in two parts.
 "Seen" compares two phones' clocks, matched to within 0.06 seconds. Nobody has tried this with phones in the hand, in
 a noisy room, or with a Mac.
 
-With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no echo
-and no noise, and a quarter of a second of delay in each direction. Expect real rooms to be slower. These are 30
-simulated runs for each figure, on 2026-12-25, with the formats that the library uses and the code of that evening. They stop at the link's
-receipt, so they leave out the chat app's own check of a picture
+With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no
+echo and no noise, and a quarter of a second of delay in each direction. Expect real rooms to be slower. These
+are 30 simulated runs for each figure, on 2026-12-25, with the formats that the library uses and the code of
+that evening. They stop at the link's receipt, so they leave out the chat app's own check of a picture
 ([program and every run](../scratch/message_times/README.md)):
 
 | Simulated, in seconds, the same in all 30 runs | Mac to phone | Phone to Mac |
@@ -499,10 +572,10 @@ receipt, so they leave out the chat app's own check of a picture
 
 Connecting took a median of 6.4 seconds in those 180 simulated runs, and the longest took 12.7.
 
-Before that evening 10,000 bytes took 20.8 seconds from a phone. Phones now send what does not fit in one of their
-usual long sounds in a denser one, while they hear each other clearly. In simulated rooms this helped about half the
-time, and not with a phone in the hand. With real sound, the 5,000 and 20,000 bytes above were sent by a build that has
-it; which sounds the phones chose was not recorded.
+Before that evening 10,000 bytes took 20.8 seconds from a phone. Phones now send what does not fit in one of
+their usual long sounds in a denser one, while they hear each other clearly. In simulated rooms this helped
+about half the time, and not with a phone in the hand. With real sound, the 5,000 and 20,000 bytes above were
+sent by a build that has it; which sounds the phones chose was not recorded.
 
 **Keep short messages short.** A message of up to 238 bytes, counting anything your app adds, travels in one sound
 of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
