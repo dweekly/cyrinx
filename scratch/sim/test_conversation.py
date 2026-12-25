@@ -151,9 +151,9 @@ def test_sudden_sounds_come_as_often_and_as_loud_as_asked():
 
 def test_a_conversation_gets_past_sudden_sounds():
     room = replace(room_for(4), noise="white", snr_db=30.0, blocked_db=0.0)
-    calm, loud = (conversation.converse(core(), room, 4, texts=6, sizes=(), knocks=k)[0] for k in (0.0, 4.0))
+    calm, loud = (conversation.converse(core(), room, 4, texts=6, sizes=(), knocks=k)[0] for k in (0.0, 2.0))
     assert all(m["confirmed"] for m in loud["messages"]) and loud["wrong"] == 0
-    assert loud["ended"] > calm["ended"]
+    assert loud["ended"] > calm["ended"] + 5  # some of them broke a message: more than 0.2 s of chance
 
 
 @pytest.mark.parametrize("pair", conversation.MEASURED)
