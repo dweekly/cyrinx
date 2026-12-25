@@ -88,5 +88,5 @@ def decode(cfg, capture, second=None, scrambler=1):
     args = [a for c in x for a in ((None, C.c_size_t(0)) if c is None else (_p(c), C.c_size_t(len(c))))]
     lib().cyrinx_internal_bulk_demodulate_echo_following(
         C.byref(cfg), C.c_uint32(scrambler), *args, _p(payload), C.c_size_t(payload.size), C.byref(ok), C.byref(of),
-        C.byref(evm), _p(valid), C.c_size_t(valid.size), None, C.c_double(0), C.byref(report))
+        C.byref(evm), _p(valid), C.c_size_t(valid.size), None, C.byref(report))
     return ok.value, payload.reshape(g.n_blocks, -1), valid.astype(bool), report

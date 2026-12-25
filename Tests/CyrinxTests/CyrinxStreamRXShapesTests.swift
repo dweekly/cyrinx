@@ -308,8 +308,24 @@ extension CyrinxStreamRXShapesTests {
         for chunk in [480, 700, 60_000] {
             let (air, sent) = try Self.air(profiles, order: [1], silence: 0)
             let listened = try Self.listen(profiles, air, gapAt: sent[0].start + heard, chunk: chunk)
-            #expect(listened.snapshot.frames_abandoned == 1, "in pieces of \(chunk)")
+            #expect(listened.cuts == 1, "in pieces of \(chunk)")
         }
+    }
+
+    /// A short tone in the last samples before a gap can look like a chirp. Inside a frame that was read it
+    /// is not taken for one.
+    @Test(arguments: [Float(0), 0.2])
+    func aToneBeforeAGapInAFrameThatWasReadIsNoChirp(_ level: Float) throws {
+        let profiles = try [UInt32(17), 14].map { try #require(SRX.profile($0)) }
+        let (air, sent) = try Self.air(profiles, order: [0], silence: 0)
+        let gap = sent[0].end + 2_500
+        var other = [Float](repeating: 0, count: air.count)
+        for i in 0..<128 {
+            other[gap - 3_000 + i] = level * Float(sin(2 * Double.pi * 9_000 * Double(i) / 48_000))
+        }
+        let listened = try Self.listen(profiles, air, second: other, gapAt: gap)
+        #expect(listened.frames.map(\.payload) == sent.map(\.payload))
+        #expect(listened.cuts == 0)
     }
 
     /// The same while a false start waits to be tried again with its echoes followed, which comes earlier
@@ -324,12 +340,12 @@ extension CyrinxStreamRXShapesTests {
         for follow in [UInt32(0), 1] {
             let listened = try Self.listen(
                 profiles, air, gapAt: 81_936 + sent[0].start + 5_064, chunk: 960, follow: follow)
-            #expect(listened.snapshot.frames_abandoned == 2, "\(follow)")
+            #expect(listened.cuts == 2, "\(follow)")
         }
     }
 
     /// The link's audio waits while a frame is decoded, so a live receiver gives up on one that would take
-    /// long: after 55 estimates of the channel, and at most the round that it is in.
+    /// long: after 55 estimates of the channel, or a few more.
     @Test func aLiveReceiverEndsAfterAFixedAmountOfWork() throws {
         let profile = try #require(SRX.profile(14))
         let (clean, sent) = try Self.air([profile], order: [0], silence: 0)
@@ -339,7 +355,7 @@ extension CyrinxStreamRXShapesTests {
         let free = cyrinx_test_echo_solves([profile], air, air.count, false)
         let live = cyrinx_test_echo_solves([profile], air, air.count, true)
         #expect(free > 70, "the frame is meant to take long, \(free)")
-        #expect(live > 0 && live <= 60, "\(live) of \(free)")
+        #expect(live >= 40 && live <= 60, "\(live) of \(free)")
     }
 
     /// The same beside a format hardly longer, or just as long: there is no time to hear whether the sound
@@ -469,6 +485,8 @@ extension CyrinxStreamRXShapesTests {
         /// How many frames had been reported before each gap was.
         var gapsAfter: [Int] = []
         var snapshot = cyrinx_stream_rx_snapshot_t()
+        /// Frames that a gap cut off, as the live link is told of them.
+        var cuts: UInt32 = 0
     }
 
     static func drain(_ rx: OpaquePointer, at: Int, frames: inout [Heard], gapsAfter: inout [Int]) {
@@ -509,7 +527,13 @@ extension CyrinxStreamRXShapesTests {
             profiles, UInt32(profiles.count), follow, &config, &handle)
         #expect(status == CYRINX_STATUS_OK)
         let rx = try #require(handle)
-        defer { cyrinx_stream_rx_destroy(rx) }
+        let cuts = UnsafeMutablePointer<UInt32>.allocate(capacity: 1)
+        cuts.initialize(to: 0)
+        cyrinx_test_stream_rx_count_cuts(rx, cuts)
+        defer {
+            cyrinx_stream_rx_destroy(rx)
+            cuts.deallocate()
+        }
         var frames: [Heard] = []
         var awaiting: [Int] = []
         var gapsAfter: [Int] = []
@@ -536,7 +560,8 @@ extension CyrinxStreamRXShapesTests {
             }
             drain(rx, at: position, frames: &frames, gapsAfter: &gapsAfter)
         }
-        return Listened(frames: frames, awaiting: awaiting, gapsAfter: gapsAfter, snapshot: snapshot)
+        return Listened(
+            frames: frames, awaiting: awaiting, gapsAfter: gapsAfter, snapshot: snapshot, cuts: cuts.pointee)
     }
 
     /// `air` with a moving echo of one frame, and noise until a tenth of a second after it.
