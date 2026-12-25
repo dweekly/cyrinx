@@ -14,7 +14,7 @@ set by hand, managed it in 8 of 10. A confirmation typically came about 70 secon
 
 Those tests used long control sounds of about 4 seconds. Since 2026-12-24 the default is a much shorter sound.
 With it, two still phones in one garage swapped texts [in about 10.5 seconds](#how-long-a-message-takes),
-in 6 of 6 tries at about half volume. No Mac has exchanged messages with the short sound yet.
+in 6 of 6 tries at full volume. No Mac has exchanged messages with the short sound yet.
 
 ## Will it do what you need?
 
