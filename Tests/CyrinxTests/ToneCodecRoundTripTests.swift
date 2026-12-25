@@ -4,6 +4,9 @@ import Testing
 @testable import Cyrinx
 
 /// The tone codecs of the 2.x sessions, each reading back its own waveform with silence around it.
+/// The decoders search sample by sample, which a sanitizer slows down a lot, so under one the tests that
+/// repeat the search for many recordings run few of them (`testCases`): both keypad recordings are
+/// needed to send all 16 tones.
 @Suite("Tone codecs read back their own waveforms")
 struct ToneCodecRoundTripTests {
     private static var config: Config {
@@ -20,12 +23,13 @@ struct ToneCodecRoundTripTests {
 
     @Test(
         "A whole recording",
-        arguments: [RawAcousticCodec.basic, .nibble, .dtmf, .ook, .morse, .reverseBurst], [0, 1, 5])
+        arguments: [RawAcousticCodec.basic, .nibble, .dtmf, .ook, .morse, .reverseBurst],
+        testCases([0, 1, 5]) { $0 != 1 })
     func wholeRecording(codec: RawAcousticCodec, count: Int) {
         let waveform = RawAcousticDebug.encodeWaveform(
             config: Self.config, payload: Self.payload(count), symbolSamples: 240, rawCodec: codec)
         // The start of the message must not have to fall on a convenient sample.
-        for lead in stride(from: 300, through: 1_300, by: 250) {
+        for lead in testCases(Array(stride(from: 300, through: 1_300, by: 250)), reduced: { $0 == 550 }) {
             let decoded = RawAcousticDebug.decodeWaveform(
                 config: Self.config, samples: Self.recording(waveform, lead: lead), symbolSamples: 240,
                 rawCodec: codec)
@@ -37,7 +41,7 @@ struct ToneCodecRoundTripTests {
     /// message ends, so nothing may depend on silence after it.
     @Test("The keypad-tone codec finds a message wherever it starts")
     func keypadTonesAtAnyStart() {
-        for step in 0..<40 {
+        for step in testCases(Array(0..<40), reduced: { $0 == 1 || $0 == 31 }) {
             let payload = Data((0..<5).map { UInt8(truncatingIfNeeded: ($0 + step) * 37 + 11) })
             let waveform = RawAcousticDebug.encodeWaveform(
                 config: Self.config, payload: payload, symbolSamples: 960, rawCodec: .dtmf)
