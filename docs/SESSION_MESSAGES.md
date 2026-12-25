@@ -150,9 +150,10 @@ So a host whose own frames carry more can offer profile 14 as well
 (`session_set_sturdy_frame`; the live link does), and to such a peer:
 
 - What is left of a message in this turn goes in one sturdy frame when it fits in one.
-- When an acknowledgement shows that the host's own frames brought fewer new segments than
-  as many sturdy frames could have, the rest of the message goes in sturdy frames, provided
-  that the rounds left can carry it. The next message starts with the host's own again.
+- When an acknowledgement shows that fewer segments of the host's own frames arrived than as
+  many sturdy frames could have carried, the rest of the message goes in sturdy frames,
+  provided that the rounds left can carry it with one to spare. The next message starts with
+  the host's own again.
 
 Short frames come first where both would do. SIMULATED, two devices that both send profile
 12 and listen for both, one of them held in a hand (random rooms, `scratch/sim/conversation.py`):

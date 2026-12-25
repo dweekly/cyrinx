@@ -126,7 +126,8 @@ struct CyrinxLinkShortFrameTests {
         let sent = try send(
             13_000, from: 0, toMac: true, secondRx: 14, lost: first.from..<(first.to + 1))
         #expect(sent.arrived && Self.dense.contains(sent.data[0]), "\(sent.data)")
-        #expect(sent.data.count == 6 && sent.data.dropFirst().allSatisfy(Self.sturdy.contains), "\(sent.data)")
+        #expect(
+            sent.data.count == 6 && sent.data.dropFirst().allSatisfy(Self.sturdy.contains), "\(sent.data)")
     }
 
     @Test("A Mac's sound that brought nothing is followed by the phones' sound, to such a device only")
