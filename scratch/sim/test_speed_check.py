@@ -100,6 +100,17 @@ def test_many_texts_that_were_late_fail(rows):
     assert any("over 5 seconds" in reason for reason in reasons(rows))
 
 
+@pytest.mark.parametrize("kind, saved, still_quiet", [("text", 0.2, 0.02), ("long", 1.5, 0.1), ("cold", 4.0, 0.5)])
+def test_a_clear_gain_is_named_so_that_it_gets_stored(rows, kind, saved, still_quiet):
+    for seconds, named in ((0, False), (still_quiet, False), (saved, True)):
+        for m in chosen(rows, "still", kind):
+            m["confirmed"] -= seconds
+        assert reasons(rows) == []
+        gains = speed_check.faster(rows, STORED)
+        assert bool(gains) == named
+        assert all(line.startswith(kind) for line in gains)
+
+
 def write(rows, folder):
     for hold, group in rows.items():
         (folder / f"{hold}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in group))
