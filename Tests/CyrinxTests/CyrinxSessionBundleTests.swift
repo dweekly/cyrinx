@@ -74,8 +74,8 @@ func bundleParts(_ bytes: [UInt8]) -> [[UInt8]] {
 
     @Test("An outdated callback as the first moment ends does not lose the receipt's wake-up")
     func outdatedCallback() throws {
-        #expect(try firstReceipt(disturb: false) == 300)
-        #expect(try firstReceipt(disturb: true) <= 301)
+        #expect(try firstReceipt(disturb: false) == 401)
+        #expect(try firstReceipt(disturb: true) <= 401)
     }
 
     @Test("A long message half received does not wait for the first moment to pass")
@@ -134,10 +134,11 @@ func bundleParts(_ bytes: [UInt8]) -> [[UInt8]] {
                     link.transfer(1, sent[1])?.outcome == confirmed && link.claimed == [[[3]], [[1, 2]]])
                 #expect(types(link, after: first).prefix(3) == [[11, 4], [8, 11, 6], [8, 4]])
             } else {
-                // With nothing to say the receipt goes after the moment kept for it.
+                // With nothing to say the receipt goes after the moment kept for it: the guard and a third, from the
+                // first call after the one that opened the connection.
                 #expect(types(link, after: first).prefix(2) == [[11, 4], [8, 6]])
                 let wait = try #require(frames.dropFirst().first).start - began[1]
-                #expect(wait == 300)
+                #expect(wait == 401)
             }
         }
     }

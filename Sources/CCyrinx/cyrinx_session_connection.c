@@ -642,7 +642,10 @@ static void await_message(cyrinx_session_engine_t *session, uint32_t kind) {
 }
 
 void session_connection_await_reply(cyrinx_session_engine_t *session) {
-    if (session_transfer_delivered(session)) {
+    /* Decided once the whole frame is read: a first text opens the connection before the turn behind it. */
+    if (session->conn.opened_at != 0 && session->conn.opened_at == session->now) {
+        await_message(session, SESSION_REPLY_FIRST);
+    } else if (session_transfer_delivered(session)) {
         await_message(session, SESSION_REPLY_ANSWER);
     } else if (session_transfer_judged(session)) {
         await_message(session, SESSION_REPLY_NEXT);
@@ -722,7 +725,7 @@ static void receive_accept(cyrinx_session_engine_t *session, const session_assoc
     /* A message may go before the responder ever held a turn: its
      * announcement confirms the association as a grant would. */
     set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
-    await_message(session, SESSION_REPLY_FIRST);
+    conn->opened_at = session->now;
     session_transfer_turn_started(session);
 }
 
@@ -898,7 +901,7 @@ void session_connection_confirm(cyrinx_session_engine_t *session) {
         conn->hold_until = session_add_ticks(session->now, first_moment(session));
     }
     set_state(session, CYRINX_SESSION_CONNECTION_ACTIVE, CYRINX_SESSION_REASON_NONE);
-    await_message(session, SESSION_REPLY_FIRST);
+    conn->opened_at = session->now;
 }
 
 /* Two others connect to each other, so the device that was heard is not our peer looking for us. */

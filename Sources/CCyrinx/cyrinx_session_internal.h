@@ -187,6 +187,7 @@ typedef struct session_connection {
     uint64_t last_request_done; /* TX_DONE of the latest request, 0 when none */
     uint64_t deadline;          /* responder establishing, or closing: give up at this tick */
     uint64_t close_after;       /* no CLOSE before this tick: our last acknowledgement may be decoding */
+    uint64_t opened_at;         /* it became active at this tick */
     /* The wait for the application began at this tick, by a clock that may be behind. */
     uint64_t reply_from;
     uint64_t reply_until; /* the application may be about to answer it (awaiting_reply) */
