@@ -124,32 +124,40 @@ responder's frame that waited until it could no longer end inside the turn it
 was lent: the initiator may already have taken the turn back. The engine plans
 again in the next turn.
 
-The link does not decode its own transmissions as a peer's: it remembers the sample ranges of its last 16
-transmissions and drops any received frame that overlaps one, widened by
-`self_gate_margin_samples` (default 9600, 200 ms) on each side
-(`self_frames_gated`). A beacon that escapes the position gate is dropped by
-sender id and nonce (`self_frames_by_id`); other own messages that escape it
-are refused by the engine (message ids carry the sender's direction, and
-association messages name their sender).
+The link hears its own transmissions too, and does not take them for a peer's. It
+remembers a checksum of what was in each of its last 16. A frame that was read is
+its own when its bytes match one of them (`self_frames_gated`); no two devices send
+the same bytes, because a message carries its sender or its direction. Only for a
+frame whose bytes could not be read does its place decide: it is dropped when it
+overlaps an own transmission, widened by `self_gate_margin_samples` (default 9600,
+200 ms) on each side. An older own beacon is dropped by sender id and nonce
+(`self_frames_by_id`), and any other own message by the engine.
 
 A device plays sound some time after it was handed over, so it hears its own
-frame late. The link measures that delay each time it decodes one of its own
-beacons, for delays up to half a second (or `self_gate_margin_samples`, if
-longer), and starts afresh at each `START`; between beacons, other messages
-heard where its own are expected move the measurement by at most 1 ms each, to
-follow the two sample clocks. Carrier sense then ignores a pending chirp, of
-either receiver or of the control receiver, that starts within about 30 ms of
-where the link's own sound is expected, and a bulk receiver's chirp inside its
-own control frame as heard. It also ignores a chirp inside a control frame it has
-just decoded or soon after its end, up to about 90 ms for a bulk receiver's chirp and
-140 ms for a faint one of the control receiver: that is an echo of the frame. In 51
-recorded runs with two phones in one garage, the control receiver took such an echo
-for a chirp 8 times, 19 to 133 ms after the other phone's frame, and the sender's next
-sound began 168 ms after its last at the earliest. All false chirps there scored at most 0.14
+frame late. The link measures that delay each time it reads one of its own frames,
+for delays up to half a second (or `self_gate_margin_samples`, if longer).
+A larger difference, or a frame heard before it was played, means that samples were
+lost that nobody could count: a capture gap declared with length 0, or an output
+that stopped asking for sound. The link then moves the places where it expects its
+own sounds by that much. A device that never hears itself, because its system
+removes its own sound from the capture, gets no such correction. It still
+reads its peer, but may hold its transmissions back for sounds at the wrong place.
+Until December 2026 the place alone decided. After a loss of 0.8 to 2 seconds of
+recording, a link then dropped its peer's answers as its own sounds, and messages
+all but stopped (simulated, two links, 48 messages for each length).
+
+Carrier sense ignores a pending chirp, of either receiver or of the control receiver, that
+starts within about 30 ms of where the link's own sound is expected, and a bulk receiver's
+chirp inside its own control frame as heard. It also ignores a chirp inside a control
+frame it has just decoded or soon after its end, up to about 90 ms for a bulk receiver's
+chirp and 140 ms for a faint one of the control receiver: that is an echo of the frame. In
+51 recorded runs with two phones in one garage, the control receiver took such an echo for
+a chirp 8 times, 19 to 133 ms after the other phone's frame, and the sender's next sound
+began 168 ms after its last at the earliest. All false chirps there scored at most 0.14
 (the threshold is 0.12), all frames that were read at least 0.46. So one that scores twice
-the threshold is taken for a device that had not heard the frame, and holds the
-channel. (A chirp that is ignored may prove to begin a little later than that, up to
-about 190 ms after the frame, because finding its exact start takes longer.)
+the threshold is taken for a device that had not heard the frame, and holds the channel.
+(A chirp that is ignored may prove to begin a little later than that, up to about 190 ms
+after the frame, because finding its exact start takes longer.)
 The start of a sound holds the channel for as long as the sound may last. Once
 the frame that began there has been read, that hold is over and only the guard is
 left, counted from the frame's end; what the channel is held for on account of any
@@ -157,9 +165,9 @@ other sound stays. Any other chirp may be another station's, also one
 that starts during this link's transmission, and holds the channel. So does a
 control frame that the receiver has found to be longer than this link's own: it
 is taken for another station's, though it can also be this link's, damaged.
-Until the first own beacon has been decoded, a late own frame holds the channel
+Until the first own frame has been read, a late own frame holds the channel
 too: with playback more than about 200 ms late, the next transmission waits for
-a frame that nobody is sending. A device that never decodes its own beacons,
+a frame that nobody is sending. A device that never reads its own frames,
 because it listens for another format only or hardly hears its own speaker,
 keeps that behavior.
 

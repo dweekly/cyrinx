@@ -37,6 +37,7 @@ final class LinkEndpoint {
     }
 
     func capture(_ samples: [Float]) {
+        guard !microphoneStalled else { return }
         samples.withUnsafeBufferPointer { buffer in
             _ = cyrinx_link_push_capture(link, buffer.baseAddress, buffer.count / channelCount)
         }
@@ -49,6 +50,12 @@ final class LinkEndpoint {
     var stalled = false
     /// When true the speaker asks for nothing (silence is heard) while the microphone goes on.
     var speakerStalled = false
+    /// When true what the microphone hears is lost, and the link is not told how much that was.
+    var microphoneStalled = false {
+        didSet {
+            if oldValue && !microphoneStalled { _ = cyrinx_link_declare_gap(link, 0) }
+        }
+    }
 
     func service() {
         guard !stalled else { return }

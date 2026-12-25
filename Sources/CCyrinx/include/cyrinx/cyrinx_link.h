@@ -174,7 +174,7 @@ typedef struct cyrinx_link_config {
                                         * the engine's lbt_guard_ticks */
     uint64_t
         responder_holdoff_ticks; /* engine idle_poll_ticks: how often the initiator offers an idle turn */
-    uint32_t self_gate_margin_samples; /* receive gate around own transmissions, each side */
+    uint32_t self_gate_margin_samples; /* around own transmissions, each side: unreadable frames are ours */
     uint32_t lead_in_samples;          /* transmitter silence before a frame from idle */
     uint32_t gap_samples;              /* transmitter silence between back-to-back frames */
     uint32_t tail_samples;             /* transmitter silence after every frame */
@@ -320,7 +320,7 @@ typedef struct cyrinx_link_snapshot {
     uint64_t rendered_samples;
     uint64_t frames_received;    /* bulk frames found, each once whatever the number of receive profiles */
     uint64_t control_received;   /* control messages the control receiver delivered */
-    uint64_t self_frames_gated;  /* own frames dropped by the sample-position gate */
+    uint64_t self_frames_gated;  /* own frames dropped: known by their bytes, or place if unreadable */
     uint64_t self_frames_by_id;  /* own frames that passed the gate and were dropped by sender id */
     uint64_t frames_unparsed;    /* frames with no valid header, or of a foreign format */
     uint64_t fragments_damaged;  /* bulk frames with at least one block that failed its CRC */

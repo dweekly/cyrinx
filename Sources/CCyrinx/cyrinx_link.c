@@ -113,8 +113,6 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 /* How far from where it is expected a chirp may start and still be our own: what a receiver's first
  * estimate of the start can be off by, and 20 ms for a delay that has changed since it was measured. */
 #define OWN_SOUND_SLACK (CYRINX_STREAM_RX_PEAK_SEARCH_LAGS + 960u)
-/* The most one message that is not a beacon moves the measured delay: 1 ms. */
-#define OWN_DELAY_STEP 48u
 #define MAX_PENDING_INPUTS 8u
 #define MAX_BULK_RX 2u
 /* A link that listens for STURDY_PROFILE also listens for SHORT_PROFILE, the same signal a third as long,
@@ -199,7 +197,7 @@ typedef struct pending_tx {
 typedef struct inflight {
     uint64_t handle; /* stream_tx message, 0 when the entry is free */
     uint32_t kind;
-    uint32_t reserved;
+    uint32_t content; /* see interval_t */
     uint64_t epoch;
     uint64_t token;
     uint64_t transfer; /* TX_BULK: the link transfer whose segments it carries, 0 when that ended */
@@ -250,7 +248,7 @@ typedef struct interval {
     uint64_t end;   /* NO_END while open */
     uint64_t sound; /* own transmissions: where the chirp was handed out, NO_END if only silence was */
     uint32_t used;
-    uint32_t reserved;
+    uint32_t content; /* own transmissions: content_of its control message or its frame's first block */
 } interval_t;
 
 typedef struct connection {
@@ -349,6 +347,7 @@ struct cyrinx_link {
     uint64_t ctl_end;
     pending_tx_t ctl_item; /* worker-owned: what is armed */
     uint64_t ctl_transfer; /* the link transfer whose short text that is, 0 for none */
+    uint32_t ctl_content;  /* see interval_t */
 
     /* Worker state. */
     uint64_t now;
@@ -422,6 +421,8 @@ struct cyrinx_link {
     uint64_t capture_now;   /* capture position when this service call read the clock */
     uint64_t last_activity; /* tick of the last frame heard, carrier or own transmission end */
     uint64_t own_delay;     /* samples from handing out our own sound to hearing it, NO_END: not known */
+    int64_t clocks_apart;   /* what the capture clock counts more than the render clock beside own_delay, as
+                               when either missed samples that nobody could count */
     uint32_t carrier;       /* CARRIER_*: a foreign frame is being received */
 
     cyrinx_link_snapshot_t stats; /* counters; prefix and derived fields filled by snapshot */
@@ -1210,15 +1211,33 @@ static void handle_commit(cyrinx_link_t *link, const cyrinx_session_event_t *ev)
  * 5. Transmit scheduler and receive path
  * ====================================================================== */
 
-static void history_open(cyrinx_link_t *link, uint64_t first) {
+/* What a transmission is known by when it is heard again. No two devices send the same: a message carries
+ * its sender or the direction it goes in. Never 0, which stands for nothing that can be compared. */
+static uint32_t content_of(const uint8_t *data, size_t length) {
+    const uint32_t sum = length > 0 ? cyrinx_bulk_crc32(data, length) : 0;
+    return sum != 0 || length == 0 ? sum : 1u;
+}
+
+/* The capture clock at the moment the render clock shows `rendered`, as far as known. */
+static uint64_t as_captured(const cyrinx_link_t *link, uint64_t rendered) {
+    if (rendered == NO_END) {
+        return NO_END;
+    }
+    const int64_t at = (int64_t)rendered + link->clocks_apart; /* both are below 2^62 */
+    return at > 0 ? (uint64_t)at : 0;
+}
+
+static void history_open(cyrinx_link_t *link, uint64_t first, uint32_t content) {
     link->history[link->hist_next].first = first;
     link->history[link->hist_next].end = NO_END;
     link->history[link->hist_next].sound = first; /* the transmitter reports the frame, not its lead-in */
     link->history[link->hist_next].used = 1;
+    link->history[link->hist_next].content = content;
     link->hist_next = (link->hist_next + 1u) % CYRINX_LINK_TX_HISTORY;
 }
 
-static void history_close(cyrinx_link_t *link, uint64_t first, uint64_t end, uint64_t sound) {
+static void history_close(cyrinx_link_t *link, uint64_t first, uint64_t end, uint64_t sound,
+                          uint32_t content) {
     for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
         if (link->history[i].used && link->history[i].end == NO_END && link->history[i].first == first) {
             link->history[i].end = end;
@@ -1229,6 +1248,7 @@ static void history_close(cyrinx_link_t *link, uint64_t first, uint64_t end, uin
     link->history[link->hist_next].end = end;
     link->history[link->hist_next].sound = sound;
     link->history[link->hist_next].used = 1;
+    link->history[link->hist_next].content = content;
     link->hist_next = (link->hist_next + 1u) % CYRINX_LINK_TX_HISTORY;
 }
 
@@ -1239,8 +1259,11 @@ static bool self_gated(const cyrinx_link_t *link, uint64_t first, uint64_t end) 
     if (link->crx != NULL) {
         /* An MFSK frame being rendered is ours from its first sample on. */
         uint64_t pub = atomic_load_explicit(&((cyrinx_link_t *)link)->ctl_first_pub, memory_order_acquire);
-        if (pub != 0 && end > (pub - 1u > m ? pub - 1u - m : 0)) {
-            return true;
+        if (pub != 0) {
+            const uint64_t from = as_captured(link, pub - 1u);
+            if (end > (from > m ? from - m : 0)) {
+                return true;
+            }
         }
     }
     for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
@@ -1248,8 +1271,9 @@ static bool self_gated(const cyrinx_link_t *link, uint64_t first, uint64_t end) 
         if (!h->used) {
             continue;
         }
-        uint64_t lo = h->first > m ? h->first - m : 0;
-        uint64_t hi = h->end == NO_END ? NO_END : h->end + m;
+        const uint64_t from = as_captured(link, h->first), to = as_captured(link, h->end);
+        uint64_t lo = from > m ? from - m : 0;
+        uint64_t hi = to == NO_END ? NO_END : to + m;
         if (first < hi && end > lo) {
             return true;
         }
@@ -1407,6 +1431,7 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
         memset(link->ctl_pcm + total, 0, (size_t)tail * sizeof(float));
         link->ctl_item = *item;
         link->ctl_transfer = message_transfer(link, text_message(bytes, item->length));
+        link->ctl_content = content_of(bytes, item->length);
         xfer_t *owner = xfer_by_id(link, link->ctl_transfer);
         if (owner != NULL) {
             owner->on_air = 1;
@@ -1461,6 +1486,7 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
     memset(f, 0, sizeof(*f));
     f->handle = handle;
     f->kind = item->kind;
+    f->content = content_of(p, BLOCK_BYTES);
     f->epoch = item->epoch;
     f->token = item->token;
     f->transfer = item->kind == TX_BULK ? frame_transfer(link, p) : 0;
@@ -1527,7 +1553,7 @@ static void handle_tx_event(cyrinx_link_t *link, const cyrinx_stream_tx_event_t 
     }
     if (ev->kind == CYRINX_STREAM_TX_EVENT_FIRST_SAMPLE) {
         uint64_t first = tx_to_link(link, ev->sample_index);
-        history_open(link, first);
+        history_open(link, first, f->content);
         xfer_t *owner = xfer_by_id(link, f->transfer);
         if (owner != NULL) {
             owner->sample_first = owner->sample_first == 0 ? first : owner->sample_first;
@@ -1543,7 +1569,7 @@ static void handle_tx_event(cyrinx_link_t *link, const cyrinx_stream_tx_event_t 
     /* A completed frame ends with its tail. */
     uint64_t end = ok ? tx_to_link(link, ev->sample_index) : first + ev->rendered_count;
     if (ev->rendered_count > 0) {
-        history_close(link, first, end, first);
+        history_close(link, first, end, first, f->content);
         link->last_activity = link->now;
         xfer_t *owner = xfer_by_id(link, f->transfer);
         if (owner != NULL) {
@@ -1574,7 +1600,7 @@ static void poll_transmitter(cyrinx_link_t *link) {
             /* Cancelled or dropped in its lead-in, it made no sound. */
             const bool sounded = link->ctl_pos > link->cfg.lead_in_samples;
             history_close(link, link->ctl_first, link->ctl_end,
-                          sounded ? link->ctl_first + link->cfg.lead_in_samples : NO_END);
+                          sounded ? link->ctl_first + link->cfg.lead_in_samples : NO_END, link->ctl_content);
             link->last_activity = link->now;
         }
         xfer_t *owner = xfer_by_id(link, link->ctl_transfer);
@@ -1642,8 +1668,11 @@ static void engine_control_received(cyrinx_link_t *link, const uint8_t *data, si
 static const interval_t *own_transmission(const cyrinx_link_t *link, uint64_t start) {
     for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY && link->own_delay != NO_END; i++) {
         const interval_t *h = &link->history[i];
-        if (h->used && h->sound != NO_END && start + OWN_SOUND_SLACK >= h->sound + link->own_delay &&
-            start <= h->sound + link->own_delay + OWN_SOUND_SLACK) {
+        if (!h->used || h->sound == NO_END) {
+            continue;
+        }
+        const uint64_t heard = as_captured(link, h->sound) + link->own_delay;
+        if (start + OWN_SOUND_SLACK >= heard && start <= heard + OWN_SOUND_SLACK) {
             return h;
         }
     }
@@ -1659,8 +1688,9 @@ static bool own_bulk_chirp(const cyrinx_link_t *link, uint64_t start) {
     const uint64_t late = (uint64_t)link->cfg.lead_in_samples + link->cfg.self_gate_margin_samples;
     for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
         const interval_t *h = &link->history[i];
-        if (h->used && h->sound != NO_END && start + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= h->first &&
-            start <= h->first + late) {
+        const uint64_t first = as_captured(link, h->first);
+        if (h->used && h->sound != NO_END && start + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= first &&
+            start <= first + late) {
             return true;
         }
     }
@@ -1683,39 +1713,50 @@ static bool own_beacon(const cyrinx_link_t *link, const session_beacon_t *beacon
     return beacon->sender == link->local_wire && beacon->nonce == link->local_nonce;
 }
 
-/* A message whose chirp starts at `start` was decoded: when it is our own, note how late it was heard. A
- * beacon says whose it is. Any other message that starts where our own is expected moves the delay by a
- * little at most: that keeps up with the two sample clocks drifting apart while no beacons are sent, and a
- * peer that happens to start there does no harm. */
-static void measure_own_delay(cyrinx_link_t *link, uint64_t start, const uint8_t *body, size_t len) {
-    session_beacon_t beacon;
-    const bool is_beacon = session_beacon_decode(body, len, &beacon);
-    if (start < link->open_capture_pos || (is_beacon && !own_beacon(link, &beacon))) {
-        return;
+/* Whether a frame that was read at `start` is one we sent, and if so, note how late it was heard. Its bytes
+ * show it. Its place cannot: after a break of unknown length in the capture, or in what was rendered, the
+ * two clocks are apart by that much, and the gate for our own sound lies where the peer's answers are. A
+ * delay that no device has is taken for such a difference. `content` is 0 when it could not be read or is
+ * more than we take: then only its place is left. */
+static bool own_frame(cyrinx_link_t *link, uint32_t content, uint64_t start, uint64_t end) {
+    if (content == 0) {
+        return self_gated(link, start, end);
     }
-    if (!is_beacon) {
-        const interval_t *h = own_transmission(link, start);
-        if (h != NULL && start > h->sound) {
-            const uint64_t heard = start - h->sound, was = link->own_delay;
-            const uint64_t step = heard > was ? heard - was : was - heard;
-            const uint64_t move = step < OWN_DELAY_STEP ? step : OWN_DELAY_STEP;
-            link->own_delay = heard > was ? was + move : was - move;
-        }
-        return;
+    if (link->crx != NULL && content == link->ctl_content &&
+        atomic_load_explicit(&link->ctl_first_pub, memory_order_acquire) != 0) {
+        return true; /* its tail is still being rendered: not in the history yet */
     }
-    const uint64_t margin = link->cfg.self_gate_margin_samples;
-    const uint64_t longest = margin > MAX_PLAYOUT_DELAY ? margin : MAX_PLAYOUT_DELAY;
-    const interval_t *sent = NULL; /* the last one that can have been heard here */
+    const int64_t margin = link->cfg.self_gate_margin_samples;
+    const int64_t longest = margin > (int64_t)MAX_PLAYOUT_DELAY ? margin : (int64_t)MAX_PLAYOUT_DELAY;
+    int64_t late = 0;
+    const interval_t *sent = NULL; /* the last one, but rather one that can have been heard here */
+    bool fits = false;
     for (uint32_t i = 0; i < CYRINX_LINK_TX_HISTORY; i++) {
         const interval_t *h = &link->history[i];
-        if (h->used && h->sound != NO_END && start + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS >= h->sound &&
-            start <= h->sound + longest && (sent == NULL || h->sound > sent->sound)) {
+        if (!h->used || h->sound == NO_END || h->content != content) {
+            continue;
+        }
+        const int64_t behind = (int64_t)start - (int64_t)h->sound - link->clocks_apart;
+        const bool can = behind >= -(int64_t)CYRINX_STREAM_RX_PEAK_SEARCH_LAGS && behind <= longest;
+        if (sent == NULL || (can && !fits) || (can == fits && h->sound > sent->sound)) {
             sent = h;
+            late = behind;
+            fits = can;
         }
     }
-    if (sent != NULL) {
-        link->own_delay = start > sent->sound ? start - sent->sound : 0;
+    if (sent == NULL) {
+        return false;
     }
+    if (start < link->open_capture_pos) {
+        return true; /* sent before this run */
+    }
+    if (!fits) {
+        const int64_t delay = link->own_delay != NO_END ? (int64_t)link->own_delay : 0;
+        link->clocks_apart += late - delay;
+        late = delay;
+    }
+    link->own_delay = late > 0 ? (uint64_t)late : 0;
+    return true;
 }
 
 /* Ticks from this service call's clock reading until the capture reaches `end`, rounded up. */
@@ -1820,10 +1861,8 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
     const bool message = envelope && link->crx == NULL && p[1] == KIND_ENGINE &&
                          len <= CYRINX_SESSION_CONTROL_MAX &&
                          get32(p + 4 + len) == cyrinx_bulk_crc32(p, 4u + len);
-    if (message) {
-        measure_own_delay(link, ev->frame_start_sample, p + 4, len);
-    }
-    if (self_gated(link, ev->frame_start_sample, ev->frame_end_sample)) {
+    const uint32_t content = link->rx_validity[0] != 0 ? content_of(p, BLOCK_BYTES) : 0;
+    if (own_frame(link, content, ev->frame_start_sample, ev->frame_end_sample)) {
         link->stats.self_frames_gated++;
         return;
     }
@@ -1917,8 +1956,7 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
                                cev->payload_len <= CYRINX_SESSION_TEXT_MAX
                            ? cev->payload_len
                            : 0;
-        measure_own_delay(link, cev->frame_start_sample, cev->payload, len);
-        if (self_gated(link, cev->frame_start_sample, cev->frame_end_sample)) {
+        if (own_frame(link, content_of(cev->payload, len), cev->frame_start_sample, cev->frame_end_sample)) {
             link->stats.self_frames_gated++;
             continue;
         }

@@ -258,7 +258,7 @@ struct CyrinxLinkContractTests {
         #expect(!end.events.contains { $0.kind == CYRINX_LINK_EVENT_CONNECTION })
     }
 
-    @Test("A link alone hears only itself: the position gate drops every own frame, no peer appears")
+    @Test("A link alone hears only itself: every own frame is dropped, no peer appears")
     func selfReceptionIgnored() throws {
         let end = try LinkEndpoint(name: "A") {
             liveLinkConfig(&$0, seed: 5, txProfile: 12, rxProfile: 12)  // it can decode its own frames
@@ -271,8 +271,8 @@ struct CyrinxLinkContractTests {
         #expect(!end.events.contains { $0.kind == CYRINX_LINK_EVENT_CONNECTION })
     }
 
-    @Test("An echo arriving after the gate's margin is still recognised as our own, by sender id")
-    func lateSelfEchoCaughtById() throws {
+    @Test("An echo arriving after the gate's margin is still recognised as our own, by its bytes")
+    func lateSelfEchoCaughtByContent() throws {
         let end = try LinkEndpoint(name: "A") {
             liveLinkConfig(&$0, seed: 5, txProfile: 12, rxProfile: 12)
             $0.self_gate_margin_samples = 0
@@ -280,7 +280,7 @@ struct CyrinxLinkContractTests {
         let frame = linkProfileSizes(12).frameSamples
         try runAlone(end, selfDelay: frame + 48000, seconds: 40)
         let s = end.snapshot()
-        #expect(s.self_frames_by_id >= 1, "the late echo passed the position gate (negative control)")
+        #expect(s.self_frames_gated >= 1 && s.self_frames_by_id == 0)
         #expect(!end.events.contains { $0.kind == CYRINX_LINK_EVENT_PEER_FOUND })
     }
 
