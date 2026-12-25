@@ -240,7 +240,7 @@ some of the lost texts and photos are the same conversation.
 
 Photos need about 5 to 10 dB less noise than texts. Both rooms that failed at 10 dB had a fan: its noise is
 strongest at the low end, where the control sound is. The two sturdier profiles tried did not help: at 5 dB in 20
-other rooms, 4 photos arrived in profile 12 and 6 in profile 11, against 10 in profile 14 (rows not kept).
+other rooms, 4 photos arrived in profile 12 and 6 in profile 11, against 10 in profile 14 (rows not in the repository).
 
 ## Limits
 
