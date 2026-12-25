@@ -470,7 +470,8 @@ zero). Connection ids are unique within an epoch.
   announcement does not prove the responder active.
 - **A connected peer that restarted.** A device that dies without a `CLOSE`
   comes back under a new wire id, and waiting for the old one until
-  `link_timeout_ticks` keeps it out. So the connection fails sooner, with the
+  `link_timeout_ticks` keeps it out. The same goes for a requester that restarts
+  after it was answered and before its first grant. So the connection fails sooner, with the
   same reason (`LINK_TIMEOUT`), on the beacon of another peer when all of this
   holds: that peer accepts connections and shares our version and security; it
   was first heard after the connected peer was last heard (the last 8 devices

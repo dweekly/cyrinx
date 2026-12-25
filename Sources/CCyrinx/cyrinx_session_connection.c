@@ -845,10 +845,18 @@ static bool peer_restarted(const cyrinx_session_engine_t *session, const session
            (!initiator || (conn->unanswered >= 2 && conn->turn == CYRINX_SESSION_TURN_LOCAL));
 }
 
-/* The connected peer restarted, as one of the devices heard: end the connection and return that one. */
+/* Whether to look for a restarted peer: connected, or its request answered and nothing heard since. Not
+ * when closing: then the peer is still to be told. */
+static bool watches_restart(const session_connection_t *conn) {
+    return conn->state == CYRINX_SESSION_CONNECTION_ACTIVE ||
+           (conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING && !conn->requesting &&
+            conn->role == CYRINX_SESSION_ROLE_RESPONDER);
+}
+
+/* The peer restarted, as one of the devices heard: end the connection and return that one. */
 static session_peer_t *turn_to_restarted(cyrinx_session_engine_t *session) {
-    if (session->conn.state != CYRINX_SESSION_CONNECTION_ACTIVE) {
-        return NULL; /* closing: the peer is still to be told */
+    if (!watches_restart(&session->conn)) {
+        return NULL;
     }
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
         session_peer_t *other = &session->peers[i];
@@ -865,7 +873,7 @@ bool session_connection_other_heard(cyrinx_session_engine_t *session, const sess
     if (!session_connection_live(session) || session->tx_token != 0 || !other_candidate(session, other)) {
         return false;
     }
-    if (conn->state == CYRINX_SESSION_CONNECTION_ACTIVE && peer_restarted(session, other)) {
+    if (watches_restart(conn) && peer_restarted(session, other)) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
         return true;
     }

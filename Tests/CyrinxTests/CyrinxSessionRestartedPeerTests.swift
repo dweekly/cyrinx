@@ -45,6 +45,21 @@ struct CyrinxSessionRestartedPeerTests {
         pair.engine.now = max(pair.engine.now, tick)
     }
 
+    @Test("So does one that was only answered: its caller may restart before the first turn")
+    func endsAfterAnUnusedAnswer() throws {
+        for (wait, ended) in [(Self.responderSilence, false), (Self.responderSilence + 1, true)] {
+            let pair = try HandPair()
+            pair.hear(makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: 0x690))
+            let heard = pair.engine.now
+            Self.pass(pair, until: heard + 5000)
+            #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
+            Self.beacon(pair)
+            Self.pass(pair, until: heard + wait)
+            Self.beacon(pair)
+            #expect((pair.connection.state == Self.failed) == ended, "after \(wait)")
+        }
+    }
+
     @Test("A new device heard after the silence began ends a responder's connection, not a tick early")
     func endsAfterTheSilence() throws {
         for (wait, ended) in [(Self.responderSilence, false), (Self.responderSilence + 1, true)] {
