@@ -58,6 +58,8 @@ struct CyrinxLinkShortFrameTests {
 
     private static let short = 1_200..<1_500
     private static let long = 4_000..<4_300
+    /// The dense sound phones send (profile 16): 47 blocks where the long one has 11.
+    private static let fast = 4_400..<4_600
 
     @Test("A few sentences go in one short sound from either end", arguments: [0, 1])
     func aFewSentences(sender: Int) throws {
@@ -65,12 +67,12 @@ struct CyrinxLinkShortFrameTests {
         #expect(sent.arrived && sent.data.count == 1 && Self.short.contains(sent.data[0]), "\(sent.data)")
     }
 
-    @Test("Up to twice as much goes in two of them; what is left of a photo goes in one")
+    @Test("Up to twice as much goes in two of them, and what does not fit in a long sound in a dense one")
     func howManySounds() throws {
         let two = try send(1_400, from: 0).data
         #expect(two.count == 2 && two.allSatisfy(Self.short.contains), "\(two)")
         let photo = try send(3_000, from: 0).data
-        #expect(photo.count == 2 && Self.long.contains(photo[0]) && Self.short.contains(photo[1]), "\(photo)")
+        #expect(photo.count == 1 && photo.allSatisfy(Self.fast.contains), "\(photo)")
         let more = try send(1_700, from: 0).data
         #expect(more.count == 1 && more.allSatisfy(Self.long.contains), "\(more)")
     }
@@ -141,5 +143,74 @@ struct CyrinxLinkShortFrameTests {
             #expect(sent.data.count == (secondRx == 14 ? 3 : 2), "\(sent.data)")
             #expect(sent.data.dropFirst().allSatisfy(after.contains), "\(sent.data)")
         }
+    }
+}
+
+extension CyrinxLinkShortFrameTests {
+    /// Two phones and photos of 5,000 bytes, one after the other. How long each data sound was, in ms.
+    private func photos(
+        _ count: Int, from sender: Int = 0, options: LinkVirtualChannel.Options = .init(),
+        lost: [Range<Int>] = []
+    ) throws -> [[PlayedSound]] {
+        let phone = { (config: inout cyrinx_link_config_t) in
+            ControlSound.byDefault.apply(&config)
+            config.max_message_bytes = 16_384
+            (config.tx_profile_id, config.rx_profile_id) = (14, 14)
+        }
+        let pair = try makeLinkPair(seed: 5, options: options, configureA: phone, configureB: phone)
+        if sender == 0 { pair.lostSpansFromA = lost } else { pair.lostSpansFromB = lost }
+        pair.a.start()
+        pair.b.start()
+        try #require(pair.run(seconds: 60) { pair.a.isConnected && pair.b.isConnected })
+        let end = sender == 0 ? pair.a : pair.b
+        return try (0..<count).map { index in
+            let from = pair.position
+            end.send([UInt8](repeating: UInt8(index + 1), count: 5_000))
+            let done = pair.run(seconds: 90) {
+                end.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > index
+            }
+            try #require(done)
+            let outcome = end.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).last?.outcome
+            #expect(outcome == CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED)
+            return pair.sounds.filter { $0.end == sender && $0.from >= from && $0.to - $0.from > 1_200 * 48 }
+        }
+    }
+
+    private func lengths(_ sounds: [PlayedSound]) -> [Int] { sounds.map { ($0.to - $0.from) / 48 } }
+
+    @Test("A photo between two phones goes in one dense sound, from either end", arguments: [0, 1])
+    func aPhotoInOneSound(sender: Int) throws {
+        let sent = try photos(1, from: sender).map(lengths)
+        #expect(sent[0].count == 1 && Self.fast.contains(sent[0][0]), "\(sent)")
+    }
+
+    @Test("When the dense sound breaks, the rest and the whole next photo go in long ones")
+    func aBrokenDenseSound() throws {
+        let first = try #require(try photos(1).first?.first)
+        let sent = try photos(3, lost: [first.from..<(first.to + 1)]).map(lengths)
+        #expect(sent[0].count == 3 && Self.fast.contains(sent[0][0]), "\(sent)")
+        #expect(sent[0].dropFirst().allSatisfy(Self.long.contains), "\(sent)")
+        #expect(sent[1].count == 2 && sent[1].allSatisfy(Self.long.contains), "\(sent)")
+        #expect(sent[2].count == 1 && sent[2].allSatisfy(Self.fast.contains), "\(sent)")
+    }
+
+    /// An echo nearly as loud as the sound itself, and noise.
+    /// The sound's start is heard, so the listener knows when it ends.
+    @Test("Once a sound that could not be read is over, the listener asks at once", arguments: [0, 1])
+    func aBrokenSoundIsAnsweredAtOnce(sender: Int) throws {
+        let first = try #require(try photos(1, from: sender).first?.first)
+        let content = (first.from + 14_400)..<(first.to + 1)
+        let sent = try photos(1, from: sender, lost: [content])[0]
+        try #require(sent.count == 3)
+        let pause = Double(sent[1].from - sent[0].to) / 48_000
+        #expect(pause < 2.7, "\(pause) s")
+    }
+
+    @Test("A phone that hears the other one poorly does not try the dense sound")
+    func aPoorPath() throws {
+        var options = LinkVirtualChannel.Options()
+        options.noiseRMS = 0.05
+        let sent = try photos(1, options: options).map(lengths)
+        #expect(!sent[0].isEmpty && !sent[0].contains(where: Self.fast.contains), "\(sent)")
     }
 }

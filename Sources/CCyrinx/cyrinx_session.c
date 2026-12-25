@@ -1746,6 +1746,16 @@ void session_prefer_sturdy(cyrinx_session_engine_t *session, bool prefer) {
     session->prefer_sturdy = prefer;
 }
 
+void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks) {
+    session->follows_ticks = ticks;
+}
+
+void session_frame_unread(cyrinx_session_engine_t *session) {
+    if (session->follows_ticks != 0 && session->conn.expect_until != 0) {
+        session_connection_frame_read(session, true);
+    }
+}
+
 cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engine_t *session,
                                             cyrinx_session_snapshot_t *out_snapshot) {
     if (session == NULL || !snapshot_output_ok(out_snapshot)) {

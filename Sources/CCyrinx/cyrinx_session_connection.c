@@ -1111,11 +1111,15 @@ void session_connection_announced(cyrinx_session_engine_t *session) {
 
 void session_connection_frame_read(cyrinx_session_engine_t *session, bool more) {
     session_connection_t *conn = &session->conn;
-    uint64_t due = frame_due(session, 1);
     if (!more) {
         conn->expect_until = 0;
         conn->expect_by = 0;
     } else if (session->now < conn->expect_by) {
+        /* A host that senses the next frame when it begins (session_connection_sensed) need not leave it time
+         * to end. */
+        const uint64_t due = session->follows_ticks != 0
+                                 ? session_add_ticks(session->now, session->follows_ticks)
+                                 : frame_due(session, 1);
         conn->expect_until = due < conn->expect_by ? due : conn->expect_by;
     }
 }

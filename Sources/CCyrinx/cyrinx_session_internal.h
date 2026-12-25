@@ -266,7 +266,8 @@ struct cyrinx_session_engine {
     uint32_t short_blocks;
     uint32_t sturdy_profile_id; /* session_set_sturdy_frame; 0: none */
     uint32_t sturdy_blocks;
-    bool prefer_sturdy; /* session_prefer_sturdy */
+    bool prefer_sturdy;     /* session_prefer_sturdy */
+    uint64_t follows_ticks; /* session_set_follows; 0: a frame is only known once it is read */
 
     uint64_t random_state;
 
@@ -521,6 +522,12 @@ void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile
 /* Whether a message begun from now on goes in sturdy frames from the start: the host does not expect its own
  * ones to arrive. */
 void session_prefer_sturdy(cyrinx_session_engine_t *session, bool prefer);
+/* The host reports a sound soon after it begins, and holds the channel until it ends: a frame of the peer
+ * that follows another at once has been reported `ticks` after that one was read or given up, or none
+ * follows. */
+void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks);
+/* Such a host heard a whole frame after the peer's last control message, and could read nothing of it. */
+void session_frame_unread(cyrinx_session_engine_t *session);
 /* An outcome of a message of ours arrived at this tick, and nothing is owed to the peer. */
 bool session_transfer_settled(const cyrinx_session_engine_t *session);
 /* The application has a message under way. */

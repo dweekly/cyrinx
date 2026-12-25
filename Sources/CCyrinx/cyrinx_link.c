@@ -90,6 +90,9 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define ENGINE_MAX_CAPACITY 7u    /* outbound_capacity + mailbox_capacity must be at most 14 */
 #define ENGINE_FRAMES_PER_TURN 4u /* bulk frames per turn, so per acknowledgement */
 #define ENGINE_MAX_ROUNDS 16u     /* reliable: turns spent on one message */
+/* When a data frame follows another, its chirp is found within this time of the other's end: the silence
+ * between the two, the chirp, and the receiver's search and service interval. */
+#define FOLLOWS_TICKS 750u
 #define ENGINE_TURN_LATENCY 3000u /* frame end to delivery, including decode and service delay */
 #define AIRTIME_MARGIN_TICKS 250u /* added to every computed airtime bound */
 #define MAX_TURN_LEASE (255u * 256u)
@@ -1859,6 +1862,9 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
     for (uint32_t i = 0; i < blocks; i++) {
         valid += link->rx_validity[i] != 0 ? 1u : 0u;
     }
+    if (valid == 0 && link->peer_control.used && ev->frame_start_sample >= link->peer_control.end) {
+        session_frame_unread(link->engine);
+    }
     if (valid == 0 && control) {
         link->stats.frames_ignored++;
         return;
@@ -3187,6 +3193,9 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         cyrinx_link_destroy(link);
         return st == CYRINX_STATUS_ERR_INVALID_ARGUMENT ? CYRINX_STATUS_ERR_INVALID_ARGUMENT
                                                         : CYRINX_STATUS_ERR_INTERNAL;
+    }
+    if (config->bearer == CYRINX_LINK_BEARER_MFSK) {
+        session_set_follows(link->engine, FOLLOWS_TICKS);
     }
     if (short_payload != 0) {
         session_set_short_frame(link->engine, SHORT_PROFILE, BLOCK_BYTES, link->short_payload / BLOCK_BYTES);
