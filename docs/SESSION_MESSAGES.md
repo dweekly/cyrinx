@@ -188,10 +188,12 @@ and not 4.2 (initiator) or 3.4 (responder), 2,500 bytes after 5.5 and not 7.0 or
   if there is room: 18 bytes for one of the two, 35 for both. Otherwise the control frames go as before.
 - Only in a message's first round, and again after a frame that the peer said it could not read.
   Every other repeat has its own announcement, which asks what is missing.
+- The block with the announcement goes first in its frame. When the frame has room to spare, it is also the
+  first to be carried again, so that one damaged block does not cost the message.
 - The receiver takes them as if each had come alone, the announcement before the message and the
   turn after it.
 - If such a frame is lost, its announcement is lost with it. When the listener heard the frame but
-  could read nothing of it, it says so once no other has followed: a responder returns the turn that it
+  could read nothing of it, or only blocks of a message that it knows nothing about, it says so once no other has followed: a responder returns the turn that it
   had before, with the pending flag, and an initiator lends its turn or takes back the one it had
   lent. The sender then repeats the whole message without asking first what arrived. When nothing was
   heard at all, the waits for an unanswered turn apply.
