@@ -2447,6 +2447,8 @@ static void sense_carrier(cyrinx_link_t *link) {
         if (last - first <= CYRINX_STREAM_RX_PEAK_SEARCH_LAGS) {
             channel_sensed(link, first, air);
         } else {
+            /* As long as the channel is held: an engine that thinks it over sooner would answer. */
+            air = air > link->cfg.turn_guard_ticks ? air : link->cfg.turn_guard_ticks;
             channel_activity(link, air);
         }
         engine_control_received(link, NULL, 0, air);
