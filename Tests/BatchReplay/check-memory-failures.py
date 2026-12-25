@@ -1,4 +1,7 @@
-"""Refuse each request the bulk codec makes for memory, in turn, and require it to say it failed.
+"""Refuse each request for memory in turn, and require the C core to say it failed or to carry on.
+
+Every request of the bulk codec and of creating a live link, and one in five of those that two
+links make while they pass a message.
 
 Built with AddressSanitizer and UndefinedBehaviorSanitizer, so a buffer used without having been
 granted ends the run. Linux also reports memory a failed call left behind; macOS cannot.
@@ -12,33 +15,44 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "Sources/CCyrinx"
-SOURCES = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_combine.c",
-           "cyrinx_bulk_echo.c", "cyrinx_fft.c", "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c")
-# (registered profile, channels). One microphone and two take different paths through the receiver, and
-# profile 8 is among the quickest to repeat a hundred times.
-CASES = ((8, 1), (8, 2))
+CODEC = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_combine.c",
+         "cyrinx_bulk_echo.c", "cyrinx_fft.c", "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c")
+LINK = (*CODEC, "cyrinx_bulk_choice.c", "cyrinx_stream_rx.c", "cyrinx_stream_tx.c", "cyrinx_link.c",
+        "cyrinx_session.c", "cyrinx_session_wire.c", "cyrinx_session_connection.c",
+        "cyrinx_session_transfer.c", "cyrinx_control.c", "cyrinx_control_compact.c", "cyrinx_control_rx.c",
+        "cyrinx_rs16.c")
+# (program, its arguments). For the codec, a registered profile and the channels: one microphone and two
+# take different paths through the receiver, and profile 8 is among the quickest to repeat a hundred
+# times. A conversation takes seconds, so four runs share the requests that are tried.
+CASES = (("memory", 8, 1), ("memory", 8, 2), ("memory-link", "create"),
+         *(("memory-link", "talk", first, 20) for first in (0, 5, 10, 15)))
+
+
+def build(directory, name, sources):
+    subprocess.run([
+        "clang", "-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+        *(f"-D{call}=cyrinx_test_{call}" for call in ("malloc", "calloc", "realloc")),
+        "-Dkiss_fft_scalar=double", "-I", CORE / "include", "-I", CORE, "-I", CORE / "kissfft",
+        Path(__file__).with_name(f"{name}.c"), *(CORE / source for source in sources), "-lm",
+        "-o", Path(directory) / name,
+    ], check=True)
 
 
 def main():
     with tempfile.TemporaryDirectory() as directory:
-        probe = Path(directory) / "memory"
-        subprocess.run([
-            "clang", "-std=c11", "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-            *(f"-D{name}=cyrinx_test_{name}" for name in ("malloc", "calloc", "realloc")),
-            "-Dkiss_fft_scalar=double", "-I", CORE / "include", "-I", CORE / "kissfft",
-            Path(__file__).with_name("memory.c"), *(CORE / name for name in SOURCES), "-lm", "-o", probe,
-        ], check=True)
+        build(directory, "memory", CODEC)
+        build(directory, "memory-link", LINK)
 
         def run(case):
-            return subprocess.run([probe, *map(str, case)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  text=True)
+            return subprocess.run([Path(directory) / case[0], *map(str, case[1:])], stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True)
 
         with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
             results = list(pool.map(run, CASES))
     for case, result in zip(CASES, results):
         print(result.stdout, end="")
         if result.returncode:
-            print(f"profile {case[0]} with {case[1]} channel(s) failed with status {result.returncode}")
+            print(f"{' '.join(map(str, case))} failed with status {result.returncode}")
     return any(result.returncode for result in results)
 
 

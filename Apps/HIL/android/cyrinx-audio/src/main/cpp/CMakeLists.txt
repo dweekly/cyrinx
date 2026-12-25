@@ -21,6 +21,17 @@ target_compile_options(cyrinx_audio PRIVATE -O2 -Wall -Werror=implicit-function-
 target_include_directories(cyrinx_audio PRIVATE ${core}/include ${core} ${core}/kissfft)
 target_link_libraries(cyrinx_audio PRIVATE m)
 
+# The unit tests run on a computer and load the same library, built there with its own compiler and the
+# jni.h of its Java (build.gradle.kts, task hostNative).
+if(NOT ANDROID)
+    file(GLOB jni_headers "${CYRINX_JAVA_HOME}/include" "${CYRINX_JAVA_HOME}/include/linux"
+        "${CYRINX_JAVA_HOME}/include/darwin")
+    if(NOT jni_headers)
+        message(FATAL_ERROR "No Java headers in CYRINX_JAVA_HOME (${CYRINX_JAVA_HOME})")
+    endif()
+    target_include_directories(cyrinx_audio SYSTEM PRIVATE ${jni_headers})
+endif()
+
 # Debug builds only (build.gradle.kts): count allocator calls made from this library, per thread,
 # for the gate evidence. alloc_probe.c describes what is and is not counted.
 option(CYRINX_ALLOC_PROBE "Wrap the allocator to count calls per thread" OFF)

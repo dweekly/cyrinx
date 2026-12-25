@@ -41,8 +41,8 @@ import kotlinx.coroutines.withContext
  *   Android phones with real sound.
  * - People hear it. It plays at the media volume the person has set and never changes or checks that. The two
  *   devices have to hear each other, so if nothing connects, look at the volume first.
- * - It takes time. SIMULATED: a Mac and a phone needed 4 to 13 seconds to connect in most runs, and 35 in the
- *   slowest. With real sound, the layer below this typically confirmed 40 bytes about 3 seconds after sending,
+ * - It takes time. SIMULATED: a Mac and a phone needed 3 to 13 seconds to connect.
+ *   With real sound, the layer below this typically confirmed 40 bytes about 3 seconds after sending,
  *   700 bytes after 4 to 5 and 5,000 bytes after about 12, when nothing else was being sent, between two phones
  *   lying still in one garage. Another room can be slower: show people that your app is still trying.
  * - It connects by itself to a device in earshot that runs a compatible Cyrinx, one at a time. That may be a
