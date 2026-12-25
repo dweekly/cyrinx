@@ -53,6 +53,19 @@ typedef struct compact_path {
     double change_im[COMPACT_CARRIERS];
 } compact_path_t;
 
+/* What the second attempt at a frame needs (compact_rescue_bits). */
+typedef struct compact_rescue {
+    double profile[COMPACT_FFT];       /* how much sound arrives at each delay */
+    double agree_re[COMPACT_CARRIERS]; /* how alike the channel is on two carriers this far apart */
+    double agree_im[COMPACT_CARRIERS];
+    double gain[COMPACT_CARRIERS]; /* the room's and devices' smooth response */
+    double factor_re[COMPACT_PILOTS][COMPACT_PILOTS];
+    double factor_im[COMPACT_PILOTS][COMPACT_PILOTS];
+    double unsure[COMPACT_CARRIERS]; /* channel power that the pilots leave open */
+    double spare_re[COMPACT_FFT / 2 + 1];
+    double spare_im[COMPACT_FFT / 2 + 1];
+} compact_rescue_t;
+
 /* Receiver working memory, allocated once. */
 typedef struct compact_work {
     double time[COMPACT_FFT];
@@ -68,6 +81,7 @@ typedef struct compact_work {
     float resampled[COMPACT_MAX_BODY];
     double llr[CYRINX_CONTROL_RX_MAX_CHANNELS][COMPACT_MAX_LLR];
     double combined[COMPACT_MAX_LLR];
+    compact_rescue_t rescue;
 } compact_work_t;
 
 /* Soft bits of one channel's frame. frame points at the located chirp start, with
@@ -76,6 +90,14 @@ typedef struct compact_work {
  * is measured, for compact_measure. */
 void compact_soft_bits(compact_work_t *work, cyrinx_rfft_plan *plan, const float *frame, uint32_t slot,
                        double *llr);
+
+/* Soft bits for a frame that compact_soft_bits could not get through, because the device moved too far
+ * while it lasted: the channel is worked out anew for each data symbol. Adds them to llr, so that a second
+ * channel's can be put on top. They are on another scale than compact_soft_bits', so never add those.
+ * False, with llr unchanged, when the training symbols say nothing. Overwrites the work of compact_soft_bits
+ * but not path. */
+bool compact_rescue_bits(compact_work_t *work, cyrinx_rfft_plan *plan, const float *frame,
+                         uint32_t data_symbols, double *llr);
 
 /* Measure the path of `channel`, the one compact_soft_bits read last. */
 void compact_measure(compact_work_t *work, uint32_t channel);

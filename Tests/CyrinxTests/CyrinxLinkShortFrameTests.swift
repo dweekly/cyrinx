@@ -17,17 +17,20 @@ struct CyrinxLinkShortFrameTests {
     /// `bytes` from one end of a new pair to the other, each with the default control sound. `lost` is silence
     /// for the receiver.
     private func send(
-        _ bytes: Int, from sender: Int, toMac: Bool = false, lost: Range<Int>? = nil
+        _ bytes: Int, from sender: Int, toMac: Bool = false, secondRx: UInt32 = 0, lost: Range<Int>? = nil
     ) throws -> Sent {
         let pair = try makeLinkPair(
             seed: 5,
             configureA: {
                 ControlSound.byDefault.apply(&$0)
+                $0.max_message_bytes = 16_384
                 if !toMac { ($0.tx_profile_id, $0.rx_profile_id) = (14, 14) }
             },
             configureB: {
                 ControlSound.byDefault.apply(&$0)
+                $0.max_message_bytes = 16_384
                 if !toMac { $0.rx_profile_id = 14 }
+                $0.second_rx_profile_id = secondRx
             })
         if let lost {
             if sender == 0 { pair.lostSpansFromA = [lost] } else { pair.lostSpansFromB = [lost] }
@@ -99,6 +102,44 @@ struct CyrinxLinkShortFrameTests {
         for sender in [0, 1] {
             let sent = try send(700, from: sender, toMac: true)
             #expect(sent.arrived && sent.data.count == 1 && sent.data[0] > 3_900, "\(sent.data)")
+        }
+    }
+
+    /// A Mac's own data sound (profile 12) and the one phones send, by their lengths.
+    private static let dense = 3_900..<4_100
+    private static let sturdy = 4_150..<4_300
+
+    @Test("A Mac sends in the phones' sound what fits in one, to a device that listens for both")
+    func aMacsSmallMessage() throws {
+        let small = try send(2_500, from: 0, toMac: true, secondRx: 14)
+        #expect(
+            small.arrived && small.data.count == 1 && Self.sturdy.contains(small.data[0]), "\(small.data)")
+        let photo = try send(5_000, from: 0, toMac: true, secondRx: 14)
+        #expect(
+            photo.arrived && photo.data.count == 1 && Self.dense.contains(photo.data[0]), "\(photo.data)")
+    }
+
+    /// 53 blocks: 42 in the Mac's sound, which is lost, and 11 in the phones', which is not.
+    @Test("What the phones' sound brought does not speak for the Mac's")
+    func onlyItsOwnSoundIsJudged() throws {
+        let first = try #require(try send(13_000, from: 0, toMac: true, secondRx: 14).first)
+        let sent = try send(
+            13_000, from: 0, toMac: true, secondRx: 14, lost: first.from..<(first.to + 1))
+        #expect(sent.arrived && Self.dense.contains(sent.data[0]), "\(sent.data)")
+        #expect(
+            sent.data.count == 6 && sent.data.dropFirst().allSatisfy(Self.sturdy.contains), "\(sent.data)")
+    }
+
+    @Test("A Mac's sound that brought nothing is followed by the phones' sound, to such a device only")
+    func aMacsRepeat() throws {
+        for secondRx: UInt32 in [14, 0] {
+            let first = try #require(try send(5_000, from: 0, toMac: true, secondRx: secondRx).first)
+            let sent = try send(
+                5_000, from: 0, toMac: true, secondRx: secondRx, lost: first.from..<(first.to + 1))
+            #expect(sent.arrived && Self.dense.contains(sent.data[0]), "\(sent.data)")
+            let after = secondRx == 14 ? Self.sturdy : Self.dense
+            #expect(sent.data.count == (secondRx == 14 ? 3 : 2), "\(sent.data)")
+            #expect(sent.data.dropFirst().allSatisfy(after.contains), "\(sent.data)")
         }
     }
 }
