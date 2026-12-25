@@ -178,6 +178,20 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         return (link.air.frames[before...].map(parts), next.start - told)
     }
 
+    @Test("Where both speak up, a turn has room for a long message without asking for it")
+    func theFullLease() throws {
+        let quiet = try quietLink()
+        let (link, other) = (quiet.link, 1 - quiet.opener)
+        link.air.run(until: quiet.offer - 1)
+        let before = link.air.frames.count
+        let sent = link.send(other, [UInt8](repeating: 5, count: 2_000), reliable: true)
+        link.run(until: link.air.now + 60_000) { link.settled }
+        #expect(link.transfer(other, sent.handle)?.outcome == confirmed)
+        let grant = try #require(link.air.frames[before...].first { wireType($0.bytes) == 4 })
+        let answer = link.air.frames.first { $0.start > grant.start && $0.sender == other }
+        #expect(grant.bytes[1] == 96 && answer.map { parts($0) } == [7], "the announcement, no return")
+    }
+
     @Test("A turn that comes with a receipt is kept a moment for the application's next message")
     func theNextMessageGoesAlong() throws {
         let idle = try afterReceipt(nil)

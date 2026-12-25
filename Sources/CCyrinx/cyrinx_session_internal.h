@@ -80,6 +80,8 @@ typedef struct session_messages {
     uint64_t owed[SESSION_SEGMENT_WORDS];   /* reliable: known repairs no frame has carried since */
     uint32_t repair_next;                   /* repairs are chosen from here on, in turn */
     uint32_t repair_from;                   /* where this round's choice began, for a plan replaced */
+    bool short_sent;                        /* a short frame carried some of it (session_set_short_frame) */
+    bool short_lost;                        /* and then something had to go again: no more of them */
     uint64_t settled_at;                    /* tick at which a receipt or refusal last arrived */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
     bool loss_proven;                       /* reliable: every frame was decoded and a segment is missing */
@@ -164,6 +166,7 @@ typedef struct session_connection {
     uint64_t close_after;       /* no CLOSE before this tick: our last acknowledgement may be decoding */
     uint64_t hold_until;        /* no turn transmission before this tick; a responder's message may go */
     uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
+    bool peer_reads_short;      /* it said so in its request or acceptance */
     uint64_t reclaim_at;        /* initiator: take the turn back here; UINT64_MAX until the grant is sent */
     uint64_t granted_lease;     /* initiator: the lease of the grant in force */
     uint64_t lease_end;         /* responder: the granted turn ends here */
@@ -247,6 +250,9 @@ struct cyrinx_session_engine {
     uint32_t max_rounds;
     uint32_t text_max_bytes; /* 0: no short texts */
     uint64_t text_airtime_ticks;
+    uint32_t short_profile_id; /* session_set_short_frame; 0: none */
+    uint32_t short_block_bytes;
+    uint32_t short_blocks;
 
     uint64_t random_state;
 
@@ -481,10 +487,14 @@ uint32_t session_transfer_bundle_write(cyrinx_session_engine_t *session, const s
 void session_transfer_bundle_send(cyrinx_session_engine_t *session, uint32_t length);
 uint8_t *session_transfer_frame(cyrinx_session_engine_t *session);
 bool session_transfer_grace(const cyrinx_session_engine_t *session);
-/* The application has a message under way. */
-bool session_transfer_waits(const cyrinx_session_engine_t *session);
-/* An outcome of one arrived at this tick, and nothing is owed to the peer. */
+/* The host can also send, and receives, bulk frames of `profile_id`: the same `block_bytes` as in the long
+ * ones, only `blocks` of them. A peer that said that it reads them too gets the last few blocks of a message
+ * in these. Before the first input. */
+void session_set_short_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t block_bytes,
+                             uint32_t blocks);
+/* An outcome of a message of ours arrived at this tick, and nothing is owed to the peer. */
 bool session_transfer_settled(const cyrinx_session_engine_t *session);
+/* The application has a message under way. */
 bool session_transfer_queued(const cyrinx_session_engine_t *session);
 /* That, or a receipt is owed: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
