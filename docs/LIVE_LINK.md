@@ -193,6 +193,14 @@ with the compact frame alone and 53.4 s on the frame bearer. Of the 13.6 s,
 about 9 pass before the two are connected. Both ends must use the same
 `control_geometry`: a frame-bearer link does not hear these.
 
+**The short data sound.** A link with a control receiver that listens for profile 14 also
+listens for profile 17, the same kind of sound a third as long, and tells the peer so.
+Between two such links the last 744 bytes of a message, or up to 1,488, travel in one or
+two sounds of 1.41 seconds ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The short data
+frame"). One receiver reads both, with the same memory. When it finds the start of a data
+sound, the channel is held for the short one's length at first and then a little at a
+time, because the start does not say which of the two it is.
+
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them
 have finished by then is handled in the order the frames ended. With two bulk receivers each is treated this way. A bulk chirp found inside a

@@ -116,6 +116,30 @@ The settings govern sending only; a short text that arrives is always taken.
   was heard in that turn or on the second time in a row
   ([SESSION_ENGINE.md](SESSION_ENGINE.md), "Turns").
 
+## The short data frame
+
+A data frame lasts as long however little it carries: 4.22 seconds with profile 14,
+also for the 300 bytes of a few sentences. A host can offer a second, short frame with
+the same block size. The live link does so where the compact control frame is used and
+the link listens for profile 14: profile 17 is the same kind of sound with 3 blocks (744
+bytes of a message) in 1.41 seconds ([DESK_PROFILES.md](DESK_PROFILES.md)). It then
+listens for both and says so in its association request or acceptance.
+
+To a peer that said so, whatever profile the message was given for:
+
+- When what is left of a message in this turn fits in one short frame, it goes in one;
+  when it needs two and the turn has room for two frames, in two. Everything before
+  that goes in long frames.
+- Once a block has to be sent again after a short frame carried part of the message,
+  the rest of the message goes in long ones. Those carry a few blocks several times
+  over, so they survive more.
+- The announcement, receipts, rounds and outcomes are the same as before.
+
+In simulation, two phones with nothing lost, a text sent at a random moment was confirmed
+after 6.7 seconds and not 10.1 (300 bytes), 7.2 and not 11.2 (700 bytes) and 8.8 and not
+10.5 (1,400 bytes), on average. With one sound in ten lost, 700 bytes took 9.9 and not
+15.5 seconds (120 texts each). Not yet tried between real phones in a conversation.
+
 ## Bundles
 
 A turn that carries a receipt, a short text and the change of turn is three

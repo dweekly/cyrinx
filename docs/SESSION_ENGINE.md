@@ -540,7 +540,7 @@ Association request (type 2) and acceptance (type 3):
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 1 | Wire version 2 (high nibble), type (low nibble) |
-| 1 | 1 | Bit 7: the sender requires security. Bits 0 to 6: the request's number within its attempt, 1 to 64; in an acceptance, the number of the request it answers |
+| 1 | 1 | Bit 7: the sender requires security. Bit 6: the sender also reads the short data frame ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The short data frame"). Bits 0 to 5: the request's number within its attempt, 1 to 64, with 64 sent as 0; in an acceptance, the number of the request it answers |
 | 2 | 4 | Sender's wire id |
 | 6 | 4 | Target's wire id (never the sender's) |
 | 10 | 3 | Association id: drawn by the requester from the seeded generator, never 0; repeated by the acceptance |

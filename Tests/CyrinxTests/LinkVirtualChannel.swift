@@ -272,6 +272,29 @@ final class LinkVirtualChannel {
     }
 }
 
+/// One sound an end has played: 0 for A and 1 for B, and its first and last sample.
+struct PlayedSound {
+    let end: Int
+    let from: Int
+    var to: Int
+}
+
+extension LinkVirtualChannel {
+    /// What both ends have played so far, in order. A silence of 0.1 s separates two sounds.
+    var sounds: [PlayedSound] {
+        var found: [PlayedSound] = []
+        for (end, samples) in [a.rendered, b.rendered].enumerated() {
+            var last = -48_000
+            for index in samples.indices where samples[index] != 0 {
+                if index > last + 4_800 { found.append(PlayedSound(end: end, from: index, to: index)) }
+                found[found.count - 1].to = index
+                last = index
+            }
+        }
+        return found.sorted { $0.from < $1.from }
+    }
+}
+
 /// Configuration shared by the live-link tests: profile 12 from A (the Mac's
 /// default) and 14 from B (the phone's), with discovery timings shortened so a
 /// test spends less audio on beacons. Control messages go in whole frames, which most of these tests
