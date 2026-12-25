@@ -576,6 +576,19 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
     session_transfer_expire(session); /* and an overdue reassembly; completion waits for the timer */
 }
 
+/* What session_frame_unread said of the frame reported by this input. */
+static void take_unread(cyrinx_session_engine_t *session) {
+    if (!session->unread) {
+        return;
+    }
+    session->unread = false;
+    if (session->conn.expect_until != 0) {
+        session_connection_frame_read(session, true);
+    } else {
+        session_connection_unread(session);
+    }
+}
+
 /* The next beacon is due a full randomized interval after the last. While two
  * others talk, OTHERS_BEACON_FACTOR of them, or a third of the peer expiry if
  * that is sooner: neither can answer, and every beacon may cover a message. */
@@ -688,6 +701,7 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
         session->greeted_by = (beacon.flags & SESSION_BEACON_FLAG_SEEKING) != 0 ? beacon.sender : 0;
         session->greeting_crossed = session->now < session->sought_until;
     }
+    take_unread(session);
     if (listened) {
         session_transfer_replan(session);
     }
@@ -715,8 +729,25 @@ static cyrinx_abi_status_t handle_bulk_received(cyrinx_session_engine_t *session
     channel_heard(session, input->arg0);
     bool listened = session->sensed_until != 0;
     session_connection_sensed(session, 0);
-    session_transfer_receive_bulk(session, (const uint8_t *)input->data, (const uint8_t *)input->aux,
-                                  (uint32_t)blocks, (uint32_t)block_bytes, (uint32_t)input->value);
+    const uint8_t *data = (const uint8_t *)input->data;
+    const uint8_t *valid = (const uint8_t *)input->aux;
+    session_part_t tail[SESSION_TAIL_PARTS];
+    uint32_t parts = 0;
+    for (uint32_t i = 0; i < blocks && parts == 0; i++) {
+        parts = valid[i] != 0 ? session_tail_decode(data + i * block_bytes, (uint32_t)block_bytes, tail) : 0;
+    }
+    /* As if each had come alone: the announcement before the message, the change of turn after it. */
+    const bool announced = parts != 0 && (tail[0].data[0] & 0x0Fu) == SESSION_WIRE_ANNOUNCE;
+    if (announced && !receive_message(session, tail[0].data, tail[0].length, input->arg0)) {
+        session->control_rejected++;
+    }
+    session_transfer_receive_bulk(session, data, valid, (uint32_t)blocks, (uint32_t)block_bytes,
+                                  (uint32_t)input->value);
+    if (parts > (announced ? 1u : 0u) &&
+        !receive_message(session, tail[parts - 1u].data, tail[parts - 1u].length, input->arg0)) {
+        session->control_rejected++;
+    }
+    take_unread(session);
     if (listened) {
         session_transfer_replan(session);
     }
@@ -1094,6 +1125,7 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             memset(session->retired_until, 0, sizeof(session->retired_until));
             session->inbound_window_end = 0;
             session->busy_until = 0;
+            session->unread = false;
             session->sensed_until = 0;
             session->greeted_by = 0;
             session->sought_until = 0;
@@ -1763,9 +1795,7 @@ void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks) {
 }
 
 void session_frame_unread(cyrinx_session_engine_t *session) {
-    if (session->follows_ticks != 0 && session->conn.expect_until != 0) {
-        session_connection_frame_read(session, true);
-    }
+    session->unread = session->follows_ticks != 0;
 }
 
 cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engine_t *session,

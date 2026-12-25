@@ -91,7 +91,8 @@ struct CyrinxLinkOwnSoundTests {
     @Test("The data sounds a device plays are not decoded by itself", arguments: [0, 1], [480, 12_000])
     func ownDataIsSkipped(sender: Int, delay: Int) throws {
         var options = LinkVirtualChannel.Options()
-        options.selfDelay = delay
+        // What is late out of the speaker is late for the peer too, and so is its answer.
+        (options.delay, options.selfDelay) = (delay, delay)
         let phone = { (config: inout cyrinx_link_config_t) in
             ControlSound.byDefault.apply(&config)
             (config.tx_profile_id, config.rx_profile_id) = (14, 14)
@@ -120,7 +121,7 @@ struct CyrinxLinkOwnSoundTests {
         var waits: [Double] = []
         for falseStart in [false, true] {
             var options = LinkVirtualChannel.Options()
-            options.selfDelay = 7_200
+            (options.delay, options.selfDelay) = (7_200, 7_200)
             let phone = { (config: inout cyrinx_link_config_t) in
                 ControlSound.byDefault.apply(&config)
                 (config.tx_profile_id, config.rx_profile_id) = (14, 14)

@@ -25,11 +25,13 @@
 #define SESSION_WIRE_FILL 10u    /* a block that only pads a bulk frame: earlier senders (C3-19) */
 #define SESSION_WIRE_TEXT 11u    /* a short message whole, with its announcement */
 #define SESSION_WIRE_BUNDLE 12u  /* two or three of ACK, TEXT and GRANT or RETURN in one frame */
+#define SESSION_WIRE_LAST 13u    /* header of a data block with an ANNOUNCE, a GRANT or a RETURN at its end */
 #define SESSION_WIRE_BEACON_SIZE 16u
 #define SESSION_WIRE_CONNECTION_SIZE 16u /* association, turn and close messages */
 #define SESSION_WIRE_ASSOC_SECURITY 0x80u
 #define SESSION_WIRE_ASSOC_SHORT 0x40u /* the sender also reads the short bulk frame */
-/* In a request: the sender also reads the dense bulk frame. An acceptance of such a request carries it only
+/* In a request: the sender also reads the dense bulk frame, and messages at the end of a data block
+ * (SESSION_WIRE_LAST). An acceptance of such a request carries it only
  * if its sender does not: an earlier build takes it for part of the number and repeats it. */
 #define SESSION_WIRE_ASSOC_DENSE 0x20u
 #define SESSION_WIRE_MAX_REQUESTS 32u /* the highest request number; the next one is 1 again */
@@ -184,6 +186,14 @@ bool session_text_decode(const uint8_t *data, size_t length, uint16_t service, s
  * it exactly. Each message still has to pass its own decoder. */
 uint32_t session_bundle_decode(const uint8_t *data, size_t length,
                                session_part_t parts[SESSION_BUNDLE_PARTS]);
+/* The messages at the end of a data block: an ANNOUNCE, a GRANT or RETURN, or both in this order. Their
+ * lengths, bytes and total take the block's last SESSION_WIRE_TAIL(count) bytes. Encoding also marks the
+ * block's header; decoding returns 0 for a block without them. */
+#define SESSION_TAIL_PARTS 2u
+#define SESSION_WIRE_TAIL(count) (1u + (count) * (1u + SESSION_WIRE_CONNECTION_SIZE))
+void session_tail_encode(const session_part_t *parts, uint32_t count, uint8_t *block, uint32_t block_bytes);
+uint32_t session_tail_decode(const uint8_t *block, uint32_t block_bytes,
+                             session_part_t parts[SESSION_TAIL_PARTS]);
 /* Whether a control message read from the air claims to come from `sender`, or belongs to the association
  * with it. Its own CRC and everything else are left to its decoder. */
 bool session_wire_from(const uint8_t *data, size_t length, uint32_t sender, uint32_t association);

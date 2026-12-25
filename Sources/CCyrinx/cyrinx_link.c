@@ -1994,12 +1994,16 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
     for (uint32_t i = 0; i < blocks; i++) {
         valid += link->rx_validity[i] != 0 ? 1u : 0u;
     }
-    if (valid == 0 && link->peer_control.used && ev->frame_start_sample >= link->peer_control.end) {
-        session_frame_unread(link->engine);
-    }
     if (valid == 0 && control) {
         link->stats.frames_ignored++;
         return;
+    }
+    uint64_t unused;
+    if (valid == 0 && nothing_follows_own(link, r, ev->frame_start_sample, &unused)) {
+        return; /* nobody sent one */
+    }
+    if (valid == 0 && link->peer_control.used && ev->frame_start_sample >= link->peer_control.end) {
+        session_frame_unread(link->engine); /* the one reported next */
     }
     if (ev->status != CYRINX_STATUS_OK || blocks == 0 || ev->payload_bytes < (uint64_t)blocks * BLOCK_BYTES) {
         foreign_frame(link, &link->stats.frames_unparsed);
@@ -2017,10 +2021,6 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
         channel_read(link, ev->frame_start_sample, ev->frame_end_sample);
         engine_message(link, p + 4, len, air);
         return;
-    }
-    uint64_t unused;
-    if (valid == 0 && nothing_follows_own(link, r, ev->frame_start_sample, &unused)) {
-        return; /* nobody sent one */
     }
     /* Nothing to read may be no frame at all, so it does not hold the channel for as long again. If it was
      * the peer's and another follows, that one is sensed. */
