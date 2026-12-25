@@ -58,6 +58,8 @@ struct CyrinxLinkShortFrameTests {
             seconds: seconds, sounds: pair.sounds.filter { $0.end == sender && $0.from >= from }.count)
     }
 
+    /// The start and the first two symbols of a data sound: enough to know that it is one.
+    private static let beginning = 48_000
     private static let short = 1_200..<1_500
     private static let long = 4_000..<4_300
     /// The dense sound phones send (profile 16): 47 blocks where the long one has 11.
@@ -82,7 +84,7 @@ struct CyrinxLinkShortFrameTests {
     @Test("After a short sound that could not be read, the repeat is a long one", arguments: [0, 1])
     func aRepeatIsLong(sender: Int) throws {
         let first = try #require(try send(700, from: sender).first)
-        let sent = try send(700, from: sender, lost: (first.from + 14_400)..<(first.to + 1))
+        let sent = try send(700, from: sender, lost: (first.from + Self.beginning)..<(first.to + 1))
         #expect(sent.arrived && sent.data.count == 2, "\(sent.data)")
         #expect(Self.short.contains(sent.data[0]) && Self.long.contains(sent.data[1]), "\(sent.data)")
     }
@@ -216,7 +218,7 @@ extension CyrinxLinkShortFrameTests {
     @Test("Once a sound that could not be read is over, the listener asks at once", arguments: [0, 1])
     func aBrokenSoundIsAnsweredAtOnce(sender: Int) throws {
         let first = try #require(try photos(1, from: sender).first?.first)
-        let content = (first.from + 14_400)..<(first.to + 1)
+        let content = (first.from + Self.beginning)..<(first.to + 1)
         let sent = try photos(1, from: sender, lost: [content])[0]
         try #require(sent.count == 3)
         let pause = Double(sent[1].from - sent[0].to) / 48_000
