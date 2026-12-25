@@ -182,6 +182,8 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
     func theFullLease() throws {
         let quiet = try quietLink()
         let (link, other) = (quiet.link, 1 - quiet.opener)
+        // It has just heard a sound, so it waits for the offer instead of sending at once.
+        noise(link, other, at: quiet.offer - 500, 400)
         link.air.run(until: quiet.offer - 1)
         let before = link.air.frames.count
         let sent = link.send(other, [UInt8](repeating: 5, count: 2_000), reliable: true)
