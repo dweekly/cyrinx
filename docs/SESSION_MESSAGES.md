@@ -393,7 +393,8 @@ Reliable delivery (C3-22):
   acknowledgement can ask for it once more. The segments chosen leave in
   index order. When
   nothing is left to send but no receipt has come, the round is the
-  announcement alone. After `max_rounds` rounds the message ends `partial`
+  announcement alone, or with it every unconfirmed segment where those fit in one short data
+  frame, which lasts no longer than an answer would take. After `max_rounds` rounds the message ends `partial`
   (some segments acknowledged) or `failed`, `RETRIES_EXHAUSTED`, but only
   `turn_latency_ticks` after its last round would have been planned, so a
   receipt sent just before the turn came back still counts. Planning
