@@ -406,9 +406,8 @@ a noisy room, or with a Mac.
 
 With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no echo
 and no noise, and a quarter of a second of delay in each direction. Expect real rooms to be slower. These are 30
-simulated runs for each figure, on 2026-12-25, with the formats that the library uses. They stop at the link's receipt, so they leave out
-the chat app's own check of a picture
-([program and every run](../scratch/message_times/README.md)):
+simulated runs for each figure, on 2026-12-25, with the formats that the library uses. They stop at the link's
+receipt, so they leave out the chat app's own check of a picture ([program and every run](../scratch/message_times/README.md)):
 
 | Simulated, in seconds, the same in all 30 runs | Mac to phone | Phone to Mac |
 |---|---|---|
@@ -416,7 +415,7 @@ the chat app's own check of a picture
 | A long text (300 bytes), the same | 4.8 | 4.8 |
 | 10,000 bytes, such as a small picture, the same | 7.4 | 20.8 |
 
-Connecting took under 13 seconds in 167 of those 180 runs. The longest took 35.
+Connecting took under 13 seconds in all of those 180 runs, and about 6 in half of them.
 
 **Keep short messages short.** A message of up to 238 bytes, counting anything your app adds, travels in one sound
 of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
