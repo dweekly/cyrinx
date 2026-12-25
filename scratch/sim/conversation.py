@@ -32,7 +32,7 @@ STEP = 960             # samples between services of a link: 20 ms
 CHUNK = 9600           # samples of sound worked out at once; must be under PLAYBACK
 PLAYBACK = 12000       # samples from hand-over to sound: 0.25 s, between the 0.2 and 0.3 measured on two phones
 OWN = 0.12             # metres from a phone's speaker to its own microphone, about a phone's length
-LOUDEST = 0.9          # a phone's own sound peaks here in its microphone, and everything else follows from distance
+LOUDEST = 0.8          # a phone's own sound peaks here in its microphone, and everything else follows from distance
 NOISE = 1 << 21        # samples of noise before it repeats, 44 s
 MARGIN = 64            # extra samples around a chunk, for interpolation
 DATA_SOUND = 1.2       # seconds: only data frames sound this long without a break
@@ -243,8 +243,10 @@ class Air:
 
 
 class Decoding:
-    """When a phone is busy, if every data frame it hears takes it `seconds` to decode. It starts with the step in
-    which the frame's last sound arrives, or one earlier, so that the link has not read the frame before."""
+    """When a phone is busy, if every data frame it hears takes it `seconds` to decode. It stops serving
+    its link up to EARLY before the frame's last sound arrives, so that the link cannot read the frame before."""
+
+    EARLY = 4 * STEP / SR
 
     def __init__(self, seconds):
         self.seconds, self.sounding, self.frames, self.until = seconds, 0, [], 0.0
@@ -256,9 +258,9 @@ class Decoding:
         else:
             if self.sounding >= DATA_SOUND * SR and self.seconds:
                 # `far` is a step old, and the last sound was in the step before it
-                self.frames.append(now + (PLAYBACK - 3 * STEP) / SR)
+                self.frames.append(now + (PLAYBACK - 2 * STEP) / SR)
             self.sounding = 0
-        while self.frames and now >= self.frames[0]:
+        while self.frames and now >= self.frames[0] - self.EARLY:
             self.until = max(self.until, self.frames.pop(0)) + self.seconds
         return now < self.until
 
@@ -393,7 +395,7 @@ def code_version(source):
     """What the rows depend on: the C core's sources and the simulator's, as a short hash."""
     digest = hashlib.sha256()
     for path in [*sorted(p for p in source.rglob("*") if p.suffix in (".c", ".h")),
-                 *(HERE / name for name in ("channel.py", "conversation.py", "rooms.py", "study.py"))]:
+                 *(HERE / name for name in ("channel.py", "conversation.py", "core.py", "rooms.py", "study.py"))]:
         digest.update(path.read_bytes())
     return digest.hexdigest()[:16]
 
@@ -408,7 +410,7 @@ def run(args):
         path = str(build(File(folder) / "core", True, source))
         if args.rows.exists():
             before = [json.loads(line) for line in args.rows.read_text().splitlines()]
-            if any(r["made_by"] != made_by for r in before):
+            if any(r.get("made_by") != made_by for r in before):
                 raise SystemExit(f"{args.rows} was made by other code or settings; use a new file")
             done = {(r["seed"], r["hold"]) for r in before}
         jobs = [(seed, hold, made_by)

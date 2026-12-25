@@ -105,10 +105,10 @@ def test_a_phone_is_busy_after_each_data_frame_and_not_after_a_control_sound():
     decoding, delay = conversation.Decoding(3.0), conversation.PLAYBACK / SR
     busy = [decoding.busy(k * step, np.full(conversation.STEP, x)) for k, x in enumerate(sound)]
     first = 4.0 + delay  # the first frame's end; the second is decoded after it, without a pause
-    assert busy.index(True) * step <= first - step  # not after the step in which the link could read it
-    assert [k * step for k in (busy.index(True), len(busy) - busy[::-1].index(True))] == pytest.approx(
-        [first, first + 6.0], abs=3 * step)
-    assert sum(busy) * step == pytest.approx(6.0, abs=2 * step)
+    starts, ends = busy.index(True) * step, (len(busy) - busy[::-1].index(True)) * step
+    assert first - 6 * step <= starts <= first - 2 * step  # before the link could read it
+    assert ends == pytest.approx(first + 6.0, abs=2 * step)
+    assert sum(busy) * step == pytest.approx(ends - starts)
 
 
 def test_a_message_never_confirmed_counts_as_the_slowest():

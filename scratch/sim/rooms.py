@@ -185,7 +185,7 @@ class Response:
         self.spots, self.gains, self.mirror, reach = _images(room)
         self.reach = np.linalg.norm(self.spots - np.array(room.mic), axis=1)
         self.late, self.ways, self.late_gains = _late(room, reach)
-        leave = _rng(room, 37).normal(size=self.ways.shape)
+        leave = _rng(room, 38).normal(size=self.ways.shape)
         self.leaves = leave / np.linalg.norm(leave, axis=1)[:, None]  # directions late arrivals leave the speaker in
         self.length = int(np.ceil((self.late.max() + 0.02) * SR)) + 2 * TAPS
 
