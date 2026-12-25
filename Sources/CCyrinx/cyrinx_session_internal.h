@@ -184,16 +184,18 @@ typedef struct session_connection {
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
     uint64_t floor_from;        /* responder: may speak without a grant from here on; 0 when it may not */
     struct {
-        uint64_t at;       /* a sound was reported here */
-        uint64_t before;   /* and floor_from was this until then */
-    } floor_put_off[4];    /* since floor_from was set, oldest first (session_connection_stranger) */
-    uint32_t floor_puts;   /* entries used */
-    bool spoke_up;         /* responder: this turn was taken that way */
-    uint64_t reclaim_by;   /* initiator: the latest reclaim_at can be put off to, when the lease is over */
-    uint64_t partial_from; /* initiator: took a turn back early: until here the peer may still be using it */
-    uint8_t speak_ups;     /* responder: times it did since it last heard the peer */
-    bool returned_idle;    /* responder: the last return said nothing is waiting */
-    bool data_turn;        /* initiator: this turn carried a transfer: grant a full lease at once */
+        uint64_t at;        /* a sound was reported here, */
+        uint64_t until;     /* taken to last until here, */
+        uint64_t before;    /* and floor_from was this until then */
+    } floor_put_off[8];     /* since floor_from was set, oldest first */
+    uint32_t floor_puts;    /* entries used */
+    uint64_t floor_dropped; /* `until` of the newest entry dropped for want of room; 0 when none */
+    bool spoke_up;          /* responder: this turn was taken that way */
+    uint64_t reclaim_by;    /* initiator: the latest reclaim_at can be put off to, when the lease is over */
+    uint64_t partial_from;  /* initiator: took a turn back early: until here the peer may still be using it */
+    uint8_t speak_ups;      /* responder: times it did since it last heard the peer */
+    bool returned_idle;     /* responder: the last return said nothing is waiting */
+    bool data_turn;         /* initiator: this turn carried a transfer: grant a full lease at once */
 } session_connection_t;
 
 /* An association attempt's lifetime, the same for every endpoint: a

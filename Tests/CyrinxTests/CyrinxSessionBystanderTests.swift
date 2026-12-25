@@ -149,17 +149,19 @@ struct CyrinxSessionBystanderTests {
                 }
             }
             #expect(requests == 0)
+            #expect(pair.engine.now <= sent + 10_500, "gave up after \(pair.engine.now - sent)")
             #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
         }
     }
 
     private struct Sound {
         let start: UInt64
+        var airtime: UInt64 = 1_100
         /// When it is read after its end, or nil for a sound that never is.
         let read: UInt64?
     }
 
-    /// When a responder repeats its unanswered text, counted from the first, with these sounds of 1.1 seconds.
+    /// When a responder repeats its unanswered text, counted from the first, with these sounds.
     private func secondTry(_ sounds: [Sound]) throws -> UInt64 {
         let link = try flaggedLink(seed: 14, flags: CYRINX_SESSION_SPEAK_UP)
         try #require(link.establish())
@@ -176,7 +178,7 @@ struct CyrinxSessionBystanderTests {
         let epoch = link.nodes[node].snapshot().epoch
         let beacon = makeBeacon(sender: 0x7777_7777, nonce: 9)
         for sound in sounds {
-            let heard = VirtualAir.Event.deliver([], epoch: epoch, airtime: 1_100)
+            let heard = VirtualAir.Event.deliver([], epoch: epoch, airtime: sound.airtime)
             link.air.schedule(at: at + sound.start, node: node, event: heard)
             guard let late = sound.read else { continue }
             let read = VirtualAir.Event.deliver(beacon, epoch: epoch, airtime: 1_100)
@@ -209,7 +211,19 @@ struct CyrinxSessionBystanderTests {
         for gap in [UInt64(0), 1, 400] {
             let beacon = Sound(start: unread.start + 1_100 + gap, read: 0)
             let after = try secondTry([unread, beacon])
-            #expect((answered...answered + 100).contains(after), "\(gap) apart: \(after), not \(answered)")
+            #expect(
+                (answered...answered + gap + 100).contains(after), "\(gap) apart: \(after), not \(answered)")
         }
+    }
+
+    /// A long sound is reported again while it lasts, here just before the beacon that follows it begins.
+    @Test("Reading a beacon does not take back the end of a long sound before it")
+    func aLongUnreadSoundCountsToItsEnd() throws {
+        let start = try secondTry([]) - 1_500
+        let more = Sound(start: start + 1_100, airtime: 500, read: nil)
+        let beacon = Sound(start: start + 1_160, read: 0)
+        let after = try secondTry([Sound(start: start, read: nil), more, beacon])
+        #expect(after >= beacon.start + 5_200, "\(after), the long sound ended just before \(beacon.start)")
+        #expect(after <= beacon.start + 5_300, "\(after)")
     }
 }

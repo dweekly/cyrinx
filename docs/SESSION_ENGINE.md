@@ -115,8 +115,9 @@ asks for at most one transmission at a time.
   fourth endpoint may be looking for this one. A `CLOSE` between the two ends this
   from the next beacon on. Only one such pair is remembered. An
   endpoint that was asking the sender of that answer for a connection
-  sends no further request. A request already sent can still be accepted
-  within its usual time; then, or at once if none was sent, the attempt fails
+  sends no further request. A request already sent can still be accepted for
+  the time two control messages and their decoding take, or
+  `establish_retry_ticks` if longer; then, or at once if none was sent, the attempt fails
   (`ASSOCIATION_TIMEOUT`), and the host learns of the sender again from its next
   beacon.
 - **Peers.** A beacon with this endpoint's service id from another wire id
@@ -155,8 +156,8 @@ they do not stop spoofing.
 |---|---|---|
 | Filling the peer table with invented ids | At most four new peers admitted per beacon interval (the rest counted in `peers_ignored`); when the table of eight is full a newcomer evicts the peer silent longest, preferring one heard only once (`PEER_LOST`, `PEER_EVICTED`, counted in `peers_evicted`) | A sustained flood still churns the table at four peers per interval and can evict a real peer that has been silent longer than the invented ones |
 | Forcing identity renewal with our wire id | Renewal only after two collision reports within `peer_expiry_ticks` (so a genuine twin, heard once per transmit cycle, still triggers it), and at most once per beacon interval; others counted in `identity_suppressed` | A sender repeating our id can still force one renewal per interval and can impersonate us to others |
-| Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer, plus once after a connection fails by silence, which takes at least the reply window of a request, or `link_timeout_ticks`, or the limit on unanswered turns | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
-| Slowing our beacons, or ending our attempt to connect, with invented turn messages between two others | The wait between beacons grows at most fourfold, and to at most a third of the peer expiry; the host may ask again | Finding a peer takes up to four times as long, and an attempt whose target's wire id the sender knows can be ended |
+| Flooding the event queue with repeated beacons | Unchanged beacons publish nothing; liveness refreshes at most once per half expiry per peer, plus once after a connection fails by silence, which takes at least the reply window of a request, or `link_timeout_ticks`, or the limit on unanswered turns, unless invented turn messages end an attempt sooner (next row) | Changing advertised fields (for example the nonce) on every beacon still costs one commit each, bounded by the admission limit for new ids but not for known ones |
+| Slowing our beacons, or ending our attempt to connect, with invented turn messages between two others | The wait between beacons grows at most fourfold, and not past a third of the peer expiry; the host may ask again | Finding a peer takes up to four times as long, and an attempt whose target's wire id the sender knows can be ended |
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
 | Ending our attempt to connect with an invented beacon | Only once two requests have gone unanswered and the peer asked has been silent for two of the longest beacon intervals, whether or not it is still in the peer table | An attempt whose peer is there but out of earshot for that long ends early, and may be followed by one to the invented id |
 | Ending a connection with an invented beacon | Only once the peer has been silent for longer than a turn and two beacon intervals take, and only by an id first heard after that silence began | Someone who can also drown out the peer for that long ends the connection sooner than the link timeout would |
