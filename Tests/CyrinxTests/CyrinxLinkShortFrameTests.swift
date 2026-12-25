@@ -194,7 +194,6 @@ extension CyrinxLinkShortFrameTests {
         #expect(sent[2].count == 1 && sent[2].allSatisfy(Self.fast.contains), "\(sent)")
     }
 
-    /// An echo nearly as loud as the sound itself, and noise.
     /// The sound's start is heard, so the listener knows when it ends.
     @Test("Once a sound that could not be read is over, the listener asks at once", arguments: [0, 1])
     func aBrokenSoundIsAnsweredAtOnce(sender: Int) throws {

@@ -16,6 +16,7 @@
  */
 #include "cyrinx/cyrinx_link.h"
 
+#include <math.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
@@ -130,11 +131,15 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 /* It listens for this one as well, in which STURDY_PROFILE's band carries four times as much, and sends in it
  * to such a peer, if STURDY_PROFILE is its own, what does not fit in one of those. */
 #define FAST_PROFILE 16u
-/* It does so only while it hears the peer's control frames this clearly. The echoes that limit it are much
- * the same both ways: in 57 simulated tries the two devices' measurements differed by 0.7 dB on average.
- * Below 13 dB none of 17 frames arrived whole, from 18 dB on 19 of 25 did, and in between a third did. Two
- * still phones in a garage lost nothing at 16 dB. */
-#define FAST_FROM_DB 16.0
+/* It does so only while it hears the peer's control frames this clearly, and the last FAST_HEARD of them
+ * equally so: when one of the devices moves, the measurement moves too, and the sound that breaks first is
+ * this one. In simulated rooms all 68 frames sent under both rules arrived, and 28 of 80 others; judged by
+ * the last two alone, about 9 in 10 of those allowed. Two still phones in a garage heard each other at 15.2
+ * to 16.3 dB and lost no block. */
+#define FAST_FROM_DB 15.0
+#define FAST_STEADY_DB 0.6
+#define FAST_HEARD 4u
+#define FAST_HEARD_MIN 2u
 #define READ_HISTORY 8u
 #define PAIR_HISTORY_MARGIN 24576u /* above the receiver's own minimum and slack beside the frame */
 #define MAX_XFERS (CYRINX_SESSION_MAX_TRANSFERS + 4u)
@@ -335,6 +340,9 @@ struct cyrinx_link {
     uint32_t sturdy_payload;            /* its frame's bytes; 0: no better than this link's own */
     cyrinx_profile_v2_t fast_profile;   /* FAST_PROFILE, listened for when short_payload is not 0 */
     uint32_t fast_payload;              /* its frame's bytes; 0: not sent by this link */
+    double heard_db[FAST_HEARD];        /* how clearly the peer's last control frames came, */
+    uint32_t heard_count;               /* of so many, */
+    uint32_t heard_from;                /* and from which device */
     uint64_t tx_frame_samples;
     uint64_t rx_frame_samples; /* the longest receive profile's */
     uint64_t rx_least_samples; /* the shortest one's, SHORT_PROFILE included */
@@ -1015,6 +1023,18 @@ static void emit_transfer(cyrinx_link_t *link, const xfer_t *x) {
     }
 }
 
+/* The control frames heard from now on are this device's: what was measured on another one says nothing. */
+static void heard_other(cyrinx_link_t *link, uint32_t wire_id) {
+    if (wire_id == 0 || wire_id == link->heard_from) {
+        return;
+    }
+    if (link->heard_from != 0) {
+        link->heard_count = 0;
+        session_prefer_sturdy(link->engine, link->fast_payload != 0);
+    }
+    link->heard_from = wire_id;
+}
+
 /* The engine's connection view, for the peer's wire id. */
 static uint32_t engine_peer_wire(const cyrinx_link_t *link, uint64_t connection) {
     cyrinx_session_snapshot_t snap;
@@ -1068,6 +1088,7 @@ static void commit_connection(cyrinx_link_t *link, const cyrinx_session_change_t
     if (link->conn.peer_wire == 0) {
         link->conn.peer_wire = engine_peer_wire(link, c->handle);
     }
+    heard_other(link, link->conn.peer_wire);
     link->conn.state = state;
     link->conn.role = c->detail;
     if (state == CYRINX_LINK_CONNECTION_CLOSED || state == CYRINX_LINK_CONNECTION_FAILED) {
@@ -1941,6 +1962,31 @@ static bool collect_control(cyrinx_link_t *link) {
     return true;
 }
 
+/* Whether the peer's last control frames came clearly and all about equally so (FAST_FROM_DB). */
+static bool clear_and_steady(const cyrinx_link_t *link) {
+    const uint32_t count = link->heard_count < FAST_HEARD ? link->heard_count : FAST_HEARD;
+    if (count < FAST_HEARD_MIN) {
+        return false;
+    }
+    double lowest = link->heard_db[0];
+    double highest = link->heard_db[0];
+    for (uint32_t i = 0; i < count; i++) {
+        if (!isfinite(link->heard_db[i])) {
+            return false;
+        }
+        lowest = fmin(lowest, link->heard_db[i]);
+        highest = fmax(highest, link->heard_db[i]);
+    }
+    return lowest >= FAST_FROM_DB && highest - lowest < FAST_STEADY_DB;
+}
+
+static void note_clarity(cyrinx_link_t *link, double snr_db) {
+    if (link->fast_payload != 0) {
+        link->heard_db[link->heard_count++ % FAST_HEARD] = snr_db;
+        session_prefer_sturdy(link->engine, !clear_and_steady(link));
+    }
+}
+
 /* Handle the collected control frames that ended at or before `until`. */
 static void handle_control(cyrinx_link_t *link, uint64_t until) {
     while (link->report_next < link->report_count &&
@@ -1964,13 +2010,17 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
         uint64_t heard = session_peer_heard(link->engine);
         engine_message(link, cev->payload, len,
                        airtime_heard(link, cev->frame_start_sample, cev->frame_end_sample));
+        session_beacon_t beacon;
+        if (link->conn.state != CYRINX_LINK_CONNECTION_ACTIVE &&
+            session_beacon_decode(cev->payload, len, &beacon)) {
+            heard_other(link, beacon.sender); /* most likely the one it will connect to */
+            note_clarity(link, cev->effective_snr_db);
+        }
         if (session_peer_heard(link->engine) != heard) {
             link->peer_control.first = cev->frame_start_sample;
             link->peer_control.end = cev->frame_end_sample;
             link->peer_control.used = 1;
-            if (link->fast_payload != 0) {
-                session_prefer_sturdy(link->engine, !(cev->effective_snr_db >= FAST_FROM_DB));
-            }
+            note_clarity(link, cev->effective_snr_db);
         }
     }
 }

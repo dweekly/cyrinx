@@ -211,17 +211,22 @@ profile 14 sends what does not fit in one of those in profile 16, but only
 
 - to a peer that said it listens for the short sound. (Development builds that knew only the
   short one say the same. To them the first dense sound is lost, and 14 follows);
-- while it hears the peer's control sounds at 16 dB or more (`effective_snr_db`). Below
-  that, a message starts in profile 14;
+- while it hears the peer clearly and steadily: each of the peer's last four control sounds
+  (or the two or three heard so far, its greeting included) measures 15 dB or more (`effective_snr_db`), and they lie within 0.6 dB of
+  each other. The measurement moves when a device does. Otherwise a message starts in profile 14;
 - as long as it arrives: after a break, the rest of the message and the next one go in
   profile 14 ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
 
 The sender measures the wrong direction: the listener's noise and the difference between the
 two devices' speakers are not in it. What limits the dense sound in a room is mostly the
-echo, and that is much the same both ways. SIMULATED, 57 dense sounds in random rooms: the two
-directions differed by 0.7 dB on average. Below 13 dB none of 17 arrived whole, from 18 dB on
-19 of 25 did, and a third in between. Devices as unlike as a Pixel 7a and a Moto G may differ more; that
-has not been measured.
+echo, and that is much the same both ways: in simulated rooms the directions differed by
+1 dB on average. SIMULATED, 148 dense sounds between phones lying still or held in random rooms,
+two or so per pair of phones: all 68 that these rules would have allowed arrived with most of their
+blocks, and 28 of the 80 others did. Judged by the
+last two control sounds alone, 75 of 85 allowed ones did. The limits were chosen on those sounds. REAL, a Pixel 7a
+and a Moto G lying still in one garage: 15.2 to 16.3 dB in both directions, all but one of
+about 800 sounds; neighbouring ones were within 0.1 dB on the Moto G and 0.9 dB on the Pixel,
+so the Pixel may now and then choose the slower sound.
 
 **The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
 does, and listens for profile 14 uses that one towards such a peer for messages that fit in
