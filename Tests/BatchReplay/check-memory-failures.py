@@ -21,10 +21,13 @@ LINK = (*CODEC, "cyrinx_bulk_choice.c", "cyrinx_stream_rx.c", "cyrinx_stream_tx.
         "cyrinx_session.c", "cyrinx_session_wire.c", "cyrinx_session_connection.c",
         "cyrinx_session_transfer.c", "cyrinx_control.c", "cyrinx_control_compact.c", "cyrinx_control_rx.c",
         "cyrinx_rs16.c")
-# (program, its arguments). For the codec, a registered profile and the channels: one microphone and two
-# take different paths through the receiver, and profile 8 is among the quickest to repeat a hundred
-# times. A conversation takes seconds, so four runs share the requests that are tried.
-CASES = (("memory", 8, 1), ("memory", 8, 2), ("memory-link", "create"),
+# (program, its arguments). For the codec, a registered profile, the channels, the clock offset in ppm, and
+# which requests to try. One microphone and two take different paths through the receiver. Profile 8 is among
+# the quickest to repeat a hundred times, and 17 is the shortest whose receiver looks for the clock offset
+# and corrects it. Runs that take long share the requests.
+CASES = (("memory", 8, 1, 0, 0, 1), ("memory", 8, 2, 0, 0, 1),
+         *(("memory", 17, 1, 200, first, 8) for first in range(8)),
+         ("memory-link", "create"),
          *(("memory-link", "talk", first, 20) for first in (0, 5, 10, 15)))
 
 

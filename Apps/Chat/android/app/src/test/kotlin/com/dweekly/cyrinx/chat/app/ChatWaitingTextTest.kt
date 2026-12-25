@@ -11,6 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatWaitingTextTest {
+    private val message =
+        ChatMessage(
+            ByteArray(16) { 1 }, 1, ChatMessage.Direction.INCOMING, ChatContent.Text("hi"), "b1a2c3d4", 0,
+            ChatMessageDisplayStatus.Delivered,
+        )
+
     private fun live(reason: String?) =
         ChatUiState(liveTransport = true, connection = ChatConnectionState.Disconnected(reason))
 
@@ -42,11 +48,6 @@ class ChatWaitingTextTest {
 
     @Test
     fun whatWasSaidStaysOnTheScreen() {
-        val message =
-            ChatMessage(
-                ByteArray(16) { 1 }, 1, ChatMessage.Direction.INCOMING, ChatContent.Text("hi"), "b1a2c3d4", 0,
-                ChatMessageDisplayStatus.Delivered,
-            )
         for (reason in listOf("remoteClose", "timeout", "userInitiated", "stopped")) {
             assertFalse(reason, live(reason).showsConversation)
             assertTrue(reason, live(reason).copy(messages = listOf(message)).showsConversation)
@@ -54,6 +55,25 @@ class ChatWaitingTextTest {
         val demonstration = live("stopped").copy(liveTransport = false, messages = listOf(message))
         assertFalse(demonstration.showsConversation)
         assertEquals("The other device ended the chat.", ChatBanner.mapReason("remoteClose"))
+    }
+
+    @Test
+    fun anEndingThatThePersonChoseIsNoWarning() {
+        assertTrue(live("userInitiated").endedByPerson)
+        assertFalse(live("userInitiated").copy(clientFailedReason = "audio").endedByPerson)
+        assertFalse(live("remoteClose").endedByPerson)
+    }
+
+    @Test
+    fun leavingFirstEndsAChatThatIsStillOnTheScreen() {
+        val running = ChatUiState(liveTransport = true, connection = ChatConnectionState.Connected)
+        assertTrue(running.leavingEndsChat)
+        assertTrue(live("remoteClose").copy(messages = listOf(message)).leavingEndsChat)
+        assertFalse(live("remoteClose").leavingEndsChat) // nothing to lose
+        assertFalse(live("userInitiated").copy(messages = listOf(message)).leavingEndsChat)
+        val failed = live("remoteClose").copy(messages = listOf(message), clientFailedReason = "audio")
+        assertFalse(failed.leavingEndsChat)
+        assertFalse(running.copy(liveTransport = false, connection = ChatConnectionState.Disconnected("stopped")).leavingEndsChat)
     }
 
     @Test

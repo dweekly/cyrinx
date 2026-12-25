@@ -268,6 +268,16 @@ In between, the phone that had not opened the connection was allowed to send lon
 its turn, each phone keeps its turn for a moment after a receipt, and the bench asks for the next message sooner.
 How much each of these contributed was not measured. All 18 messages of the first version and all 33 of the second (11 runs) were confirmed too.
 
+**The same 14 runs with commit 0951e651, later that day:** all 42 messages were confirmed again. Seconds from sending
+to confirmed: text 3.0 to 3.3, card 3.0 to 3.2, small picture 13.5 to 17.5 and once 28.7, medium 18.9 and 20.2, large
+47.4 and 47.9. Pictures were slower than in the table above. The long sounds followed each other about every 4.9 s instead of
+4.4, and in three runs the first sound of the picture did not come and the picture was announced a second time. The cause of either
+is not known yet. One goodbye of 14 was not heard: the staying phone had begun to speak 0.3 s after it.
+
+**A rehearsal of the test planned for January, with the same commit:** both apps started fresh, one short text each way, 10
+runs with the rule fixed beforehand that 9 must have both texts confirmed within 60 s of the second app's start, and
+none may arrive changed or be reported delivered when it was not. All 10 met it, after 9.7 to 16.2 s (median 12.1).
+
 This is one placement. The distance, the noise and whether the phones were moved were not recorded, and
 it says nothing about a noisy room or a phone in the hand.
 

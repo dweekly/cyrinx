@@ -80,11 +80,14 @@ import Testing
         let alone = try Shapes.listen([profile], air).frames
         let frames = try Shapes.listen([profile], air, addCopies: true).frames
         #expect(alone.first?.validity == frames.first?.validity)
-        let (before, after) = (try #require(alone.last).validity, try #require(frames.last).validity)
+        let before: [UInt8] = try #require(alone.last).validity
+        let after: [UInt8] = try #require(frames.last).validity
         #expect(after.contains(2))
-        for (alone, added) in zip(before, after) where alone != added {
-            #expect(alone == 0 && added == 2)
+        // What was read without adding up stays as it was, and the rest is marked where it was won.
+        let expected: [UInt8] = zip(before, after).map { (was: UInt8, now: UInt8) -> UInt8 in
+            was == 0 && now == 2 ? 2 : was
         }
+        #expect(after == expected)
     }
 
     /// The same short message twice, too noisy on the first microphone, and the second time also clean on the

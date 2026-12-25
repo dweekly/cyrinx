@@ -1195,11 +1195,13 @@ static double cyrinx_correlation_at(const double *sig, const double *ref, int re
     return fabs(acc);
 }
 
+#define CYRINX_NO_MEMORY (-2) /* from the helpers below: a request for memory was refused */
+
 /* Estimates of |correlation| at lags start .. start + n_lags - 1 by block FFT
  * cross-correlation, into est[n_lags]. *tol_out bounds their error: a lag
  * whose exact value could reach some level v has an estimate of at least
- * v - tol. Returns 0, or 1 for an all-zero input (every estimate 0), or -1 on
- * allocation failure or a non-finite sample, when est is not usable. */
+ * v - tol. Returns 0, or 1 for an all-zero input (every estimate 0). est is not
+ * usable after -1, for a non-finite sample, or CYRINX_NO_MEMORY. */
 static int cyrinx_correlation_estimates(const double *sig, int sig_len, const double *ref, int ref_len,
                                         int start, int n_lags, double *est, double *tol_out) {
     /* Blocks of four reference lengths, or one block when all the lags fit in a smaller one. */
@@ -1217,8 +1219,9 @@ static int cyrinx_correlation_estimates(const double *sig, int sig_len, const do
     double *ref_im = (double *)malloc((size_t)half * sizeof(double));
     double *x_re = (double *)malloc((size_t)half * sizeof(double));
     double *x_im = (double *)malloc((size_t)half * sizeof(double));
-    int result = -1;
+    int result = CYRINX_NO_MEMORY;
     if (fwd && inv && tbuf && ref_re && ref_im && x_re && x_im) {
+        result = -1;
         double ref_energy = 0.0;
         memset(tbuf, 0, (size_t)nfft * sizeof(double));
         for (int k = 0; k < ref_len; ++k) {
@@ -1377,6 +1380,7 @@ done:
 #define CYRINX_SYNC_NOISE_RATIO 8.0
 #define CYRINX_SYNC_MIN_LEAD 24
 
+/* Returns the lag, `peak` when nothing arrives earlier, or -1 when memory was refused. */
 static int cyrinx_earliest_arrival(const double *sig, int sig_len, const double *ref, int ref_len, int peak,
                                    int lo) {
     if (lo < 0)
@@ -1396,11 +1400,16 @@ static int cyrinx_earliest_arrival(const double *sig, int sig_len, const double 
     double *sorted = (double *)malloc((size_t)n_lags * sizeof(double));
     double tol = 0.0;
     int result = peak;
-    if (est == NULL || sorted == NULL)
+    if (est == NULL || sorted == NULL) {
+        result = -1;
         goto done;
+    }
     if ((double)n_lags * (double)ref_len > CYRINX_MF_DIRECT_MAX_WORK) {
-        if (cyrinx_correlation_estimates(sig, sig_len, ref, ref_len, first, n_lags, est, &tol) != 0)
+        const int status = cyrinx_correlation_estimates(sig, sig_len, ref, ref_len, first, n_lags, est, &tol);
+        if (status != 0) {
+            result = status == CYRINX_NO_MEMORY ? -1 : peak;
             goto done;
+        }
     } else {
         for (int i = 0; i < n_lags; ++i)
             est[i] = cyrinx_correlation_at(sig, ref, ref_len, first + i);
@@ -1807,6 +1816,8 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
     cyrinx_make_chirp(chirp, CYRINX_BULK_CHIRP_LEN, (double)cfg->sr, cf0, cf1);
     int start = cyrinx_matched_filter(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, 0);
     start = cyrinx_earliest_arrival(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, start, start - cp);
+    if (start < 0)
+        goto resource_failure;
     int64_t coarse_base = (int64_t)start + CYRINX_BULK_CHIRP_LEN + CYRINX_BULK_GUARD;
 
     /* ---- fine sync: correlate against the first sync OFDM symbol ---- */
@@ -1826,6 +1837,8 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
     int seg_len = stop - lo;
     int off = cyrinx_matched_filter(sig + lo, seg_len, ref, sym, 0);
     int base = cyrinx_earliest_arrival(sig, stop, ref, sym, lo + off, lo);
+    if (base < 0)
+        goto resource_failure;
     base -= 24; /* bias early so pre-cursor taps stay in the CP */
 
     int64_t required_stop = (int64_t)base + ((int64_t)2 + cfg->n_sym) * sym;
@@ -2330,12 +2343,12 @@ long cyrinx_internal_clock_resample(const float *in, size_t in_len, double ppm, 
 
 /* The decoder's own synchronization, repeated here so the estimate looks at the
  * same samples the decoder will. Returns 0 and the first training symbol's
- * start, or -1 when the frame does not fit in the capture. */
+ * start, -1 when the frame does not fit in the capture, or CYRINX_NO_MEMORY. */
 static int cyrinx_clock_locate(const cyrinx_bulk_config *cfg, const cyrinx_bulk_geometry *g,
                                const double *sig, size_t rx_len, const double *sync0_re,
                                const double *sync0_im, int *base_out) {
     const int nfft = cfg->nfft, cp = cfg->cp, sym = nfft + cp, half = nfft / 2 + 1;
-    int result = -1;
+    int result = CYRINX_NO_MEMORY;
     double *chirp = (double *)malloc((size_t)CYRINX_BULK_CHIRP_LEN * sizeof(double));
     double *spec_re = (double *)malloc((size_t)half * sizeof(double));
     double *spec_im = (double *)malloc((size_t)half * sizeof(double));
@@ -2349,6 +2362,8 @@ static int cyrinx_clock_locate(const cyrinx_bulk_config *cfg, const cyrinx_bulk_
     cyrinx_make_chirp(chirp, CYRINX_BULK_CHIRP_LEN, (double)cfg->sr, cf0, cf1);
     int start = cyrinx_matched_filter(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, 0);
     start = cyrinx_earliest_arrival(sig, (int)rx_len, chirp, CYRINX_BULK_CHIRP_LEN, start, start - cp);
+    if (start < 0)
+        goto done;
     int64_t coarse_base = (int64_t)start + CYRINX_BULK_CHIRP_LEN + CYRINX_BULK_GUARD;
     cyrinx_ofdm_mod_symbol(iplan, nfft, cp, g->bin_lo, g->n_used, sync0_re, sync0_im, spec_re, spec_im, tbuf,
                            ref);
@@ -2356,17 +2371,21 @@ static int cyrinx_clock_locate(const cyrinx_bulk_config *cfg, const cyrinx_bulk_
     int64_t lo64 = coarse_base - fine_window;
     if (lo64 < 0)
         lo64 = 0;
-    if (coarse_base > INT_MAX || lo64 > INT_MAX || lo64 + sym > (int64_t)rx_len)
+    if (coarse_base > INT_MAX || lo64 > INT_MAX || lo64 + sym > (int64_t)rx_len) {
+        result = -1;
         goto done;
+    }
     int lo = (int)lo64;
     int64_t desired_stop = coarse_base + fine_window + sym;
     int stop = desired_stop < (int64_t)rx_len ? (int)desired_stop : (int)rx_len;
     int peak = lo + cyrinx_matched_filter(sig + lo, stop - lo, ref, sym, 0);
-    int base = cyrinx_earliest_arrival(sig, stop, ref, sym, peak, lo) - 24;
-    if (base < 0 || (int64_t)base + ((int64_t)2 + cfg->n_sym) * sym > (int64_t)rx_len)
+    int base = cyrinx_earliest_arrival(sig, stop, ref, sym, peak, lo);
+    if (base < 0)
         goto done;
-    *base_out = base;
-    result = 0;
+    base -= 24;
+    result = base < 0 || (int64_t)base + ((int64_t)2 + cfg->n_sym) * sym > (int64_t)rx_len ? -1 : 0;
+    if (result == 0)
+        *base_out = base;
 done:
     if (iplan != NULL)
         cyrinx_irfft_destroy(iplan);
@@ -2388,7 +2407,8 @@ static double cyrinx_clock_slide_score(const double *cr, const double *ci, int n
     return sqrt(sr * sr + si * si);
 }
 
-/* cyrinx_internal_estimate_clock_offset, which also gives the frame's first training symbol. */
+/* cyrinx_internal_estimate_clock_offset, which also gives the frame's first training symbol, and returns
+ * CYRINX_NO_MEMORY when memory was refused. */
 static int cyrinx_clock_estimate(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
                                  double max_abs_ppm, double *ppm_out, double *coherence_out, int *base_out) {
     cyrinx_bulk_geometry g;
@@ -2396,7 +2416,7 @@ static int cyrinx_clock_estimate(const cyrinx_bulk_config *cfg, const float *rx,
         cyrinx_bulk_compute_geometry(cfg, &g) != 0 || rx_len < (size_t)g.frame_samples || rx_len > INT_MAX)
         return -1;
     const int nfft = cfg->nfft, cp = cfg->cp, sym = nfft + cp, half = nfft / 2 + 1, n_used = g.n_used;
-    int result = -1;
+    int result = CYRINX_NO_MEMORY;
     double *sig = (double *)malloc(rx_len * sizeof(double));
     double *x_re = (double *)malloc((size_t)2 * (size_t)n_used * sizeof(double));
     double *x_im = (double *)malloc((size_t)2 * (size_t)n_used * sizeof(double));
@@ -2415,8 +2435,10 @@ static int cyrinx_clock_estimate(const cyrinx_bulk_config *cfg, const float *rx,
     cyrinx_phase_symbols(0x5EED, n_used, x_re, x_im);
     cyrinx_phase_symbols(0x5EED + 1, n_used, x_re + n_used, x_im + n_used);
     int base = 0;
-    if (cyrinx_clock_locate(cfg, &g, sig, rx_len, x_re, x_im, &base) != 0)
+    result = cyrinx_clock_locate(cfg, &g, sig, rx_len, x_re, x_im, &base);
+    if (result != 0)
         goto done;
+    result = -1;
     double total = 0.0;
     for (int w = 0; w < 2; ++w) {
         cyrinx_rfft(fplan, sig + base + w * sym + cp, Yr, Yi);
@@ -2486,7 +2508,7 @@ done:
 int cyrinx_internal_estimate_clock_offset(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
                                           double max_abs_ppm, double *ppm_out, double *coherence_out) {
     int base = 0;
-    return cyrinx_clock_estimate(cfg, rx, rx_len, max_abs_ppm, ppm_out, coherence_out, &base);
+    return cyrinx_clock_estimate(cfg, rx, rx_len, max_abs_ppm, ppm_out, coherence_out, &base) == 0 ? 0 : -1;
 }
 
 /* The last estimate of a correction: its size, and the fraction of training energy it explained. */
@@ -2510,8 +2532,11 @@ static int cyrinx_clock_search(double **table, const cyrinx_bulk_config *cfg, co
     for (int pass = 0; pass < passes; ++pass) {
         double step_ppm = 0.0, before_ppm = total_ppm;
         int base = 0;
-        if (cyrinx_clock_estimate(cfg, pass == 0 ? rx : work, rx_len, max_abs_ppm, &step_ppm, &fit->coherence,
-                                  &base) != 0)
+        const int status = cyrinx_clock_estimate(cfg, pass == 0 ? rx : work, rx_len, max_abs_ppm, &step_ppm,
+                                                 &fit->coherence, &base);
+        if (status == CYRINX_NO_MEMORY)
+            return -1;
+        if (status != 0)
             break;
         fit->step_ppm = step_ppm;
         total_ppm += step_ppm;
