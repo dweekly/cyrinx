@@ -182,7 +182,8 @@ its announcement there when one frame carries the whole message, and the grant o
 nothing else is left to send. So the message needs no control frame of its own before or after
 the data. SIMULATED, two still phones with nothing lost: 700 bytes were confirmed after 2.6 seconds
 and not 4.2 (initiator) or 3.4 (responder), 2,500 bytes after 5.5 and not 7.0 or 6.3, and
-10,800 bytes in a dense frame after 5.7 and not 7.3 or 6.5. Not yet tried on real devices.
+10,800 bytes in a dense frame after 5.7 and not 7.3 or 6.5. Two phones in a garage lost none of 42 messages with it
+([times](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
 
 - Only to a peer that said that it reads the dense data frame (it reads these blocks too), and only
   if there is room: 18 bytes for one of the two, 35 for both. Otherwise the control frames go as before.

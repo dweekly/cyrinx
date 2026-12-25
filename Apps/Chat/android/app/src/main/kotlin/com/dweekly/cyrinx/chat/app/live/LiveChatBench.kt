@@ -125,7 +125,7 @@ class LiveChatBench(
         var lastSignals: List<Long>? = null
         fun noteSignals(counters: Map<String, Long>) {
             val counts = SIGNALS.map { counters[it] ?: return } + // no counters: the link is gone
-                (counters[LinkCodes.LOST_FRAMES] ?: 0L)
+                MORE_SIGNALS.map { counters[it] ?: 0L }
             if (counts == lastSignals || signals.length() >= MAX_SIGNALS) return
             lastSignals = counts
             signals.put(JSONArray(listOf<Any>(elapsed()) + counts))
@@ -195,7 +195,7 @@ class LiveChatBench(
                 .put("connection_peer", peer ?: JSONObject.NULL)
                 .put("messages", messages)
                 .put("timeline", JSONArray(items.map { (id, item) -> item.json().put("id", id) }))
-                .put("signals", JSONObject().put("columns", JSONArray(listOf("t_s") + SIGNALS + LinkCodes.LOST_FRAMES)).put("rows", signals))
+                .put("signals", JSONObject().put("columns", JSONArray(listOf("t_s") + SIGNALS + MORE_SIGNALS)).put("rows", signals))
                 .put("message_gaps", finalState.messageGaps)
                 .put("dropped_envelopes", JSONObject(diagnostics.droppedEnvelopes as Map<*, *>))
                 .put("inbound_transfers_lost", diagnostics.inboundTransfersLost)
@@ -258,6 +258,10 @@ class LiveChatBench(
         /** The link's counts of sounds ([LinkPort.counters]). */
         private val SIGNALS =
             listOf("transmissions", "control_received", "self_frames_gated", "frames_received", "carrier_deferrals")
+
+        /** Not there in every build or without real audio, then 0: samples dropped, and the least and greatest
+         * clarity of the other device's last control sounds, in hundredths of a dB. */
+        private val MORE_SIGNALS = listOf(LinkCodes.LOST_FRAMES, "heard_least_cdb", "heard_most_cdb")
         private const val MAX_SIGNALS = 5_000
 
         fun healthLine(d: LiveChatTransportClient.Diagnostics): String {
