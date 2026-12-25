@@ -32,7 +32,8 @@ that uses the new.
 The [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) also sent a text, a contact card and a
 picture between those phones in each of 14 runs. All 42 were confirmed: ten pictures of about 5 kilobytes in
 13 to 15 seconds each, and two of 21 kilobytes in 43. Whether the phones were moved was not recorded.
-In a simulation without echo or noise, a message of 10,000 bytes takes 7 to 8 seconds either way, once connected.
+In a simulation without echo or noise, 10,000 bytes take 7.4 seconds from a Mac to a phone and 7.9 the other way, once
+connected.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
@@ -44,7 +45,7 @@ between devices on that desk (profiles 1 and 2, and a scrambled version of 2) re
 desk results use newer ones with longer gaps for echoes.
 
 More detail: [the touching-distance results and how strong they are](docs/RESULTS.md) ·
-[every two-way attempt, failures included](docs/research/cold-start-matrix-2026-12-02.md) ·
+[every attempt of the December 2 study, failures included](docs/research/cold-start-matrix-2026-12-02.md) ·
 [what failed and why](docs/NEGATIVE_FINDINGS.md).
 
 ### Evidence availability and claim boundary

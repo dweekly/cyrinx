@@ -22,8 +22,8 @@ Each output line is one run.
 
 [`results-2026-12-25-dense.csv`](results-2026-12-25-dense.csv), at commit `6b4822c7`, is behind the table: 30 runs for
 each size and sender with a 250 ms delay. Phones there send long messages in a denser sound, which this perfect path
-always allows. 10,000 bytes took 7.9 seconds from a phone, not 20.8; nothing else changed. In 1,000 more runs
-of `90 phone 250` from the seeds named below, connecting took at most 12.6 seconds.
+always allows. For 10,000 bytes from a phone, arrival took 5.8 seconds instead of 18.7 and confirmation 7.9
+instead of 20.8. The connecting times and the other five rows did not change.
 
 [`results-2026-12-25.csv`](results-2026-12-25.csv), from earlier that day at commit `68feeabc`, holds 30 runs for each size and sender with
 a 250 ms delay. An earlier commit that day, `4174124e`, had the same message times, but connecting took 13 to 35

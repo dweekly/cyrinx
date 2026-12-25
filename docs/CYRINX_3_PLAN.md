@@ -28,13 +28,13 @@ send messages on a Mac and on Android ([MESSAGING.md](MESSAGING.md)). On
 2026-12-25 it ran between two Android phones with real sound
 ([14 runs](research/message-library-garage-2026-12-25.md)); on a Mac it has run in
 simulation only. The chat apps use the same
-link. On 2026-12-25 the Android one sent a text, a contact card and a small
-picture between those two phones in each of six runs, and all 18 messages
+link. On 2026-12-25 the Android one sent a text, a contact card and a
+picture between those two phones in each of 14 runs, and all 42 messages
 were confirmed ([times](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
 The Mac app has not been run over the air with the link's present protocol. Many of those steps still
 lack the evidence this plan asks for before calling them finished. The rule
 that would choose a speed automatically is written and tested on its own, but
-the live link does not use it yet. Not started at all: stable public interfaces,
+the live link does not use it: it picks between a few sounds by simpler rules. Not started at all: stable public interfaces,
 packages to install, and formal testing in unfamiliar rooms.
 
 **The first 3.0 release aims lower than this whole plan.** On 2026-12-02 David

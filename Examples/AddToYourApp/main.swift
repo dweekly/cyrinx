@@ -31,11 +31,11 @@ func swapCards(_ messenger: SoundMessenger, name: String, myCard: Data) async th
         switch event {
         case .connected(let connection) where partner == nil:
             print("\(name): connected")
+            partner = connection
             do {
                 try await messenger.send(myCard, on: connection)
-                partner = connection
             } catch SoundMessenger.SendError.notConnected {
-                // It left before anything was sent. The next device will do.
+                // It has left already. What it sent still arrives, and then `disconnected`.
             }
         case .received(let message, let connection) where connection == partner && received == nil:
             // A stranger sent this. A real app checks that it is a card, limits its size and asks the
