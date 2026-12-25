@@ -583,6 +583,8 @@ void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks);
 void session_frame_unread(cyrinx_session_engine_t *session);
 /* An outcome of a message of ours arrived at this tick, and nothing is owed to the peer. */
 bool session_transfer_settled(const cyrinx_session_engine_t *session);
+/* The same whatever is owed, unless a message of the peer's is half received. */
+bool session_transfer_judged(const cyrinx_session_engine_t *session);
 /* Whether a reliable message from data frames was completed at this very tick. */
 bool session_transfer_delivered(const cyrinx_session_engine_t *session);
 /* The peer says or shows that it could not read the frame sent last: the next round repeats it without asking
