@@ -622,6 +622,52 @@ static uint64_t first_moment(const cyrinx_session_engine_t *session) {
                                                                : session->idle_poll_ticks;
 }
 
+/* A frame was read. If it completed a message, the turn is ours now and the receipt went back at once, what
+ * the application says in answer, such as that a picture is good, would need a turn of its own, about 2 s
+ * later. So wait for it a little: a phone took up to 0.11 s to check and unpack a picture, and with the live
+ * link's guard this is 0.2 s. It ends as soon as a message is waiting. An application that did not answer
+ * twice in a row is not waited for again until it sends something. */
+#define REPLIES_MISSED_MAX 2u
+void session_connection_await_reply(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (conn->turn == CYRINX_SESSION_TURN_LOCAL && !conn->spoke_up &&
+        (session->association_flags & CYRINX_SESSION_BUNDLE) != 0 && session_transfer_delivered(session) &&
+        conn->replies_missed < REPLIES_MISSED_MAX && !conn->close_pending) {
+        conn->reply_from = session->now;
+        conn->reply_until = session_add_ticks(session->now, 1u);
+    }
+}
+
+/* Whether that wait goes on. */
+static bool awaiting_reply(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (conn->reply_until == 0) {
+        return false;
+    }
+    const bool answered = session_transfer_queued(session);
+    if (conn->reply_from != 0 && session->now > conn->reply_from) {
+        /* The host was busy decoding when it delivered the message, so its clock may only now catch up, by a
+         * second on a slow phone. The application's time begins here. */
+        conn->reply_from = 0;
+        conn->reply_until =
+            session_add_ticks(session->now, first_moment(session) + first_moment(session) / 3u);
+    }
+    /* What a responder says then must still fit in its turn: the receipt with a message, and the return. */
+    const uint64_t text = session->text_airtime_ticks > session->control_airtime_ticks
+                              ? session->text_airtime_ticks
+                              : session->control_airtime_ticks;
+    const bool room =
+        conn->role != CYRINX_SESSION_ROLE_RESPONDER ||
+        conn->lease_end >= session_add_ticks(conn->reply_until, session->control_airtime_ticks + text);
+    if (!answered && !conn->close_pending && room && session->now < conn->reply_until) {
+        return true;
+    }
+    conn->replies_missed = answered ? 0u : conn->replies_missed + (room ? 1u : 0u);
+    conn->reply_from = 0;
+    conn->reply_until = 0;
+    return false;
+}
+
 static void receive_accept(cyrinx_session_engine_t *session, const session_assoc_t *accept) {
     session_connection_t *conn = &session->conn;
     if (!session_connection_live(session) || conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING ||
@@ -693,6 +739,39 @@ static bool asks_again(const cyrinx_session_engine_t *session, const session_tur
            session->now >= session_add_ticks(conn->lent_at, session->follows_ticks);
 }
 
+/* Initiator: the peer asked for a turn. An old copy could say the same, so this does not count as hearing it
+ * for the link's time limit. But a device first heard before the question was sent is not the peer,
+ * restarted. */
+static void vouch(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    const uint64_t latency = session->turn_latency_ticks;
+    const uint64_t sent = session->now > latency ? session->now - latency : 0; /* at the earliest */
+    conn->vouched_at = sent > conn->vouched_at ? sent : conn->vouched_at;
+    conn->questions = 0;
+    conn->asking = false;
+    if (conn->doubted_at <= sent) {
+        conn->doubted_at = 0; /* until another device is heard */
+    }
+}
+
+/* Initiator: the peer asks under the number of an earlier grant, the last one it read. */
+static void receive_question(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    vouch(session);
+    if (session->tx_token != 0) {
+        return; /* the grant on the air may be the answer */
+    }
+    if (conn->turn == CYRINX_SESSION_TURN_LOCAL) {
+        conn->next_poll_at = session->now;
+    } else if (session->now > session_add_ticks(conn->lent_at, session->turn_latency_ticks)) {
+        conn->reclaim_at = session->now; /* sent after our last grant ended, and does not know it */
+    } else {
+        return;
+    }
+    conn->peer_pending = true;
+    conn->peer_short = false;
+}
+
 static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t *turn) {
     session_connection_t *conn = &session->conn;
     /* Addressed: from the connection's peer, to us, under this association. */
@@ -747,6 +826,12 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
     if (unread) {
         session_transfer_broken(session);
     }
+    if (!unread && turn->type == SESSION_WIRE_RETURN && (turn->arg & SESSION_RETURN_PENDING) != 0 &&
+        speaks_up(session) && conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
+        sequence_newer(conn->turn_sequence, turn->sequence)) {
+        receive_question(session);
+        return;
+    }
     /* Initiator: only a return of the grant in force counts. */
     if (turn->type != SESSION_WIRE_RETURN || (turn->sequence != conn->turn_sequence && !unread)) {
         session->turn_rejected++;
@@ -756,6 +841,7 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
         (turn->arg & SESSION_RETURN_PENDING) != 0) {
         /* The responder asks for a turn (speak_up). An old copy of a return
          * can do no more than bring the next poll forward. */
+        vouch(session);
         conn->peer_pending = true;
         conn->peer_short = false;
         conn->next_poll_at = session->now;
@@ -808,6 +894,8 @@ static void others_connect(cyrinx_session_engine_t *session, const session_assoc
         message->target != session->local_wire_id) {
         conn->doubted_at = 0; /* until a device is heard again */
         conn->questions = 0;
+        /* A turn lent already is no question about the next device; a responder's return still is one. */
+        conn->asking = conn->asking && conn->role == CYRINX_SESSION_ROLE_RESPONDER;
     }
 }
 
@@ -919,12 +1007,18 @@ static uint64_t back_at(const session_connection_t *conn, const session_peer_t *
     return other->wire_id == conn->peer_wire_id ? other->last_heard : other->first_heard;
 }
 
+/* Until when the connected peer was there for certain: when it was heard, or sent a question
+ * (receive_question). */
+static uint64_t there_at(const session_connection_t *conn) {
+    return conn->vouched_at > conn->last_heard ? conn->vouched_at : conn->last_heard;
+}
+
 /* Notes a device heard since the connected peer was that may be this peer, restarted: a reason to ask whether
  * the peer is still there. A stranger costs one question, which the peer answers. */
 static void doubt_peer(cyrinx_session_engine_t *session, const session_peer_t *other) {
     session_connection_t *conn = &session->conn;
     if (!speaks_up(session) || conn->state != CYRINX_SESSION_CONNECTION_ACTIVE || !candidate(other) ||
-        back_at(conn, other) <= conn->last_heard) {
+        back_at(conn, other) <= there_at(conn)) {
         return;
     }
     conn->doubted_at = conn->doubted_at != 0 ? conn->doubted_at : session->now;
@@ -1000,8 +1094,8 @@ static bool peer_restarted(const cyrinx_session_engine_t *session, const session
                            : session->control_airtime_ticks; /* of the first frame after the poll's wait */
     uint64_t turn = session->turn_lease_ticks + 2u * session->turn_latency_ticks + airtime + idle_poll;
     silence = turn > silence && !questions_spent(session) ? turn : silence;
-    return back_at(conn, other) > conn->last_heard &&
-           session->now > session_add_ticks(conn->last_heard, silence) &&
+    return back_at(conn, other) > there_at(conn) &&
+           session->now > session_add_ticks(there_at(conn), silence) &&
            (!initiator || (conn->unanswered >= 2 && conn->turn == CYRINX_SESSION_TURN_LOCAL));
 }
 
@@ -1360,7 +1454,8 @@ void session_connection_unread(cyrinx_session_engine_t *session) {
 
 static void pump_initiator(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
-    if (conn->turn != CYRINX_SESSION_TURN_LOCAL || session->now < session_connection_held_until(conn)) {
+    if (conn->turn != CYRINX_SESSION_TURN_LOCAL || session->now < session_connection_held_until(conn) ||
+        awaiting_reply(session)) {
         return;
     }
     if (conn->close_pending) {
@@ -1627,6 +1722,9 @@ static void pump_responder(cyrinx_session_engine_t *session) {
         pump_floor(session);
         return;
     }
+    if (awaiting_reply(session)) {
+        return;
+    }
     uint64_t left = lease_left(session);
     if (left < session->control_airtime_ticks) {
         conn->turn = CYRINX_SESSION_TURN_REMOTE; /* nothing more fits: stay silent until the next grant */
@@ -1783,7 +1881,8 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
         conn->reclaim_by = session_add_ticks(
             session->now, session_add_ticks(conn->granted_lease, 2u * session->turn_latency_ticks + 1u));
         conn->reclaim_at = conn->reclaim_by;
-        conn->asking = status == CYRINX_STATUS_OK; /* until the peer is heard */
+        /* Until the peer is heard. One lent before the new device was heard says nothing about it. */
+        conn->asking = status == CYRINX_STATUS_OK && conn->doubted_at != 0;
         if (speaks_up(session)) {
             /* A responder begins to answer as soon as it has read the grant, so
              * silence until then means that the grant or the answer was lost
@@ -1942,6 +2041,9 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
                 next = held; /* a waiting message goes as soon as the hold-off ends */
             }
             act = next > held ? next : held;
+            if (conn->reply_until != 0) {
+                act = conn->reply_until > held ? conn->reply_until : held;
+            }
         }
     } else if (conn->close_pending && conn->turn == CYRINX_SESSION_TURN_LOCAL && idle) {
         /* Responder: CLOSE waits inside the lease. A tick already due stays
@@ -1950,6 +2052,10 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
     } else if (conn->turn == CYRINX_SESSION_TURN_LOCAL && idle && conn->hold_until != 0) {
         /* first_moment: a tick already due stays armed here too. */
         act = conn->hold_until;
+    }
+    if (conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->turn == CYRINX_SESSION_TURN_LOCAL && idle &&
+        !conn->close_pending && conn->reply_until != 0) {
+        act = conn->reply_until;
     }
     if (conn->turn == CYRINX_SESSION_TURN_LOCAL && idle && session->sensed_until != 0) {
         act = session->sensed_until; /* until then the pump does nothing, whatever is due or waiting */

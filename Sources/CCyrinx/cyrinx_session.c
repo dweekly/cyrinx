@@ -747,6 +747,7 @@ static cyrinx_abi_status_t handle_bulk_received(cyrinx_session_engine_t *session
         !receive_message(session, tail[parts - 1u].data, tail[parts - 1u].length, input->arg0)) {
         session->control_rejected++;
     }
+    session_connection_await_reply(session);
     take_unread(session);
     if (listened) {
         session_transfer_replan(session);

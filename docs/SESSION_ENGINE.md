@@ -501,22 +501,26 @@ zero). Connection ids are unique within an epoch.
   same device: a stranger that arrives while the peer cannot be heard for that
   long ends the connection too. For a responder one lost grant can be enough,
   if a stranger appears just then.
-- **Asking a doubted peer.** Where this endpoint speaks up, a beacon that could be
-  the restarted peer's (as above: a device that accepts connections, first heard
-  since the peer was, or the peer's own beacon) makes it ask. An initiator that holds the turn
-  lends it half a `turn_latency_ticks` later instead of at the next idle poll. A responder that
-  was lent a turn before repeats its return with the pending flag, but only one answer time and
-  half a `turn_latency_ticks` later, so that the two do not ask at the same moment when both
-  heard the beacon, and again after each such time without an answer. Three questions
-  without an answer and two of the longest beacon intervals of silence end the connection.
-  A question that was not played does not count, and anything heard from the peer starts the
-  count again. While it listens to a sound it sends no question; noise puts off the end by one
-  answer time at most. When two others are heard to connect to each other, the doubt ends until
-  a device is heard again, and while two others talk only the ordinary turns go on: their
-  messages would cover the answers. Normally a stranger costs one exchange. With the live link's settings the next
-  message after a restart was confirmed after 37 to 39 seconds on average instead of
-  about 60 (simulated). A live peer that cannot be heard for that long while a
-  stranger appears is given up sooner too.
+- **Asking a doubted peer.** Where this endpoint speaks up, a beacon that could be the restarted peer's
+  (as above: a device that accepts connections, first heard since the peer was, or the peer's own beacon)
+  makes it ask. An initiator that holds the turn lends it half a `turn_latency_ticks` later instead of at
+  the next idle poll. A responder that was lent a turn before repeats its return with the pending flag,
+  but only one answer time and half a `turn_latency_ticks` later, so that the two do not ask at the same
+  moment when both heard the beacon, and again after each such time without an answer. Three questions
+  without an answer and two of the longest beacon intervals of silence end the connection. A question
+  that was not played does not count, nor does a turn that the initiator lent before it heard the beacon,
+  and anything heard from the peer starts the count again. A responder that missed the last grants asks
+  under the number of the last one it read. The initiator takes the peer to have been there one
+  `turn_latency_ticks` before it hears that, so only a device first heard later can still be the peer,
+  restarted. It does not count as hearing the peer for `link_timeout_ticks`, because an old copy could
+  say the same. The initiator then lends a turn at once, unless its last grant ended less than a
+  `turn_latency_ticks` ago. While an endpoint listens to a sound it sends no question; noise puts off the
+  end by one answer time at most. When two others are heard to connect to each other, the doubt ends
+  until a device is heard again, and while two others talk only the ordinary turns go on: their messages
+  would cover the answers. Normally a stranger costs one exchange. With the live link's settings the next
+  message after a restart was confirmed after 39 to 40 seconds on average instead of about 60
+  (simulated). A live peer that cannot be heard for that long while a stranger appears is given up sooner
+  too.
 - **Turn numbers (the rule since #220).** They run from 1 to 255 and then
   repeat, and a responder tells newer from older over half of them, 127. Two
   rules keep an old frame from passing for a current turn. An initiator that
