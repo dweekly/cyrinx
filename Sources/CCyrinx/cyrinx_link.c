@@ -75,6 +75,10 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define DEFAULT_RECEIPT_TIMEOUT 20000u
 #define DEFAULT_REASSEMBLY_TIMEOUT 60000u
 #define DEFAULT_TURN_GUARD 500u
+/* Captured audio that waits while the worker is busy: a hard frame can take a slow phone seconds to
+ * decode, all within one service call. As much as the engine allows for between a frame's end and its
+ * delivery: a turn offered longer ago than that may have been taken back, so older sound is better lost. */
+#define INGRESS_SAMPLES (ENGINE_TURN_LATENCY / 1000u * CYRINX_LINK_SAMPLE_RATE)
 #define DEFAULT_RESPONDER_HOLDOFF 8000u
 #define DEFAULT_SELF_GATE_MARGIN 9600u
 #define DEFAULT_LEAD_IN 4800u
@@ -1264,6 +1268,31 @@ static bool in_heard_control(const cyrinx_link_t *link, uint64_t start, uint64_t
     return false;
 }
 
+/* The same for a bulk chirp that is only being located: wherever it is finally found. */
+static bool surely_in_heard_control(const cyrinx_link_t *link, uint64_t chirp) {
+    uint64_t unused = 0;
+    return in_heard_control(link, chirp, &unused) &&
+           in_heard_control(link, chirp + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS, &unused);
+}
+
+/* True when the control receiver's own chirp, wherever it is finally found, lies in the silence right after
+ * a control frame it has just decoded, and is faint. A clear one is a device that has not heard the frame.
+ * Between two phones such echoes were found up to 133 ms after the end, at most a sixth above the detection
+ * threshold, where every frame that could be read was at almost four times it (docs/LIVE_LINK.md). */
+static bool echo_of_heard_control(const cyrinx_link_t *link, uint64_t chirp) {
+    if (cyrinx_internal_control_rx_clear(link->crx)) {
+        return false;
+    }
+    for (uint32_t i = 0; i < HEARD_CONTROL; i++) {
+        const interval_t *h = &link->heard[i];
+        if (h->used && chirp >= h->first &&
+            chirp + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS < h->end + DEFAULT_SILENCE) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* True when the connected peer sent a whole control frame inside the time a bulk frame from `start` would
  * have taken: it cannot send both at once, so the chirp was something else, such as our own frame before
  * it, still ringing in the room or late out of the speaker. (A third device's real bulk frame is given up
@@ -2177,14 +2206,13 @@ static void sense_carrier(cyrinx_link_t *link) {
     bool control =
         link->crx != NULL && cyrinx_internal_control_rx_candidate(link->crx, &control_chirp, &awaited);
     const uint64_t own_end = control ? own_control_end(link, control_chirp, awaited) : 0;
-    control = control && own_end == 0;
+    /* Taken for a new sound, an echo would hold back the answer to the frame it follows. */
+    control = control && own_end == 0 && !echo_of_heard_control(link, control_chirp);
     for (uint32_t r = 0; r < link->bulk_count; r++) {
-        uint64_t chirp = 0, unused = 0;
+        uint64_t chirp = 0;
         if (!cyrinx_internal_stream_rx_candidate(link->bulk[r].rx, &chirp) ||
-            /* inside a control frame just decoded, wherever it is finally located */
-            (in_heard_control(link, chirp, &unused) &&
-             in_heard_control(link, chirp + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS, &unused)) ||
-            own_bulk_chirp(link, chirp) || (chirp >= control_chirp && chirp < own_end) ||
+            surely_in_heard_control(link, chirp) || own_bulk_chirp(link, chirp) ||
+            (chirp >= control_chirp && chirp < own_end) ||
             (link->bulk_count > 1 && known_chirp(link, r, chirp))) {
             continue;
         }
@@ -3057,6 +3085,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     rc.struct_size = CYRINX_STREAM_RX_CONFIG_V1_SIZE;
     rc.abi_version = CYRINX_STREAM_RX_CONFIG_ABI_VERSION;
     rc.channel_count = c->channel_count;
+    rc.ingress_capacity_frames = INGRESS_SAMPLES;
     if (bulk_count > 1) {
         /* A receiver that waits for the other takes in audio meanwhile, for up
          * to the difference between the two frame lengths. */
@@ -3091,6 +3120,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         cc.abi_version = CYRINX_CONTROL_RX_CONFIG_ABI_VERSION;
         cc.geometry_id = c->control_geometry;
         cc.channel_count = c->channel_count;
+        cc.ingress_capacity_frames = INGRESS_SAMPLES;
         cc.class_mask = (1u << CYRINX_CONTROL_CLASS_BEACON) | (1u << CYRINX_CONTROL_CLASS_CAPABILITY);
         if (text_samples > 0) {
             cc.class_mask |= CYRINX_CONTROL_CLASS_MASK_TEXT;

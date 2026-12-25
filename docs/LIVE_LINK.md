@@ -140,7 +140,15 @@ heard where its own are expected move the measurement by at most 1 ms each, to
 follow the two sample clocks. Carrier sense then ignores a pending chirp, of
 either receiver or of the control receiver, that starts within about 30 ms of
 where the link's own sound is expected, and a bulk receiver's chirp inside its
-own control frame as heard. Any other chirp may be another station's, also one
+own control frame as heard. It also ignores a chirp inside a control frame it has
+just decoded or soon after its end, up to about 90 ms for a bulk receiver's chirp and
+140 ms for a faint one of the control receiver: that is an echo of the frame. In 51
+recorded runs with two phones in one garage, the control receiver took such an echo
+for a chirp 8 times, 19 to 133 ms after the other phone's frame, and the sender's next
+sound began 168 ms after its last at the earliest. All false chirps there scored at most 0.14
+(the threshold is 0.12), all frames that were read at least 0.46. So one that scores twice
+the threshold is taken for a device that had not heard the frame, and holds the
+channel. Any other chirp may be another station's, also one
 that starts during this link's transmission, and holds the channel. So does a
 control frame that the receiver has found to be longer than this link's own: it
 is taken for another station's, though it can also be this link's, damaged.
@@ -299,7 +307,8 @@ is due first and decodes it in vain. A frame of 12 is read before the receiver
 for 14 is due, so that one only looks for chirps.
 
 - **Memory:** the link's own contexts grow from 3.4 to 6.6 MB, and the program's
-  peak from about 26 to 30 MB.
+  peak from about 26 to 30 MB. (Since then each receiver keeps three seconds of
+  input, not two: 0.2 MB more per receiver and microphone.)
 - **Held on the four slow cores:** at most 16% of real time for one format and
   34% for both (Moto).
 - **Simulated room with 24 strong echoes:** a receiver tries most early echoes
@@ -400,6 +409,12 @@ worker, as their own documents say. The engine's message memory is
 `max_message_bytes * (1 + outbound + mailbox)` plus 16,832 bytes, allocated
 twice (docs/SESSION_MESSAGES.md); the link's own share is its command and
 mailbox buffers, each `max_message_bytes`. The total has not been measured.
+
+Captured audio waits in each receiver while a service call runs. There is room for
+three seconds, the engine's turn latency. If one call takes longer than that, the sound
+that did not fit is lost and counted in `receiver_overflows`. More room would do harm: a
+turn offered longer ago than the turn latency may have been taken back, and answering it
+could cover the peer's next sound.
 
 ## Tests
 

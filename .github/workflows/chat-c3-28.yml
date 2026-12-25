@@ -2,7 +2,7 @@
 #
 # The chat envelope oracle, the Kotlin chatkit `gradlew check` (with the JVM-17 consumer compile
 # check) and the Android app's unit tests and debug build run in linux-gates.yml on every pull
-# request. This workflow keeps what that one does not cover: a pinned Swift 6.0 compatibility
+# request that changes more than documents. This workflow keeps what that one does not cover: a pinned Swift 6.0 compatibility
 # lane and the macOS chat suites.
 name: chat-c3-28
 
