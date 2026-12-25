@@ -813,6 +813,10 @@ bool session_transfer_settled(const cyrinx_session_engine_t *session) {
     return session->msg.settled_at != 0 && session->msg.settled_at == session->now && !session->msg.ack_due;
 }
 
+bool session_transfer_judged(const cyrinx_session_engine_t *session) {
+    return session->msg.settled_at != 0 && session->msg.settled_at == session->now && !session->msg.rx_valid;
+}
+
 bool session_transfer_delivered(const cyrinx_session_engine_t *session) {
     return session->msg.delivered_at != 0 && session->msg.delivered_at == session->now;
 }

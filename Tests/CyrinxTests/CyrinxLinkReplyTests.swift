@@ -58,4 +58,24 @@ struct CyrinxLinkReplyTests {
         #expect(waits[2] < waits[0] && waits[2] < waits[1], "\(waits)")
         #expect(waits[0] < 24_000, "\(waits)")
     }
+
+    /// Each application sends a greeting as soon as it is connected, and one of them a picture once its greeting
+    /// is confirmed.
+    @Test(
+        "A picture sent just after a greeting was confirmed goes out in that turn", arguments: [0, 1],
+        [0.05, 0.18])
+    func afterAGreeting(sender: Int, delay: Double) throws {
+        let pair = try connected()
+        let own = sender == 0 ? pair.a : pair.b
+        pair.a.send(Array(repeating: 1, count: 90))
+        pair.b.send(Array(repeating: 2, count: 90))
+        try #require(pair.run(seconds: 30) { ended(own, CYRINX_LINK_DIRECTION_OUTBOUND) == 1 })
+        let confirmed = pair.position
+        pair.run(seconds: delay) { false }
+        own.send((0..<2_500).map { UInt8(truncatingIfNeeded: $0) })
+        try #require(pair.run(seconds: 30) { ended(own, CYRINX_LINK_DIRECTION_OUTBOUND) == 2 })
+        let since = pair.sounds.filter { $0.from >= confirmed }
+        let data = try #require(since.firstIndex { $0.to - $0.from > 57_600 })
+        #expect(since[...data].allSatisfy { $0.end == sender }, "\(since)")
+    }
 }
