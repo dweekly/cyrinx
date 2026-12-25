@@ -13,7 +13,7 @@ short text each way, with both confirmed, within 90 seconds in 15 of 20 tries. T
 set by hand, managed it in 8 of 10. A confirmation typically came about 70 seconds after the start.
 
 Those tests used long control sounds of about 4 seconds. Since 2026-12-24 the default is a much shorter sound.
-With it, two still phones in one quiet garage swapped texts [in about 12 seconds](#how-long-a-message-takes),
+With it, two still phones in one garage swapped texts [in about 10.5 seconds](#how-long-a-message-takes),
 in 6 of 6 tries at about half volume. No Mac has exchanged messages with the short sound yet.
 
 ## Will it do what you need?
@@ -29,10 +29,9 @@ A Mac can talk to an Android phone, and two Android phones can talk to each othe
 but have never been tried with real sound. You do not choose signal formats: the library does. If you copied
 `SoundLink.swift` from an earlier version of this guide, the library replaces it.
 
-**It is not instant.** Two still phones in one garage needed about 12 seconds from the start until both first
-texts were confirmed. In separate conversations, a text took about 3 seconds. The sample chat app needed 13 to 18
-seconds for a picture of at most 5,361 bytes. In simulation, a message of 10,000 bytes takes about 7 seconds from
-a Mac and 21 from a phone. Other rooms may be slower, so let people see that your app is still trying.
+**It is not instant.** Two still phones in one garage needed about 10.5 seconds from the start until both first
+texts were confirmed. After that a text took about 3 seconds, and 5,000 bytes about 12. In simulation, a message of 10,000 bytes
+takes about 7 seconds from a Mac and 21 from a phone. Other rooms may be slower, so let people see that your app is still trying.
 [All the times](#how-long-a-message-takes) are further down.
 
 ## Before you ship it
@@ -277,24 +276,30 @@ you let go of keeps the microphone and the speaker.
 ## How long a message takes
 
 In a conversation between two phones, a short text took about 3 seconds. This was
-[measured with real sound](research/garage-short-sounds-2026-12-24.md) on 2026-12-24, between two phones lying
-still in one quiet garage, with 40-byte texts:
+[measured with real sound](research/garage-quick-turns-2026-12-25.md) on 2026-12-25, between two phones lying
+still in one garage, at full volume:
 
-| Median (range), in seconds | Measured |
-|---|---|
-| From starting the second phone until a text each way is confirmed, about half volume, 6 starts | 12.4 (10.9 to 15.7) |
-| A text in a conversation under way, from sending to confirmed, full volume, 36 texts in separate runs | 3.0 (2.9 to 3.5) for the phone that opened the connection, 2.7 (2.6 to 2.9) for the other |
+| Measured, median (range), in seconds from sending to confirmed | The phone that opened the connection | The other phone |
+|---|---|---|
+| 40 bytes | 3.0 (2.9 to 3.0), 18 texts | 2.6 (2.6 to 2.7), 18 texts |
+| 700 bytes | 4.9 (4.9 to 4.9), 4 messages | 4.0 (4.0 to 5.5), 8 messages |
+| 5,000 bytes | 12.1 (12.1 to 12.7), 4 messages | 11.3 (11.2 to 12.4), 4 messages |
 
-Every start and every text in the table succeeded, but a failure that happens once in twenty tries could have been
-missed. Starts can also take much longer than these six did: with an earlier build the same day,
-[the slowest of 12](LIVE_LINK.md#what-has-and-has-not-been-shown) took 51 seconds, because both phones had begun to
-greet at the same moment. In the conversations each text was sent 3 seconds after the other phone's text arrived. The phones ran the
-[live link](LIVE_LINK.md) below the library, not `SoundMessenger` itself, and listened for phones only, where the
-library listens for Macs too. What that difference does to the times was not measured. Nobody has tried the short
-sound in another room or with moving devices, or exchanged messages with a Mac using it. An earlier version of the
-sound was played between a Mac and phones, and the recordings were decoded afterwards.
+From starting the second phone until a text each way was confirmed took 10.5 seconds (8.8 to 12.7, 6 starts).
 
-On 2026-12-25 the sample chat app, which also runs on the live link, was tried in six runs between the
+These are messages sent while nothing else was being sent. With another message under way, 300 or 700 bytes took 4.7
+to 10.6 seconds. The figures come from two builds of that day, both a little older than the current code.
+
+All 176 messages of the trial were confirmed and none was sent twice, but a failure that happens once in twenty tries
+could have been missed for the longer ones. Starts can also take much longer than these six did: with an earlier
+build, [the slowest of 12](LIVE_LINK.md#what-has-and-has-not-been-shown) took 51 seconds, because both phones had begun
+to greet at the same moment. The phones ran the [live link](LIVE_LINK.md) below the library, not `SoundMessenger`
+itself, and listened for phones only, where the library listens for Macs too. What that difference does to the times
+was not measured. Nobody has tried the short control sound in another room or with moving devices, or exchanged
+messages with a Mac using it. An earlier version of the sound was played between a Mac and phones, and the recordings
+were decoded afterwards.
+
+Before those speedups, the sample chat app, which also runs on the live link, was tried in six runs between the
 same two phones in a garage, at full volume and with nobody handling them. The distance and the background noise
 were not recorded. In each, one phone sent a text, a made-up contact card and a
 small picture, each as soon as the one before was confirmed. Each phone was the sender three times. All 18 messages
@@ -312,8 +317,9 @@ were not recorded, only the limit they had to fit. The sizes of the text and the
 chat app adds to each message; a picture needs 95 more than its own size. "Seen" compares two phones' clocks, matched
 to within 0.08 seconds.
 
-Cards and pictures took longer whenever the other phone had opened the connection. The reason was not measured. It is
-probably that the two phones take turns, and the one that opened the connection hands them out. Nobody has tried this with phones in the hand, in a noisy
+Cards and pictures took longer whenever the other phone had opened the connection, probably because that
+phone hands out the turns. Since then a phone sends at once when the channel is quiet, whichever opened the connection. The app has not been
+timed again. Nobody has tried this with phones in the hand, in a noisy
 room, with a larger picture, or with a Mac.
 
 Larger messages, and a Mac at one end, have only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
@@ -333,8 +339,7 @@ Connecting took under 13 seconds in 167 of those 180 runs. The longest took 35.
 **Keep short messages short.** A message of up to 238 bytes, counting anything your app adds, travels in one sound
 of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
 sound of 1.4 seconds, and up to 1,488 bytes can take two. More than that takes sounds of about 4 seconds, each with up
-to 10,416 bytes from a Mac or 2,728 from a phone, and the last part can go in short ones. The 1.4-second sound has not been tried between real phones in a
-conversation yet.
+to 10,416 bytes from a Mac or 2,728 from a phone, and the last part can go in short ones.
 
 **Why is this slower than the headline speed?** The 65.9 kbps benchmark is a phone resting on the laptop, sending
 one way without a pause for replies. The simulated picture above moves at about 4 kbps from a phone and 11 kbps from
@@ -351,7 +356,7 @@ This is a different simulation, with a little echo and noise, so its times will 
 The time it prints counts from the start, so it includes connecting, and 6 seconds of waiting at the end.
 
 **Update both devices.** Until 2026-12-24 every "your turn" and "got it" was a sound of about 4 seconds, and the
-two phones needed 57.8 seconds (53.2 to 64.3) instead of 12.4 to connect and swap texts. An app on the
+two phones needed 57.8 seconds (53.2 to 64.3) instead of 12.4 in the same trial to connect and swap texts. An app on the
 old default and one on the new do not hear each other's control sounds, so they cannot connect. [The live link
 page](LIVE_LINK.md#bearer-mapping-and-airtime) explains the two sounds and how to choose the old one, which
 `SoundMessenger` does not offer.
