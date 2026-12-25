@@ -99,7 +99,7 @@ Two things that catch people out:
 
 Newer code on `main`, all experimental and not in 2.0:
 
-- [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including six
+- [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including eight
   for devices apart on a desk.
 - [Streaming on a Mac](docs/APPLE_AUDIO.md) and [on Android](docs/ANDROID_AUDIO.md): sending and
   listening continuously. Android runs the same C code as the Mac. (The Android test app also keeps an
