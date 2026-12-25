@@ -46,7 +46,7 @@ class ChatPictureTest {
 
     @Test
     fun oneTurnOfAPhoneAndOfAMacHoldExactlyThePlannedParts() {
-        for ((data, segments) in listOf(10_817 to 44, 20_737 to 84)) {
+        for ((data, segments) in listOf(10_817 to 44, 10_321 to 42, 20_737 to 84, 31_153 to 126)) {
             val content = ChatContent.PicturePart(part(total = 65_536, data = ByteArray(data)))
             assertEquals(segments * 248, ChatEnvelopeCodec.encode(envelope(content)).size)
         }

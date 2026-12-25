@@ -197,11 +197,149 @@ class ChatPictureExchangeTest {
         a.exchange.resume(a.exchange.rows[0].id)
         while (a.turn(b)) Unit
         assertEquals(ChatPictureExchange.Row.State.Received, b.state())
-        // An answer is given up; the sender's question brings it again.
+        // An answer is sent again, in case it was lost too.
         assertNotNull(b.exchange.nextMessage(false, 0))
         assertFalse(b.exchange.accepted("n1"))
         b.exchange.eventsLost()
+        assertTrue(b.turn(a))
+        assertEquals(sending(ChatPictureSender.State.CONFIRMED), a.state())
+    }
+
+    @Test
+    fun anAnswerOutlivesTheConnectionButOnlyForItsDevice() {
+        for (lost in listOf("waiting", "on its way", "failed", "not decoded yet")) {
+            val a = Side("aaaaaaaa").apply { exchange.connected("bbbbbbbb") }
+            val b = Side("bbbbbbbb").apply { exchange.connected("aaaaaaaa") }
+            assertTrue(a.exchange.send(picture(), b.id, ChatPictureExchange.Place(0)))
+            if (lost == "not decoded yet") {
+                var whole: ChatPictureReceiver.Assembled? = null
+                while (whole == null) {
+                    val next = a.exchange.nextMessage(false, 0)!!
+                    assertFalse(a.exchange.accepted("m"))
+                    b.exchange.received(next.content, a.id, ChatPictureExchange.Place(0))
+                    assertTrue(a.exchange.ended("m", true))
+                    whole = b.exchange.nextUndecoded()
+                }
+                b.exchange.disconnected()
+                b.exchange.decoded(whole, true)
+            } else {
+                while (a.turn(b)) Unit
+                if (lost != "waiting") {
+                    assertNotNull(b.exchange.nextMessage(false, 0))
+                    assertFalse(b.exchange.accepted("n1"))
+                }
+                if (lost == "failed") assertTrue(b.exchange.ended("n1", false))
+                b.exchange.disconnected()
+            }
+            a.exchange.disconnected()
+            assertFalse(b.exchange.isActive)
+            b.exchange.connected("cccccccc")
+            assertFalse(b.exchange.isActive)
+            assertNull(b.exchange.nextMessage(false, 0))
+            a.exchange.connected(b.id)
+            b.exchange.connected(a.id)
+            assertTrue(b.turn(a))
+            assertEquals(lost, sending(ChatPictureSender.State.CONFIRMED), a.state())
+            assertFalse(b.exchange.isActive)
+        }
+    }
+
+    @Test
+    fun theWordOnAnUnfinishedPictureIsNotRepeated() {
+        for (ending in listOf("failed", "events lost", "disconnected", "never sent", "waiting", "turned away")) {
+            val a = Side("aaaaaaaa").apply { exchange.connected("bbbbbbbb") }
+            val b = Side("bbbbbbbb").apply { exchange.connected("aaaaaaaa") }
+            assertTrue(a.exchange.send(picture(), b.id, ChatPictureExchange.Place(0)))
+            // The first part arrives, its receipt does not: the person tries again, and b says how much it holds.
+            val first = a.exchange.nextMessage(false, 0)!!
+            assertFalse(a.exchange.accepted("m"))
+            b.exchange.received(first.content, a.id, ChatPictureExchange.Place(0))
+            assertTrue(a.exchange.ended("m", false))
+            a.exchange.resume(a.exchange.rows[0].id)
+            assertTrue(a.turn(b))
+            if (ending == "turned away") {
+                assertNotNull(b.exchange.nextMessage(false, 0))
+            } else if (ending != "never sent" && ending != "waiting") {
+                val answer = b.exchange.nextMessage(false, 0)!!
+                assertFalse(b.exchange.accepted("n"))
+                a.exchange.received(answer.content, b.id, ChatPictureExchange.Place(0))
+            }
+            assertTrue(a.turn(b))
+            assertEquals(2048, a.exchange.rows[0].length)
+            when (ending) {
+                "failed" -> assertTrue(b.exchange.ended("n", false))
+                "events lost" -> b.exchange.eventsLost()
+                "waiting" -> Unit
+                "turned away" -> b.exchange.turnedAway()
+                else -> b.exchange.disconnected()
+            }
+            b.exchange.connected(a.id)
+            assertNull(ending, b.exchange.nextMessage(false, 0))
+        }
+    }
+
+    @Test
+    fun aWaitingPictureGoesBetweenTheTriesOfAnAnswer() {
+        assertTrue(a.exchange.send(picture(1, padding = 0), b.id, ChatPictureExchange.Place(0)))
+        assertTrue(a.turn(b))
+        assertTrue(b.exchange.send(picture(2), a.id, ChatPictureExchange.Place(0)))
+        assertTrue(b.turn(a, delivered = false))
+        assertEquals(0, b.exchange.rows[1].length)
+        assertTrue(b.turn(a))
+        assertEquals(1024, b.exchange.rows[1].length)
+        assertEquals(sending(ChatPictureSender.State.AWAITING_CONFIRMATION), a.state())
+        assertTrue(b.turn(a))
+        assertEquals(sending(ChatPictureSender.State.CONFIRMED), a.state())
+    }
+
+    @Test
+    fun answersForDevicesThatAreGoneGiveWayFirst() {
+        fun arrives(id: Int, peer: String) {
+            val sender = ChatPictureSender(picture(id, padding = 0), 1024, b.id)
+            sender.connected(b.id)
+            b.exchange.received(ChatContent.PicturePart(sender.nextPart()!!), peer, ChatPictureExchange.Place(0))
+            b.exchange.nextUndecoded()?.let { b.exchange.decoded(it, true) }
+        }
+        arrives(1, a.id)
+        b.exchange.connected("cccccccc")
+        for (id in 0 until ChatPictureExchange.MAX_ANSWERS) arrives(id, "cccccccc")
+        // Nor does one for a device that is not here push out any for the one that is.
+        arrives(2, a.id)
+        var answered = 0
+        while (true) {
+            val next = b.exchange.nextMessage(false, 0) ?: break
+            assertEquals("cccccccc", next.peerIdHex)
+            assertFalse(b.exchange.accepted("$answered"))
+            assertTrue(b.exchange.ended("$answered", true))
+            answered += 1
+        }
+        assertEquals(ChatPictureExchange.MAX_ANSWERS, answered)
+        b.exchange.connected(a.id)
         assertFalse(b.exchange.isActive)
+    }
+
+    @Test
+    fun aFinalWordCountsJustAfterTheConnection() {
+        assertTrue(a.exchange.send(picture(), b.id, ChatPictureExchange.Place(0)))
+        while (a.turn(b)) Unit
+        a.exchange.disconnected()
+        assertTrue(b.turn(a))
+        assertEquals(sending(ChatPictureSender.State.CONFIRMED), a.state())
+    }
+
+    @Test
+    fun anAnswerThatNeverGetsThroughIsGivenUp() {
+        assertTrue(a.exchange.send(picture(), b.id, ChatPictureExchange.Place(0)))
+        while (a.turn(b)) Unit
+        var tries = 0
+        while (b.turn(a, delivered = false)) {
+            tries += 1
+            if (tries != 5) continue
+            // The question brings the same answer, which does not start its count again.
+            a.nowMs = ChatPictureExchange.CONFIRMATION_TIMEOUT_MS
+            assertTrue(a.turn(b))
+        }
+        assertEquals(ChatPictureExchange.MAX_REFUSALS, tries)
     }
 
     @Test
