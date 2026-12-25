@@ -68,6 +68,12 @@ int cyrinx_test_echo_solves(const cyrinx_profile_v2_t *profile, const float *sam
     return report.solves;
 }
 
+void *cyrinx_test_stream_rx_add_copies(cyrinx_stream_rx_t *rx) {
+    cyrinx_combine_store *store = malloc(sizeof *store);
+    cyrinx_internal_stream_rx_set_store(rx, store);
+    return store;
+}
+
 static bool count_cut(void *context, uint64_t start, bool located, uint64_t *out_resume) {
     (void)start;
     (void)located;

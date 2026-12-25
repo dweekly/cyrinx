@@ -475,6 +475,7 @@ extension CyrinxStreamRXShapesTests {
         var end: Int
         var blocksOk: UInt32
         var payload: [UInt8]
+        var validity: [UInt8]
         /// Samples pushed when it was reported.
         var at: Int
     }
@@ -499,7 +500,7 @@ extension CyrinxStreamRXShapesTests {
             let drained = cyrinx_stream_rx_drain(rx, &event, &payload, payload.count, &mask, mask.count)
             #expect(drained == CYRINX_STATUS_OK || drained == CYRINX_STATUS_ERR_NOT_FOUND)
             guard drained == CYRINX_STATUS_OK else { break }
-            #expect(mask.reduce(0) { $0 + UInt32($1) } == event.blocks_ok)
+            #expect(mask.count { $0 != 0 } == Int(event.blocks_ok))
             guard event.kind == CYRINX_STREAM_RX_EVENT_FRAME else {
                 gapsAfter.append(frames.count)
                 continue
@@ -508,7 +509,8 @@ extension CyrinxStreamRXShapesTests {
                 Heard(
                     profile: event.profile_id, start: Int(event.frame_start_sample),
                     end: Int(event.frame_end_sample), blocksOk: event.blocks_ok,
-                    payload: Array(payload.prefix(Int(event.payload_bytes))), at: at))
+                    payload: Array(payload.prefix(Int(event.payload_bytes))),
+                    validity: Array(mask.prefix(Int(event.payload_bytes) / 256)), at: at))
         }
     }
 
@@ -516,7 +518,7 @@ extension CyrinxStreamRXShapesTests {
     /// awaited.
     static func listen(
         _ profiles: [cyrinx_profile_v2_t], _ air: [Float], second: [Float]? = nil, gapAt: Int? = nil,
-        chunk: Int = 480, follow: UInt32 = 0
+        chunk: Int = 480, follow: UInt32 = 0, addCopies: Bool = false
     ) throws -> Listened {
         let channels = second == nil ? 1 : 2
         let heard = second.map { zip(air, $0).flatMap { [$0, $1] } } ?? air
@@ -530,8 +532,10 @@ extension CyrinxStreamRXShapesTests {
         let cuts = UnsafeMutablePointer<UInt32>.allocate(capacity: 1)
         cuts.initialize(to: 0)
         cyrinx_test_stream_rx_count_cuts(rx, cuts)
+        let store = addCopies ? cyrinx_test_stream_rx_add_copies(rx) : nil
         defer {
             cyrinx_stream_rx_destroy(rx)
+            free(store)
             cuts.deallocate()
         }
         var frames: [Heard] = []
