@@ -455,8 +455,8 @@ not the picture's last, which limits a picture to 64 parts.
 **How much goes in one part.** The link sends up to four sound frames before the
 other device answers, and all four belong to one message. A part that fills a turn
 exactly wastes nothing: 10,817 bytes from a phone and 20,737 from a Mac. Small
-parts are slow. In simulation, 32,400 bytes from phone to phone took 116 seconds as
-three parts and 283 as twelve. Half a turn from a phone, two of its frames, holds
+parts are slow. In simulation, 32,400 bytes from phone to phone took 61 seconds as
+three parts and 87 as twelve. Half a turn from a phone, two of its frames, holds
 5,361 bytes: that is the sample's "small" picture.
 
 **The receiver puts parts together** by sender and `pictureId`, and:

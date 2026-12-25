@@ -29,7 +29,7 @@ struct BenchPathTests {
         pair.startPaced(ports)  // the adapters pump on their own
         let pathA = dir.appendingPathComponent("a.json").path
         let pathB = dir.appendingPathComponent("b.json").path
-        // Each end lingers past one turn (about 39 s simulated, so about 4 s here) so it can
+        // Each end lingers past one turn (about 27 s simulated, so about 3 s here) so it can
         // acknowledge the peer's message before it stops (issue #205).
         let driverA = LiveChatBenchDriver(
             model: modelA, client: clientA,
