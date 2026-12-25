@@ -231,7 +231,32 @@ random moments, with today's receiver and the second attempt.
 
 Nothing was lost, because the link repeats what the noise covered, but that takes time: with a burst about every 7
 seconds the photo took longer in 20 of 40 rooms and was faster in none. The loudness, lengths and rates are
-guesses, not recordings, and steady loud noise or music is a different and harder case.
+guesses, not recordings. Steady loud noise is harder ([next section](#steady-noise)); music was not tried.
+
+## Steady noise
+
+Added on 2026-12-25. `--noise DB` sets how far each room's own kind of noise (white, pink, speech-like, clicks or a
+fan) lies below a data frame of profile 14 at the other phone, between 2 and 20 kHz. Rooms 360 to 399, both phones
+still, one microphone, 4 texts and 2 longer messages at random moments, on main with #351.
+
+| Noise below the data frame | First exchange of texts | Texts confirmed | of them within 5 s | 600 bytes | 10,800 bytes sent | and confirmed |
+|---|---:|---:|---:|---:|---:|---:|
+| 10 dB | 39 of 40 | 153 of 160 | 146 | 38 of 40 | 38 | 38 of 40 |
+| 7.5 dB | 38 of 40 | 152 of 160 | 146 | 36 of 40 | 36 | 30 of 40 |
+| 5 dB | 38 of 40 | 152 of 160 | 140 | 24 of 40 | 24 | 22 of 40 |
+| 2.5 dB | 34 of 40 | 136 of 160 | 125 | 14 of 40 | 14 | 13 of 40 |
+| 0 dB | 31 of 40 | 124 of 160 | 107 | 13 of 40 | 13 | 8 of 40 |
+
+A conversation ends at the first message that takes over 2 minutes, and what it never came to counts as failed. So
+a photo often fails because the 600 bytes before it did. At 5 dB, 24 conversations got as far as the photo and 22
+confirmed it, and all 152 texts that were sent were confirmed.
+
+The kind of noise matters most, so these numbers hold for this mix of rooms only. At 5 dB the photo was confirmed
+in 13 of 13 rooms with speech-like noise, 2 of 2 rooms with clicks, 6 of 12 rooms with white noise, 1 of 4 rooms
+with pink noise and 0 of 9 rooms with a fan. Both rooms that failed at 10 dB had a fan, and so did seven that
+worked. A fan's noise is strongest at the low end, where the control sound is, which may be why.
+
+Profiles 11 and 12 were tried for the longer messages in 20 other rooms at 5 dB, and got no more photos through.
 
 ## Limits
 

@@ -1875,7 +1875,13 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
     const uint32_t content = message                     ? content_of(p + 4, len)
                              : link->rx_validity[0] != 0 ? content_of(p, BLOCK_BYTES)
                                                          : 0;
-    if (own_frame(link, content, ev->frame_start_sample, ev->frame_end_sample)) {
+    /* Without the first block, a later one still says who sent it. */
+    bool peers = false;
+    for (uint32_t i = 0; content == 0 && i < ev->blocks_total && i < link->bulk[r].blocks; i++) {
+        peers = peers || (link->rx_validity[i] != 0 &&
+                          session_transfer_from_peer(link->engine, p + (size_t)i * BLOCK_BYTES));
+    }
+    if (!peers && own_frame(link, content, ev->frame_start_sample, ev->frame_end_sample)) {
         link->stats.self_frames_gated++;
         return;
     }
@@ -2317,18 +2323,20 @@ static void sense_carrier(cyrinx_link_t *link) {
     uint64_t first = control ? control_chirp : NO_END, last = control ? control_chirp : 0;
     for (uint32_t r = 0; r < link->bulk_count; r++) {
         uint64_t chirp = 0;
-        if (!cyrinx_internal_stream_rx_candidate(link->bulk[r].rx, &chirp) ||
-            surely_in_heard_control(link, chirp) || own_bulk_chirp(link, chirp) ||
-            (chirp >= control_chirp && chirp < own_end) ||
-            (link->bulk_count > 1 && known_chirp(link, r, chirp))) {
-            continue;
-        }
-        bulk = true;
-        first = chirp < first ? chirp : first;
-        last = chirp > last ? chirp : last;
-        if (link->crx == NULL || pos >= chirp + link->control_max_samples + CONTROL_REPORT_DELAY) {
-            settled = true;
-            end = chirp + awaited_bulk > end ? chirp + awaited_bulk : end;
+        /* Every one the receiver knows of: a real frame may have begun behind a false start. */
+        for (uint32_t i = 0; cyrinx_internal_stream_rx_candidate(link->bulk[r].rx, i, &chirp); i++) {
+            if (surely_in_heard_control(link, chirp) || own_bulk_chirp(link, chirp) ||
+                (chirp >= control_chirp && chirp < own_end) ||
+                (link->bulk_count > 1 && known_chirp(link, r, chirp))) {
+                continue;
+            }
+            bulk = true;
+            first = chirp < first ? chirp : first;
+            last = chirp > last ? chirp : last;
+            if (link->crx == NULL || pos >= chirp + link->control_max_samples + CONTROL_REPORT_DELAY) {
+                settled = true;
+                end = chirp + awaited_bulk > end ? chirp + awaited_bulk : end;
+            }
         }
     }
     unsure = unsure && !bulk;

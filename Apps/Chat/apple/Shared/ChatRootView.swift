@@ -21,11 +21,16 @@ struct ChatRootView: View {
     @State private var session: ChatAppSession?
     @State private var showDiagnostics = false
     @State private var composerText = ""
+    /// The session is saying goodbye, which takes a second or two as a rule.
+    @State private var isEnding = false
+    /// Goes back to the start screen, where there is one (iOS).
+    private let onLeave: (() -> Void)?
 
-    /// The simulated session is created here, as before. A live session opens the Mac's audio
+    /// The simulated session is created here, as before. A live session opens the audio
     /// devices, and SwiftUI may run this initializer more than once, so it is created once, in
     /// `.task`, instead.
-    init(session: ChatAppSession? = nil) {
+    init(session: ChatAppSession? = nil, onLeave: (() -> Void)? = nil) {
+        self.onLeave = onLeave
         _session = State(initialValue: session ?? (ChatAppSession.liveRequested ? nil : ChatAppSession()))
     }
 
@@ -47,21 +52,30 @@ struct ChatRootView: View {
                     ConnectionBannerView(text: banner)
                 }
                 Group {
-                    if session.isLive && session.model.hasFailed && !isConversationActive(session) {
+                    if session.isLive && session.isOver && !isConversationActive(session) {
                         // The banner says why. No device can be connected to any more.
                         ContentUnavailableView {
                             Label("This session has ended", systemImage: "waveform.slash")
                         } actions: {
+                            #if os(iOS)
+                                if session.needsMicrophone,
+                                    let settings = URL(string: UIApplication.openSettingsURLString)
+                                {
+                                    Link("Open Settings", destination: settings)
+                                }
+                            #endif
                             Button("Start again") { startAgain(session) }
                                 .buttonStyle(.borderedProminent)
-                                .disabled(session.isBench)
+                                .disabled(session.isBench || isEnding)
                         }
                     } else if isConversationActive(session) {
-                        ConversationView(model: session.model, composerText: $composerText, isLive: session.isLive)
-                        if session.isLive && session.model.hasFailed {
+                        ConversationView(
+                            model: session.model, composerText: $composerText, isLive: session.isLive,
+                            isOver: session.isOver)
+                        if session.isLive && session.isOver {
                             Button("Start again") { startAgain(session) }
                                 .buttonStyle(.borderedProminent)
-                                .disabled(session.isBench)
+                                .disabled(session.isBench || isEnding)
                                 .padding(.bottom)
                         }
                     } else {
@@ -73,6 +87,21 @@ struct ChatRootView: View {
             }
             .navigationTitle("Cyrinx Chat")
             .toolbar {
+                #if os(iOS)
+                    if let onLeave {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(isEnding ? "Ending" : "End") {
+                                isEnding = true
+                                Task {
+                                    await session.stop()
+                                    isEnding = false
+                                    onLeave()
+                                }
+                            }
+                            .disabled(session.isBench || isEnding)
+                        }
+                    }
+                #endif
                 #if os(macOS)
                     if session.isLive {
                         ToolbarItem {
@@ -95,6 +124,9 @@ struct ChatRootView: View {
             .background(reconnectShortcut(session))
         }
         .task { session.start() }
+        #if os(iOS)
+            .onChange(of: session.isOver) { session.letScreenLock() }
+        #endif
     }
 
     private func isConversationActive(_ session: ChatAppSession) -> Bool {
@@ -140,9 +172,11 @@ struct ChatRootView: View {
 
     /// Live mode: ends this session; the placeholder's task then creates a new one.
     private func startAgain(_ session: ChatAppSession) {
-        guard !session.isBench else { return }
+        guard !session.isBench, !isEnding else { return }
+        isEnding = true
         Task {
             await session.stop()
+            isEnding = false
             if self.session === session { self.session = nil }  // not a newer one, after a second press
         }
     }

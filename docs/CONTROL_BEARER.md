@@ -247,11 +247,14 @@ class on and before the second attempt below was added, no wrong message accepte
 **A second attempt for a phone that moves fast.** The first attempt takes the
 channel from the training symbols and lets it change by one delay and one phase
 per symbol. At 10 cm/s each echo changes at its own rate, and by the last symbols
-little of that channel is left. When every class has failed, the receiver works the
-channel out anew for each data symbol. It uses that symbol's own pilots, and the
-delays at which the training symbols heard sound tell it how to fill in the
+little of that channel is left. When every class has failed, the receiver works
+the channel out anew for each data symbol. It uses that symbol's own pilots, and
+the delays at which the training symbols heard sound tell it how to fill in the
 carriers between them (a Wiener filter). Then it decides each enabled class once
-more. The frame itself did not change. Texts and other full slots read, in random
+more. With two microphones it does so on both together, and then on each alone,
+because a knock on one can spoil the sum. Sound is looked for from 8.3 ms before
+the located start, because the loudest path that sets the start can be an echo.
+The frame itself did not change. Texts and other full slots read, in random
 simulated rooms, through the streaming receiver with every class on, one
 microphone / two (SIMULATED, no wrong message accepted):
 
@@ -275,17 +278,22 @@ instead of 42 of 267 (SIMULATED, rows
 bytes and more did not gain, because the data sounds that carry them break first.
 
 It costs about 4 ms of processor time for each microphone, in a cloud container
-and on an M4 Mac (not timed on a phone), and only after a chirp whose frame could not be read. It
-does not help while a steady tone inside the band is as loud as the signal: of 40
-texts at 10 cm/s with a tone at 3 kHz, 23 were read with it and without (SIMULATED).
-A short frame is read later this way, because the receiver first waits for the
-longest class it tries: up to 0.5 s for a beacon with the text classes on. If the
-recording has a gap before that length has passed, there is no second attempt.
-A sound that starts within about 20 ms of the end of one read this way can be
-missed if the first sound's loudest path was an echo more than 10 ms late. The
-receiver has the same fault after a sound the first attempt reads (SIMULATED).
-How far a phone is taken to have moved by each symbol was measured on the
-simulator's own 10 cm/s movement, so the numbers may flatter it.
+and on an M4 Mac, about 6 ms on a Moto G and usually 3 to 6 ms on a Pixel 7a, and
+only after a chirp whose frame could not be read. With two microphones the extra
+decisions add up to about 4 ms more on the Mac. With sound arriving at its normal
+pace, the longest single processing call was 162 ms on the Moto and 143 ms on the
+Pixel, against 94 and 117 ms without a second attempt. That was before each
+microphone was also tried alone, with sounds made up like those of the tests and
+not played. It does not help while a steady tone inside the band is as loud as the
+signal: of 40 texts at 10 cm/s with a tone at 3 kHz, 23 were read with it and
+without (SIMULATED). A short frame is read later this way, because the receiver
+first waits for the longest class it tries: up to 0.5 s for a beacon with the text
+classes on. If the recording has a gap before that length has passed, there is no
+second attempt. A sound that starts within some 50 ms of the end of one read this
+way can be missed if the first sound's loudest path was an echo more than 10 ms
+late. The receiver has the same fault after a sound the first attempt reads
+(SIMULATED). How far a phone is taken to have moved by each symbol was measured on
+the simulator's own 10 cm/s movement, so the numbers may flatter it.
 
 **What was sent through air.** Beacons, capabilities and 140-byte texts, between
 two still phones in one quiet garage: 12 of 12 cold starts passed on 2026-12-24
