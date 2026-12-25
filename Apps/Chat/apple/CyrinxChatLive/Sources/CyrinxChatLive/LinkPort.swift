@@ -35,6 +35,11 @@ public protocol LinkPort: AnyObject {
     /// `cyrinx_link_snapshot`'s counters by name (captured_samples, rendered_samples,
     /// frames_received, transmissions, ...), for diagnostics; empty when unavailable.
     func counters() -> [String: UInt64]
+    /// Why this device's sound has stopped for good, in words for the person; nil while it goes on. Asked
+    /// after every `service`.
+    func audioProblem() -> String?
+    /// What the system granted when the audio started, in one line, for diagnostics.
+    var audioReport: String? { get }
     /// Stop the audio or channel and destroy the link. Called once, after the link stopped or a
     /// stop timed out. No other call follows.
     func shutdown()
@@ -42,6 +47,8 @@ public protocol LinkPort: AnyObject {
 
 extension LinkPort {
     public func counters() -> [String: UInt64] { [:] }
+    public func audioProblem() -> String? { nil }
+    public var audioReport: String? { nil }
 }
 
 public enum LinkSendResult: Equatable, Sendable {

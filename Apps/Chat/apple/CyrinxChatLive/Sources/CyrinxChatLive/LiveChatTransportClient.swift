@@ -71,6 +71,9 @@ public struct LiveChatDiagnostics: Equatable, Sendable {
     public var startRequested = false
     /// Peers the link has reported and not lost.
     public var peersHeard = 0
+    /// `LinkPort.audioReport`, and what `LinkPort.audioProblem` ended the session with.
+    public var audioReport: String?
+    public var audioProblem: String?
 }
 
 /// `ChatTransportClient` over the C live link (`cyrinx_link.h`, through a `LinkPort`).
@@ -330,6 +333,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
             snapshot.localWireIdHex = localWireId.map { String(format: "%08x", $0) }
             snapshot.connectionPeerIdHex = connectionPeer.map { String(format: "%08x", $0) }
             snapshot.peersHeard = presentPeers.count
+            snapshot.audioReport = port.audioReport
             snapshot.outbound = outgoing.map { message in
                 var status = "queued"
                 var reason: String?
@@ -386,6 +390,12 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
                 emit(.clientFailed(reason: "The app fell behind and lost track of the connection."))
             }
             terminate(statusReason: "linkEventsLost", connectionReason: "linkEventsLost")
+        }
+        // Without sound the link's clock stands still, and no timeout of its own would ever end the session.
+        if let why = port.audioProblem(), !terminal {
+            diagnosticsState.audioProblem = why
+            emit(.clientFailed(reason: why))
+            terminate(statusReason: "audioStopped", connectionReason: "audioStopped")
         }
     }
 
@@ -634,7 +644,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         while clock.now < deadline {
             let done: Bool = lock.withLock {
                 guard !portShutDown else { return true }
-                guard started else { return true }
+                guard started, diagnosticsState.audioProblem == nil else { return true }
                 if clock.now >= goodbyeDeadline { goodbye = false }
                 if !goodbye { deadline = min(deadline, clock.now + stopTimeout) }
                 askLinkToEnd()

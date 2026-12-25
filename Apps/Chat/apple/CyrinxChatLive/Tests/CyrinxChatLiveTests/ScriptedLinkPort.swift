@@ -91,6 +91,8 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
     }
 
     func lifecycle() -> UInt32 { lifecycleValue }
+    var problem: String?
+    func audioProblem() -> String? { problem }
     func shutdown() { shutDownCount += 1 }
 }
 

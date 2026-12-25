@@ -70,6 +70,26 @@ struct LiveChatRobustnessTests {
         #expect(alone.disconnectCount == 0 && alone.stopCount == 1 && alone.shutDownCount == 1)
     }
 
+    @Test("sound that stopped for good ends the session at once, with the reason and without a goodbye")
+    func audioStopped() async throws {
+        let port = ScriptedLinkPort()
+        let client = try await connected(port)
+        let id = try await client.send(body: "on its way")
+        port.problem = "A call took over the sound."
+        let started = ContinuousClock.now
+        client.pumpOnce()
+        await client.stop()
+        // No waiting for a link whose clock stands still.
+        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(port.shutDownCount == 1)
+        let events = await allEvents(client)
+        #expect(events.contains(.clientFailed(reason: "A call took over the sound.")))
+        #expect(
+            events.contains(.messageStatusChanged(messageIdHex: id, status: .failed(reason: "audioStopped"))))
+        #expect(events.last == .connectionChanged(.disconnected(reason: "audioStopped")))
+        #expect(client.diagnostics().audioProblem == "A call took over the sound.")
+    }
+
     @Test("a cancel refused by a full command queue is retried after service")
     func cancelRetried() async throws {
         let port = ScriptedLinkPort()

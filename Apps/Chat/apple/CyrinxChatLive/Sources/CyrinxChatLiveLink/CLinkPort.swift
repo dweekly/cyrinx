@@ -17,7 +17,7 @@ public struct ChatLinkProfiles: Sendable, Equatable {
     }
 
     public static let mac = ChatLinkProfiles(tx: 12, rx: 14, secondRx: 12)
-    /// What the Android chat uses (`LiveLinkPort.kt`), for a simulated phone.
+    /// What an iPhone uses, and the Android chat (`LiveLinkPort.kt`).
     public static let phone = ChatLinkProfiles(tx: 14, rx: 12, secondRx: 14)
 }
 
@@ -28,6 +28,9 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
     public let link: OpaquePointer
     public let maxMessageBytes: Int
     private var beforeDestroy: (() -> Void)?
+    private var askAudio: (() -> String?)?
+    /// What the system granted when the audio started, in one line; nil where it does not say.
+    public internal(set) var audioReport: String?
     private var destroyed = false
     private var eventScratch = cyrinx_link_event_t()
 
@@ -66,6 +69,11 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
 
     /// Runs `action` in `shutdown()`, before the link is destroyed.
     func onShutdown(_ action: @escaping () -> Void) { beforeDestroy = action }
+
+    /// Asks `problem` for a reason to end whenever `audioProblem()` is called.
+    func watchAudio(_ problem: @escaping () -> String?) { askAudio = problem }
+
+    public func audioProblem() -> String? { askAudio?() }
 
     public func start() -> Bool { cyrinx_link_start(link, nil) == CYRINX_STATUS_OK }
 
@@ -154,7 +162,8 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
         return [
             "lifecycle": UInt64(s.lifecycle), "connection_state": UInt64(s.connection_state),
             "captured_samples": s.captured_samples, "rendered_samples": s.rendered_samples,
-            "frames_received": s.frames_received, "transmissions": s.transmissions,
+            "frames_received": s.frames_received, "control_received": s.control_received,
+            "transmissions": s.transmissions,
             "frames_unparsed": s.frames_unparsed, "fragments_damaged": s.fragments_damaged,
             "frames_ignored": s.frames_ignored, "self_frames_gated": s.self_frames_gated,
             "self_frames_by_id": s.self_frames_by_id, "carrier_deferrals": s.carrier_deferrals,
@@ -168,6 +177,7 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
         destroyed = true
         beforeDestroy?()
         beforeDestroy = nil
+        askAudio = nil
         cyrinx_link_destroy(link)
     }
 }
