@@ -511,8 +511,8 @@
       <tbody role="rowgroup">
         <tr role="row">
           <th role="rowheader" scope="row">Put the scene, date or place inside every recording in a room</th>
-          <td role="cell"><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a>, or Cyrinx in a good recording</strong></td>
-          <td role="cell">First if the recording is kept at 64 kbit/s or better: 16 bytes took 0.64 seconds of sound and ggwave’s 1.83, and it was read more often under speech or music. Third if you cannot choose the compression: nothing could be read after heavy speech compression</td>
+          <td role="cell"><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a>, or provisionally Cyrinx in a good recording</strong></td>
+          <td role="cell">Provisionally first for short labels if the recording is kept at 64 kbit/s or better: 16 bytes took 0.64 seconds of sound and ggwave’s 1.83, and in one garage it was read more often under speech or music. Third if you cannot choose the compression: nothing could be read after heavy speech compression</td>
         </tr>
         <tr role="row">
           <th role="rowheader" scope="row">Label a mixing desk by sending a code through each microphone</th>
@@ -547,10 +547,12 @@
     <strong>Only the last use has been shown working with Cyrinx.</strong> The
     rest are ideas. The ranks are our judgment, from two tests of our
     own. In simulation, we ran Cyrinx and five other packages through the same 24
-    made-up rooms. With real sound, two phones lying still in one garage played
+    made-up rooms, which came from Cyrinx’s own simulator. With real sound, two phones lying still in one garage played
     messages from Cyrinx, ggwave and aicodix modem to each other. Cyrinx did
     poorly there too: its largest message, 5,376 bytes in one sound, arrived whole
-    in 14 of 32 tries. For sound that
+    in 14 of 32 tries. The packages met different passages of speech and music, and
+    recordings were compressed on a computer afterwards, not by a phone’s own
+    recorder. For sound that
     people should not hear, for a web page or for a small chip, choose ggwave.
     <a href="https://github.com/dweekly/cyrinx/blob/main/docs/COMPARISON.md">See every rank, number and doubt</a>
   </p>
@@ -670,7 +672,7 @@
     small library, <code>SoundMessenger</code>, does this on a Mac and on Android.
     It is new and was tested in simulation only. With real sound, the parts below
     it linked a Mac with each of two Android phones on one desk, and the phones
-    with each other. Live sound on an iPhone has run only in Apple’s simulator.
+    with each other. The iPhone sound code has run only in Apple’s simulator, never on an iPhone.
   </p>
 
   <div class="integration-grid">

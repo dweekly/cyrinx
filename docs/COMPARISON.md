@@ -51,16 +51,22 @@ If you cannot choose how the recording is compressed:
 | 2 | aicodix modem | *Simulated:* 128 bytes, 1.09 s, 22 of 24 after MP3 at 64 and 11 after the speech setting. *Measured in the garage:* 32 and 9 of 32 |
 | 3 | Cyrinx | *Simulated:* 140 bytes, 1.15 s, 24 of 24 after MP3 at 64, but **0 of 24** after the speech setting. *Measured in the garage:* 32 and **0** of 32; with 16 bytes, also 32 and 0 |
 
-If you know that the recording is kept at 64 kbit/s or better:
+If you know that the recording is kept at 64 kbit/s or better, all three are good candidates for a label played in a
+quiet moment: *measured in the garage,* each was read in 31 or 32 of 32 tries after MP3 at 64. Cyrinx is our **provisional**
+first choice for short labels, for two reasons: its sound is shorter than ggwave's, and it was read more often when speech
+or music played at the same time.
 
-| Rank | Package | Why |
-|---|---|---|
-| 1 | Cyrinx | Short sounds, and the sturdiest when people talk or music plays over them. *Measured in the garage,* after MP3 at 64: 16 bytes in 0.64 s, read in 32 of 32 tries alone, and in 13 of 16 with speech or music about 10 dB louder than the label |
-| 2 | ggwave | As dependable alone, but longer: 1.83 s for 16 bytes. *Measured in the garage,* after MP3 at 64: 32 of 32 alone, and 7 of 16 under the louder speech or music. It has far more to start from |
-| 3 | aicodix modem | Not tried below 128 bytes, in 1.09 s. *Measured in the garage,* after MP3 at 64: 32 of 32 alone, and 3 of 16 under the louder speech or music |
+| *Measured in the garage,* after MP3 at 64 | Bytes | Sound | Alone | With equally loud speech or music | About 10 dB louder | About 20 dB louder |
+|---|---:|---:|---:|---:|---:|---:|
+| Cyrinx | 16 | 0.64 s | 32 of 32 | 16 of 16 | 13 | 7 |
+| ggwave, fast | 16 | 1.83 s | 32 of 32 | 15 of 16 | 7 | 1 |
+| Cyrinx | 140 | 1.15 s | 32 of 32 | 16 of 16 | 11 | 2 |
+| aicodix modem | 128 | 1.09 s | 32 of 32 | 10 of 16 | 3 | 0 |
 
-With the label about 20 dB quieter than the speech or music, none of them was dependable. So play a label in a pause if
-you can.
+Why only provisional: the packages met different passages of the speech and music, aicodix's sound reached the other phone 1
+to 10 dB weaker, and it was one garage with two still phones. ggwave has much more to start from.
+
+With speech or music 20 dB louder than the label none of them was dependable, so play a label in a pause if you can.
 
 Cyrinx has no ready-made labelling tool. The recordings were compressed on a computer afterwards. Nobody has tried a
 phone's own voice memo app, which also processes the sound.
@@ -71,7 +77,7 @@ A phone plays a different code into each microphone, and the desk names its chan
 
 | Rank | Package | Why |
 |---|---|---|
-| 1, shared | ggwave | *Simulated:* 16 bytes in 1.83 s, read in 24 of 24 rooms. *Measured in the garage:* 28 of 32, with all four misses at the loudest setting. Its page lists examples for phones, browsers and small chips to start from |
+| 1, shared | ggwave | *Simulated:* 16 bytes in 1.83 s, read in 24 of 24 rooms. *Measured in the garage:* 28 of 32 in its fast mode, with all four misses at the loudest setting, and 16 of 16 in its normal mode, 2.41 s. Its page lists examples for phones, browsers and small chips to start from |
 | 1, shared | Cyrinx | *Simulated:* 16 bytes in 0.64 s, also 24 of 24. *Measured in the garage:* 32 of 32, and sturdier than ggwave under speech or music. Quicker for each microphone, but with less to start from |
 | 3 | aicodix modem | Not tried below 128 bytes. There it was read in 22 of 24 simulated rooms, and in 32 of 32 tries in the garage |
 
@@ -97,12 +103,12 @@ A burst before the music holds all the settings of a sound, perhaps a few kiloby
 
 | Rank | Package | Why |
 |---|---|---|
-| 1, provisionally | Cyrinx | For settings of up to about 2,800 bytes in a good recording. *Simulated:* 2,816 bytes were read in 23 of 24 rooms after MP3 at 128 kbit/s. Larger pieces did worse: 5,376 bytes in 15, 12,032 bytes in 6. *Measured in the garage:* 2,816 bytes in 26 of 32 tries, and 5,376 bytes in none. **At MP3 64 none were read,** in either test |
-| 2 | aicodix modem | Smaller pieces but sturdier: *simulated,* 1,024 bytes were read in 11 of 24 rooms, and still in 11 after MP3 at 64. *Measured in the garage:* 16 of 32 for both, every time from one phone and never from the other |
+| 1, provisionally | Cyrinx | For settings of up to about 2,800 bytes in a good recording. *Simulated:* 2,816 bytes were read in 23 of 24 rooms after MP3 at 128 kbit/s. Larger pieces did worse: 5,376 bytes in 15, 12,032 bytes in 6. *Measured in the garage,* also after MP3 at 128: 2,816 bytes in 26 of 32 tries, and 5,376 bytes in none. **At MP3 64 none were read,** in either test |
+| 2 | aicodix modem | Smaller pieces but sturdier: *simulated,* 1,024 bytes were read in 11 of 24 rooms, and still in 11 after MP3 at 64. *Measured in the garage:* 16 of 32 without compression and after MP3 at 128 or 64, every time from one phone and never from the other |
 | 3 | Quiet | It *claims* 64 kbps by cable, which would suit this. We have not tested that mode |
 
 This is the weakest ranking here. Nobody has restored a synthesizer this way with any of them, and none was tried over a
-cable or on tape. We did not test the others at MP3 128. amodem was also made for cables, and *claims* up to 80 kbps.
+cable or on tape. In simulation we did not test the others at MP3 128. amodem was also made for cables, and *claims* up to 80 kbps.
 
 ### 5. Send text through an old lift's intercom or a walkie-talkie
 
@@ -184,6 +190,7 @@ are messages read whole, at the main microphone, over four loudness settings and
 | Cyrinx, short control sound | 16 | 0.64 s | 32 of 32 | 32 | 0 |
 | ggwave, fast | 16 | 1.83 s | 28 of 32 | 32 | 17 |
 | Cyrinx, short control sound | 140 | 1.15 s | 32 of 32 | 32 | 0 |
+| ggwave, normal | 16 | 2.41 s | 16 of 16 | 16 | 5 |
 | ggwave, fast | 140 | 9.26 s | 30 of 32 | 31 | 6 |
 | aicodix, QPSK 1/2 short | 128 | 1.09 s | 32 of 32 | 32 | 9 |
 | aicodix, QAM16 1/2 normal | 1,024 | 2.73 s | 16 of 32 | 16 | 0 |
@@ -191,7 +198,7 @@ are messages read whole, at the main microphone, over four loudness settings and
 | Cyrinx, profile 11 | 5,376 | 3.97 s | 14 of 32 | 0 | 0 |
 | aicodix, QAM1024 2/3 normal | 5,472 | 4.10 s | 0 of 16 | 0 | 0 |
 
-With speech or music playing over the message, from the same phone:
+With speech or music playing over the message, from the same phone, and **no compression**:
 
 | Package and setting | Bytes | As loud as the speech or music | About 10 dB quieter | About 20 dB quieter |
 |---|---:|---:|---:|---:|
