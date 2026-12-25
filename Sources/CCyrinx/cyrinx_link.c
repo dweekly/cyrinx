@@ -278,6 +278,7 @@ typedef struct pending_send {
 typedef struct bulk_rx {
     cyrinx_link_t *link; /* the owner, for the receiver's callback */
     cyrinx_stream_rx_t *rx;
+    cyrinx_combine_store *failed; /* blocks it could not read, to add up with their next copies */
     uint64_t frame_samples;
     uint64_t least_samples; /* the shortest frame it reads, SHORT_PROFILE included */
     uint32_t profile_id;
@@ -3000,6 +3001,9 @@ void cyrinx_link_destroy(cyrinx_link_t *link) {
             link_free(link, link->mailbox[i].data);
         }
     }
+    for (uint32_t r = 0; r < MAX_BULK_RX; r++) {
+        link_free(link, link->bulk[r].failed);
+    }
     link_free(link, link->mailbox);
     link_free(link, link->commands);
     link_free(link, link->command_storage);
@@ -3141,6 +3145,9 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     ALLOC(frame_buf, link->tx_payload_cap);
     ALLOC(rx_payload, link->rx_payload_cap);
     ALLOC(rx_validity, link->rx_blocks);
+    for (uint32_t r = 0; r < bulk_count; r++) {
+        ALLOC(bulk[r].failed, sizeof(cyrinx_combine_store));
+    }
     ALLOC(commands, (size_t)c->command_capacity * sizeof(command_t));
     ALLOC(command_storage, (size_t)c->command_capacity * c->max_message_bytes);
     ALLOC(events, (size_t)c->event_capacity * sizeof(cyrinx_link_event_t));
@@ -3273,6 +3280,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
             cyrinx_link_destroy(link);
             return st;
         }
+        cyrinx_internal_stream_rx_set_store(link->bulk[r].rx, link->bulk[r].failed);
         if (bulk_count > 1) {
             cyrinx_internal_stream_rx_pair(link->bulk[r].rx);
         }

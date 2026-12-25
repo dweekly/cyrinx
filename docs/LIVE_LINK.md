@@ -343,7 +343,8 @@ for 14 is due, so that one only looks for chirps.
 
 - **Memory:** the link's own contexts grow from 3.4 to 6.6 MB, and the program's
   peak from about 26 to 30 MB. (Since then each receiver keeps three seconds of
-  input, not two: 0.2 MB more per receiver and microphone.)
+  input, not two: 0.2 MB more per receiver and microphone, and 0.27 MB for the
+  [blocks it could not read](STREAM_RX.md#how-a-frame-is-found-and-decoded).)
 - **Held on the four slow cores:** at most 16% of real time for one format and
   34% for both (Moto).
 - **Simulated room with 24 strong echoes:** a receiver tries most early echoes

@@ -12,8 +12,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "Sources/CCyrinx"
-SOURCES = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_echo.c",
-           "cyrinx_fft.c", "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c")
+SOURCES = ("cyrinx_batch.c", "cyrinx_profiles.c", "cyrinx_sha256.c", "cyrinx_bulk.c", "cyrinx_bulk_combine.c",
+           "cyrinx_bulk_echo.c", "cyrinx_fft.c", "kissfft/kiss_fft.c", "kissfft/kiss_fftr.c")
 # (registered profile, channels). One microphone and two take different paths through the receiver, and
 # profile 8 is among the quickest to repeat a hundred times.
 CASES = ((8, 1), (8, 2))

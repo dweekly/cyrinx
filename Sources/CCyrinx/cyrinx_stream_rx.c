@@ -163,6 +163,7 @@ struct cyrinx_stream_rx {
     float *hist[2];
     cyrinx_stream_rx_event_t *events;
     uint8_t *event_payload;
+    cyrinx_combine_store *store; /* the caller's, or NULL */
     uint8_t *event_validity;
     uint8_t *last_payload;  /* payload of the frame delivered last */
     uint8_t *last_validity; /* its ordered validity mask */
@@ -694,8 +695,16 @@ cyrinx_abi_status_t cyrinx_stream_rx_reset(cyrinx_stream_rx_t *rx) {
         return CYRINX_STATUS_ERR_INVALID_ARGUMENT;
     }
     srx_reset_state(rx);
+    cyrinx_internal_stream_rx_set_store(rx, rx->store);
     rx->generation += 1;
     return CYRINX_STATUS_OK;
+}
+
+void cyrinx_internal_stream_rx_set_store(cyrinx_stream_rx_t *rx, cyrinx_combine_store *store) {
+    rx->store = store;
+    if (store != NULL) {
+        memset(store, 0, sizeof(*store));
+    }
 }
 
 void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags) {
@@ -1321,8 +1330,9 @@ static cyrinx_abi_status_t srx_run_decoder(cyrinx_stream_rx_t *rx, uint32_t inde
     result->struct_size = CYRINX_BATCH_RESULT_V1_SIZE;
     result->abi_version = CYRINX_BATCH_RESULT_ABI_VERSION;
     memset(validity, 0, shape->n_blocks);
-    cyrinx_abi_status_t status = cyrinx_batch_decode_v2(
-        &shape->profile, &input, payload, (size_t)shape->payload_bytes, validity, shape->n_blocks, result);
+    cyrinx_abi_status_t status = cyrinx_internal_batch_decode_combining(
+        &shape->profile, rx->store, start, &input, payload, (size_t)shape->payload_bytes, validity,
+        shape->n_blocks, result);
     if ((atomic_load_explicit(&rx->fault_flags, memory_order_relaxed) &
          CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE) != 0) {
         atomic_fetch_and_explicit(&rx->fault_flags, ~CYRINX_STREAM_RX_FAULT_DECODE_RESOURCE_ONCE,

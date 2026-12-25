@@ -212,6 +212,26 @@ and a quieter frame that starts inside a louder one tried in vain. When the
 audio itself stops after a frame, the second try waits until more arrives or a
 gap is declared.
 
+**Copies of a block.** A receiver can be given a store
+(`cyrinx_internal_stream_rx_set_store`; the live link does so). It then keeps
+what it heard of each block that fails its CRC, and adds it up with the next
+copy of the same block (`cyrinx_bulk_combine.c`). The link sends lost blocks
+again anyway, and fills a frame that has room to spare with copies of its
+blocks, so nothing changes on the air. The next copy is usually at another place
+in the frame, where the scrambler differs, and can be in a frame of another
+profile. The code is linear, so the scrambler's part can be taken out. Nothing
+tells the receiver which blocks are copies: it compares what it heard of
+them, and two copies agree over thousands of coded bits. The store holds 64
+blocks, 267 KB, and drops the oldest.
+
+What can go wrong: two blocks with nearly equal bytes, such as two of a run of
+zeros, can be taken for copies. Then their sum is usually unreadable, and after
+12 sounds it is started again. It can also read as the one of the two that was
+heard better. That is a block that was really sent, with its own header and
+CRC, but at the other one's place. So this is for callers that go by a block's
+header, as the session engine does. A sound that is found twice, for example by
+its echo, is not added to itself. A block that was read never changes.
+
 One valid block names the profile, so the profiles must be ones that cannot be
 read as each other: guard intervals at least 1,024 samples apart, or equal ones
 with a different modulation, code rate or number of symbols, all with the same
@@ -373,6 +393,9 @@ Five Swift Testing suites, all digital and deterministic:
   one; gaps; seeded mixtures of all these pushed in pieces of four sizes; and
   refusal of profiles that begin differently or could be mistaken for each
   other.
+- `CyrinxStreamRXCopiesTests`: noisy frames whose blocks come again in another
+  order, in one frame, or in a frame of another profile are read by adding up,
+  and hardly or not without it; different blocks, and a frame's echo, change nothing.
 - `CyrinxStreamRXSoakTests`: a 1,000-frame continuous replay (half back to
   back, half after up to 3,000 samples of silence) with no duplicate, missing or
   reordered delivery, exactly one allocation of the declared size for the whole

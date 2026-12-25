@@ -13,6 +13,7 @@
 #include <stdbool.h>
 
 #include "cyrinx/cyrinx_stream_rx.h"
+#include "cyrinx_bulk_internal.h"
 
 #define CYRINX_STREAM_RX_FAULT_ALLOCATE_IN_PUSH 1u
 #define CYRINX_STREAM_RX_FAULT_CORRELATE_IN_PUSH 2u
@@ -42,6 +43,12 @@ cyrinx_abi_status_t cyrinx_internal_stream_rx_create_shapes(const cyrinx_profile
                                                             const cyrinx_stream_rx_config_t *config,
                                                             const cyrinx_stream_rx_allocator_t *allocator,
                                                             cyrinx_stream_rx_t **out_rx);
+
+/* Keep the blocks that fail in `store`, and add them up with their later copies
+ * (cyrinx_internal_bulk_combine). The caller owns the store, which this empties. It must outlive the
+ * receiver, and serve no other. Without one, as after create, or with NULL, nothing is added up. Exclusive,
+ * like reset. */
+void cyrinx_internal_stream_rx_set_store(cyrinx_stream_rx_t *rx, cyrinx_combine_store *store);
 
 /* Set the fault flags read by the next producer calls. Exclusive, like reset. */
 void cyrinx_internal_stream_rx_set_faults(cyrinx_stream_rx_t *rx, uint32_t flags);
