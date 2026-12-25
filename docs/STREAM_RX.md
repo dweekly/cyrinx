@@ -172,9 +172,10 @@ frame off and start another, louder or quieter. What is decoded next depends
 on positions in the stream only: the decode that is due first goes first, and
 the search is held back to a fixed distance from it. Pushing the same audio in
 pieces of any size therefore gives the same events in the same order, as long
-as nothing overflows. Two rare cases are left, as in the receiver for one
-profile: a chirp exactly on the detection threshold, and a chirp so shortly
-before a gap that the last piece of audio is too short to be searched.
+as nothing overflows. One rare case is left, as in the receiver for one
+profile: a chirp exactly on the detection threshold. Audio is searched up to a
+gap: a frame that a gap cuts off right after its chirp cannot be read, but the
+live link has to keep silent while the rest of it is sent.
 
 A chirp just after a frame's own (within its preamble) is dropped as its echo
 if every block of that frame was valid. Two devices that send less than 0.17 s

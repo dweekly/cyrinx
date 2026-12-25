@@ -300,6 +300,34 @@ extension CyrinxStreamRXShapesTests {
         }
     }
 
+    /// A frame that a gap cuts off right after its chirp counts as one that was coming in, however little
+    /// follows the chirp. The link keeps silent for the rest of it.
+    @Test(arguments: [4_096, 4_200, 4_700, 5_200, 5_700, 6_200])
+    func aChirpJustBeforeAGapIsNoticed(_ heard: Int) throws {
+        let profiles = try [UInt32(17), 14].map { try #require(SRX.profile($0)) }
+        for chunk in [480, 700, 60_000] {
+            let (air, sent) = try Self.air(profiles, order: [1], silence: 0)
+            let listened = try Self.listen(profiles, air, gapAt: sent[0].start + heard, chunk: chunk)
+            #expect(listened.snapshot.frames_abandoned == 1, "in pieces of \(chunk)")
+        }
+    }
+
+    /// The same while a false start waits to be tried again with its echoes followed, which comes earlier
+    /// than the longer format would.
+    @Test func aChirpBeforeAGapIsNoticedBesideAFalseStart() throws {
+        let profiles = try [UInt32(17), 14].map { try #require(SRX.profile($0)) }
+        let (real, sent) = try Self.air(profiles, order: [1], silence: 0)
+        let (whole, first) = try Self.air(profiles, order: [0], silence: 0)
+        let start = first[0].start
+        var air = [Float](repeating: 0, count: 81_936) + real
+        for i in start..<(start + 4_096) { air[i] = whole[i] }
+        for follow in [UInt32(0), 1] {
+            let listened = try Self.listen(
+                profiles, air, gapAt: 81_936 + sent[0].start + 5_064, chunk: 960, follow: follow)
+            #expect(listened.snapshot.frames_abandoned == 2, "\(follow)")
+        }
+    }
+
     /// The link's audio waits while a frame is decoded, so a live receiver gives up on one that would take
     /// long: after 55 estimates of the channel, and at most the round that it is in.
     @Test func aLiveReceiverEndsAfterAFixedAmountOfWork() throws {

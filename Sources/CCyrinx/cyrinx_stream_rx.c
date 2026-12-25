@@ -969,8 +969,9 @@ static uint64_t srx_goes_on_needs(const cyrinx_stream_rx_t *rx, const srx_locate
 /* Whether the next thing to do with a frame is to see if the sound ended with the shape it was last tried
  * as, rather than to try the next one. */
 static int srx_asks_first(const cyrinx_stream_rx_t *rx, const srx_located *frame) {
-    return frame->unread != 0 && srx_goes_on_needs(rx, frame, &rx->shapes[frame->unread - 1]) <=
-                                     srx_window(rx, frame, frame->shape);
+    return frame->unread != 0 && !frame->quiet &&
+           srx_goes_on_needs(rx, frame, &rx->shapes[frame->unread - 1]) <=
+               srx_window(rx, frame, frame->shape);
 }
 
 /* Samples from its chirp on that the next thing to do with it needs. */
@@ -1776,7 +1777,10 @@ cyrinx_abi_status_t cyrinx_stream_rx_process(cyrinx_stream_rx_t *rx) {
         } else if (rx->state == CYRINX_STREAM_RX_STATE_SEARCHING) {
             const uint64_t at = rx->search_pos - rx->hist_start; /* the scan never falls behind */
             const uint64_t stop = next != NULL ? srx_due(rx, next) - SRX_SCAN_BEHIND : UINT64_MAX;
-            if (at < stop && rx->hist_len >= at + SRX_CHIRP_LEN - 1 + SRX_DETECT_MIN_LAGS) {
+            /* No more audio comes before a gap, so there every chirp that is whole is looked for: the live
+             * link keeps silent for the rest of its frame. */
+            const uint64_t fewest = at_gap ? 1 : SRX_DETECT_MIN_LAGS;
+            if (at < stop && rx->hist_len >= at + SRX_CHIRP_LEN - 1 + fewest) {
                 uint64_t lags = rx->hist_len - at - SRX_CHIRP_LEN + 1;
                 lags = lags < SRX_DETECT_LAGS ? lags : SRX_DETECT_LAGS;
                 srx_detect_block(rx, lags < stop - at ? lags : stop - at);
