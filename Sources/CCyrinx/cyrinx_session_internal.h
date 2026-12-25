@@ -82,6 +82,7 @@ typedef struct session_messages {
     uint32_t repair_from;                   /* where this round's choice began, for a plan replaced */
     bool short_sent;                        /* a short frame carried some of it (session_set_short_frame) */
     bool short_lost;                        /* and then something had to go again: no more of them */
+    uint64_t settled_at;                    /* tick at which a receipt or refusal last arrived */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
     bool loss_proven;                       /* reliable: every frame was decoded and a segment is missing */
     bool planned;                           /* the head's plan for this turn is made */
@@ -483,6 +484,8 @@ void session_set_short_frame(cyrinx_session_engine_t *session, uint32_t profile_
                              uint32_t blocks);
 /* The application has a message under way. */
 bool session_transfer_waits(const cyrinx_session_engine_t *session);
+/* An outcome of one arrived at this tick, and nothing is owed to the peer. */
+bool session_transfer_settled(const cyrinx_session_engine_t *session);
 bool session_transfer_queued(const cyrinx_session_engine_t *session);
 /* That, or a receipt is owed: the next turn should be a full one. */
 bool session_transfer_pending(const cyrinx_session_engine_t *session);

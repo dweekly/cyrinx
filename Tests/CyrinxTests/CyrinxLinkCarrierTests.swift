@@ -155,6 +155,50 @@ struct CyrinxLinkCarrierTests {
         #expect(try gap(chirpAfterMs: 60, faint: false) > quiet + 400, "a device that has not heard it")
     }
 
+    /// The silences between a sound of one end and an answer of the other, in ms.
+    static func answerDelays(_ pair: LinkVirtualChannel) -> [Int] {
+        struct Sound {
+            let end: Int
+            let from: Int
+            var to: Int
+        }
+        var sounds: [Sound] = []
+        for (end, samples) in [pair.a.rendered, pair.b.rendered].enumerated() {
+            var last = -48_000
+            for index in samples.indices where samples[index] != 0 {
+                if index > last + 4_800 { sounds.append(Sound(end: end, from: index, to: index)) }
+                sounds[sounds.count - 1].to = index
+                last = index
+            }
+        }
+        sounds.sort { $0.from < $1.from }
+        return zip(sounds, sounds.dropFirst()).filter { $0.end != $1.end }.map { ($1.from - $0.to) / 48 }
+    }
+
+    /// Sensed late, a sound was thought to last for longer than it did: up to 0.15 s here. An answer comes
+    /// 250 ms (the way of the sound) and 150 ms (the guard) after a sound, and a little more to read it.
+    @Test("Once a frame has been read, only the guard after it is left of the time it was given")
+    func aFrameThatWasReadHoldsNoLonger() throws {
+        var options = LinkVirtualChannel.Options()
+        (options.delay, options.selfDelay) = (12_000, 12_000)
+        let pair = try makeLinkPair(
+            seed: 3, options: options, configureA: ControlSound.byDefault.apply,
+            configureB: ControlSound.byDefault.apply)
+        pair.a.start()
+        pair.b.start()
+        try #require(pair.run(seconds: 30) { pair.a.isConnected && pair.b.isConnected })
+        for turn in 0..<12 {
+            let end = turn % 2 == 0 ? pair.a : pair.b
+            end.send([UInt8](repeating: 7, count: 30 + 12 * turn))
+            let confirmed = pair.run(seconds: 30) {
+                end.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count > turn / 2
+            }
+            #expect(confirmed)
+        }
+        let delays = Self.answerDelays(pair)
+        #expect(delays.count > 20 && delays.allSatisfy { $0 < 560 }, "\(delays)")
+    }
+
     /// So close together that the start cannot tell them apart, but the other one lasts longer.
     @Test("Nor is one that starts with this one and sends a longer message")
     func aLongerPeerIsNotTakenForTheEcho() throws {
