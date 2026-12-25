@@ -106,6 +106,7 @@ Each CI step and its local equivalent, from the repository root:
 | static | No writable global or `static` variable in the C core | `./scripts/check-shared-state.sh` (Linux) |
 | c-core | Batch replay: C (KISS FFT, and again under ASan/UBSan), Swift `BatchPHY`, Kotlin/JNI | `.venv/bin/python scripts/check-batch-replay.py --digital-only` |
 | c-core | Replay negative controls | `.venv/bin/python Tests/BatchReplay/check-mask-order.py`, `check-manifest-validation.py`, `check-negative-controls.py` (same directory) |
+| c-core | Every refused memory request is reported (ASan/UBSan) | `.venv/bin/python Tests/BatchReplay/check-memory-failures.py` |
 | c-core | C layout on four Android ABIs (NDK 27.2) | `.venv/bin/python scripts/check-abi-layout.py` |
 | android | Chat envelope oracle | `.venv/bin/python Apps/Chat/fixtures/tools/generate_golden.py --self-test` |
 | android | Chat Gradle | `cd Apps/Chat/android && ./gradlew --no-daemon check :app:testDebugUnitTest :app:assembleDebug` |
