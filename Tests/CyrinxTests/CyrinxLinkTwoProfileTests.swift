@@ -516,14 +516,17 @@ struct CyrinxLinkTwoProfileListenerTests {
 
     /// Heard in the garage: what a phone took for the start of a long frame was the end of its own last
     /// sound, just after the time in which it ignores that. It then kept quiet for the whole frame.
-    @Test("A false start is given up once the peer is heard to say something else")
-    func peerSpeaksAfterAFalseStart() throws {
+    /// Or the end of a greeting, and what the peer said came later than a short frame would have ended.
+    @Test(
+        "A false start is given up once the peer is heard to say something else",
+        arguments: [0.3, 1.4, 2.0])
+    func peerSpeaksAfterAFalseStart(later: Double) throws {
         func receiptSeconds(falseStart: Bool) throws -> Double {
             let pair = try makeLinkPair(seed: 81, configureA: compactPhone, configureB: compactPhone)
             try #require(exchange(pair, fromA: [1], fromB: [2]))
             pair.run(seconds: 2.5)  // clear of B's own last sound, which it ignores
             if falseStart { pair.injectIntoB = frame(14, seed: 7)[..<4096].map { $0 * 0.5 } }
-            pair.run(seconds: 0.3)
+            pair.run(seconds: later)
             let start = pair.position
             let before = pair.a.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).count
             pair.a.send([3])
