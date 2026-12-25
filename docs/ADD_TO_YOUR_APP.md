@@ -294,7 +294,8 @@ sound in another room or with moving devices, or exchanged messages with a Mac u
 sound was played between a Mac and phones, and the recordings were decoded afterwards.
 
 On 2026-12-25 the sample chat app, which also runs on the live link, was tried in six runs between the
-same two phones, lying still in the same quiet garage. In each, one phone sent a text, a made-up contact card and a
+same two phones in a garage, at full volume and with nobody handling them. The distance and the background noise
+were not recorded. In each, one phone sent a text, a made-up contact card and a
 small picture, each as soon as the one before was confirmed. Each phone was the sender three times. All 18 messages
 were confirmed ([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
 
@@ -308,10 +309,10 @@ were confirmed ([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-
 A picture counts as confirmed when the other app says that it has checked and opened it. The pictures' real sizes
 were not recorded, only the limit they had to fit. The sizes of the text and the card include the 34 bytes that the
 chat app adds to each message; a picture needs 95 more than its own size. "Seen" compares two phones' clocks, matched
-to within 0.07 seconds.
+to within 0.08 seconds.
 
-Cards and pictures took longer when the sender had not opened the connection. That is probably because it has to ask
-for a turn first, but that wait was not timed by itself. Nobody has tried this with phones in the hand, in a noisy
+Cards and pictures took longer whenever the other phone had opened the connection. The reason was not measured. It is
+probably that the two phones take turns, and the one that opened the connection hands them out. Nobody has tried this with phones in the hand, in a noisy
 room, with a larger picture, or with a Mac.
 
 Larger messages, and a Mac at one end, have only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter

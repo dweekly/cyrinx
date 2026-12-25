@@ -27,7 +27,7 @@ messages live with it yet. An experimental library, `SoundMessenger`, lets other
 send messages on a Mac and on Android ([MESSAGING.md](MESSAGING.md)), so far
 tested only in simulation. The chat apps use the same
 link. On 2026-12-25 the Android one sent a text, a contact card and a small
-picture between those two still phones in each of six runs, and all 18 messages
+picture between those two phones in each of six runs, and all 18 messages
 were confirmed ([times](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
 The Mac app has not been run over the air with the link's present protocol. Many of those steps still
 lack the evidence this plan asks for before calling them finished. The rule
@@ -128,7 +128,7 @@ in an open pull request is not counted, whatever tests it passes.
 | C3-29 | **MERGED, OFFLINE ONLY** | Apple simulator chat app merged in PR #73; it is not a live acoustic transport. |
 | C3-30 | **MERGED, OFFLINE ONLY** | Android simulator chat app merged in PR #74; it is not a JNI/live acoustic transport. |
 | C3-31 | **EARLY VERSION MERGED, BLOCKED ON C3-27** | The Mac and Android chat apps can run on the live link (PRs #169 and #175 to #179, [LIVE.md](../Apps/Chat/LIVE.md)). They compile the C code directly; the step asks for the packaged SDK, which does not exist. |
-| C3-32 | **PARTIAL** | A bench script for the chat apps merged in PR #179, with stricter scoring in #242. The merged Android app has had one small trial: six runs between two still phones on 2026-12-25, all 18 messages confirmed ([record](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)). No campaign with rules fixed beforehand, and none with the Mac app. |
+| C3-32 | **PARTIAL** | A bench script for the chat apps merged in PR #179, with stricter scoring in #242. The merged Android app has had one small trial: six runs between two phones in a garage on 2026-12-25, all 18 messages confirmed ([record](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)). No campaign with rules fixed beforehand, and none with the Mac app. |
 | C3-33 through C3-35 | **NOT STARTED** | No qualification harness, unfamiliar-room campaign or release candidate. |
 
 Research-spike status is maintained in [ROADMAP.md](../ROADMAP.md). In
