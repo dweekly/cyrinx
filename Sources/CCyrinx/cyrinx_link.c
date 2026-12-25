@@ -75,6 +75,10 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 #define DEFAULT_RECEIPT_TIMEOUT 20000u
 #define DEFAULT_REASSEMBLY_TIMEOUT 60000u
 #define DEFAULT_TURN_GUARD 500u
+/* Captured audio that waits while the worker is busy: a hard frame can take a slow phone seconds to
+ * decode, all within one service call. As much as the engine allows for between a frame's end and its
+ * delivery: a turn offered longer ago than that may have been taken back, so older sound is better lost. */
+#define INGRESS_SAMPLES (ENGINE_TURN_LATENCY / 1000u * CYRINX_LINK_SAMPLE_RATE)
 #define DEFAULT_RESPONDER_HOLDOFF 8000u
 #define DEFAULT_SELF_GATE_MARGIN 9600u
 #define DEFAULT_LEAD_IN 4800u
@@ -3081,6 +3085,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     rc.struct_size = CYRINX_STREAM_RX_CONFIG_V1_SIZE;
     rc.abi_version = CYRINX_STREAM_RX_CONFIG_ABI_VERSION;
     rc.channel_count = c->channel_count;
+    rc.ingress_capacity_frames = INGRESS_SAMPLES;
     if (bulk_count > 1) {
         /* A receiver that waits for the other takes in audio meanwhile, for up
          * to the difference between the two frame lengths. */
@@ -3115,6 +3120,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         cc.abi_version = CYRINX_CONTROL_RX_CONFIG_ABI_VERSION;
         cc.geometry_id = c->control_geometry;
         cc.channel_count = c->channel_count;
+        cc.ingress_capacity_frames = INGRESS_SAMPLES;
         cc.class_mask = (1u << CYRINX_CONTROL_CLASS_BEACON) | (1u << CYRINX_CONTROL_CLASS_CAPABILITY);
         if (text_samples > 0) {
             cc.class_mask |= CYRINX_CONTROL_CLASS_MASK_TEXT;
