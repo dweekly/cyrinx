@@ -278,12 +278,16 @@ instead of 42 of 267 (SIMULATED, rows
 bytes and more did not gain, because the data sounds that carry them break first.
 
 It costs about 4 ms of processor time for each microphone, in a cloud container
-and on an M4 Mac (not timed on a phone), and only after a chirp whose frame could
-not be read. With two microphones the extra decisions add up to about 4 ms more.
-It does not help while a steady tone inside the band is as loud as the signal: of
-40 texts at 10 cm/s with a tone at 3 kHz, 23 were read with it and without
-(SIMULATED). A short frame is read later this way, because the receiver first
-waits for the longest class it tries: up to 0.5 s for a beacon with the text
+and on an M4 Mac, about 6 ms on a Moto G and usually 3 to 6 ms on a Pixel 7a, and
+only after a chirp whose frame could not be read. With two microphones the extra
+decisions add up to about 4 ms more on the Mac. With sound arriving at its normal
+pace, the longest single processing call was 162 ms on the Moto and 143 ms on the
+Pixel, against 94 and 117 ms without a second attempt. That was before each
+microphone was also tried alone, with sounds made up like those of the tests and
+not played. It does not help while a steady tone inside the band is as loud as the
+signal: of 40 texts at 10 cm/s with a tone at 3 kHz, 23 were read with it and
+without (SIMULATED). A short frame is read later this way, because the receiver
+first waits for the longest class it tries: up to 0.5 s for a beacon with the text
 classes on. If the recording has a gap before that length has passed, there is no
 second attempt. A sound that starts within up to 40 ms of the end of one read this
 way can be missed if the first sound's loudest path was an echo more than 10 ms

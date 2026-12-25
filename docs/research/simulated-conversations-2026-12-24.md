@@ -231,7 +231,29 @@ random moments, with today's receiver and the second attempt.
 
 Nothing was lost, because the link repeats what the noise covered, but that takes time: with a burst about every 7
 seconds the photo took longer in 20 of 40 rooms and was faster in none. The loudness, lengths and rates are
-guesses, not recordings, and steady loud noise or music is a different and harder case.
+guesses, not recordings. Steady loud noise is harder ([next section](#steady-noise)); music was not tried.
+
+## Steady noise
+
+Added on 2026-12-25. `--noise DB` sets how far each room's own kind of noise (white, pink, speech-like, clicks or a
+fan) lies below a data frame of profile 14 at the other phone, between 2 and 20 kHz. Rooms 360 to 399, both phones
+still, one microphone, 4 texts and 2 longer messages at random moments, on main with #351.
+
+| Noise below the data frame | First exchange of texts | Texts confirmed | of them within 5 s | 600 bytes | 10,800 bytes |
+|---|---:|---:|---:|---:|---:|
+| 10 dB | 39 of 40 | 153 of 160 | 146 | 38 of 40 | 38 of 40 |
+| 7.5 dB | 38 of 40 | 152 of 160 | 146 | 36 of 40 | 30 of 40 |
+| 5 dB | 38 of 40 | 152 of 160 | 140 | 24 of 40 | 22 of 40 |
+| 2.5 dB | 34 of 40 | 136 of 160 | 125 | 14 of 40 | 13 of 40 |
+| 0 dB | 31 of 40 | 124 of 160 | 107 | 13 of 40 | 8 of 40 |
+
+A conversation ends at the first message that takes over 2 minutes, and what it never came to counts as failed. So
+some of the lost texts and photos are the same conversation.
+
+At 10 dB photos did about as well as texts at 5 dB, and at 7.5 dB as texts at 0 dB. Both rooms that failed at 10 dB
+had a fan: its noise is strongest at the low end, where the control sound is. The two sturdier profiles tried did
+not help: at 5 dB in 20 other rooms, 4 photos arrived in profile 12 and 6 in profile 11, against 10 in profile 14
+(rows not in the repository).
 
 ## Limits
 
