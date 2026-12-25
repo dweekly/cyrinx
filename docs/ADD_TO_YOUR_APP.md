@@ -306,7 +306,9 @@ were decoded afterwards.
 The sample chat app, which also runs on the live link, was tried the same day in 14 runs between the same two phones
 in a garage, at full volume. The distance, the background noise and whether the phones were moved were not recorded.
 In each run one phone sent a text, a made-up contact card and a picture, each once the one before was confirmed,
-or 3 seconds after that in four of the runs. That pause added about 2 seconds before the picture was confirmed. All 42 messages were confirmed ([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
+or 3 seconds after that in four of the runs. In those four the picture took 14.5 to 14.8 seconds from sending to
+confirmed, and in the other six with the same picture 12.6 to 12.9. All 42 messages were confirmed
+([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
 
 | Measured, in seconds, lowest to highest | From sending to seen on the other phone | From sending to confirmed |
 |---|---|---|
@@ -317,11 +319,12 @@ or 3 seconds after that in four of the runs. That pause added about 2 seconds be
 | A picture of 21,318 bytes, 2 runs | 40.5 to 40.6 | 42.8 to 43.0 |
 
 A picture counts as confirmed when the other app says that it has checked and opened it. The sizes of the text and
-the card include the 34 bytes that the chat app adds to each message; a picture needs 95 more than its own size.
+the card include the 34 bytes that the chat app adds to each message. A picture needs 95 more than its own size for
+each part it is sent in; the largest one here went in two parts.
 "Seen" compares two phones' clocks, matched to within 0.06 seconds. Nobody has tried this with phones in the hand, in
 a noisy room, or with a Mac.
 
-A Mac at one end has only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
+With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
 of a second of delay in each direction. Expect real rooms to be slower. These are 30 simulated runs for each
 figure, on 2026-12-25, with the formats that the library uses. They stop at the link's receipt, so they leave out
 the chat app's own check of a picture

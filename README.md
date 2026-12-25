@@ -28,8 +28,8 @@ The phones ran the live link, the layer below `SoundMessenger`. No Mac has excha
 sound yet. Update both devices together: one that uses the old default, a longer control sound, cannot connect to one
 that uses the new.
 The [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) also sent a text, a contact card and a
-picture between those phones in each of 14 runs. All 42 were confirmed: pictures of about 5 kilobytes in 13 to 15
-seconds, and of 21 kilobytes in 43.
+picture between those phones in each of 14 runs. All 42 were confirmed: ten pictures of about 5 kilobytes in
+13 to 15 seconds each, and two of 21 kilobytes in 43. Whether the phones were moved was not recorded.
 In simulation, a message of 10,000 bytes takes about 7 seconds from a Mac to a phone and 21 the other way, once connected.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 
@@ -70,7 +70,7 @@ Cyrinx and five other packages through the same 24 **simulated** rooms; no sound
 | Teach a class networking that it can hear | Cyrinx | Connecting, taking turns and receipts are built in |
 | Keep a synthesizer's settings inside a recording | Cyrinx, provisionally | Up to about 2,800 bytes in a recording kept at 128 kbit/s. Larger ones did worse, and none survived MP3 at 64 |
 | Send text through an old lift's intercom or a walkie-talkie | None tested. [Rattlegram](https://github.com/aicodix/rattlegram) and aicodix modem are designed for narrow voice channels | Not suitable. Do not rely on any of these in an emergency |
-| Swap messages and small pictures between two devices | Cyrinx | First. Measured between two still phones in a garage |
+| Swap messages and small pictures between two devices | Cyrinx | First. Measured between two phones in a garage |
 
 For sound that people should not hear, for a web page, or for a small chip, use ggwave. Cyrinx has no
 version for browsers or small chips, and its messaging is audible.
