@@ -284,7 +284,9 @@ still in one quiet garage, with 40-byte texts:
 | A text in a conversation under way, from sending to confirmed, full volume, 36 texts in separate runs | 3.0 (2.9 to 3.5) for the phone that opened the connection, 2.7 (2.6 to 2.9) for the other |
 
 Every start and every text in the table succeeded, but a failure that happens once in twenty tries could have been
-missed. In the conversations each text was sent 3 seconds after the other phone's text arrived. The phones ran the
+missed. Starts can also take much longer than these six did: with an earlier build the same day,
+[the slowest of 12](LIVE_LINK.md#what-has-and-has-not-been-shown) took 51 seconds, because both phones had begun to
+greet at the same moment. In the conversations each text was sent 3 seconds after the other phone's text arrived. The phones ran the
 [live link](LIVE_LINK.md) below the library, not `SoundMessenger` itself, and listened for phones only, where the
 library listens for Macs too. What that difference does to the times was not measured. Nobody has tried the short
 sound in another room or with moving devices, or exchanged messages with a Mac using it. An earlier version of the
@@ -333,9 +335,8 @@ at most 65,536.
 
 The sample chat apps can send small pictures, in simulation so far: no picture has crossed the air yet, and
 the iPhone app has only a simulated chat. They shrink each picture to one of three sizes, at most 5,361,
-10,817 or 32,451 bytes, send large ones in parts, and check what arrives before showing it. In a simulation
-with mild echo and no loss, made with the old 4-second control sounds, 5,361 bytes took 30 seconds from a Mac to
-a phone, from connecting until the Mac heard that the bytes had arrived. The
+10,817 or 32,451 bytes, send large ones in parts, and check what arrives before showing it. The smallest
+needs one 4-second data sound from a Mac and two from a phone. The
 [picture format](../Apps/Chat/ENVELOPE.md#12-picture-part-body-kind-0x03) and
 [more times](../Apps/Chat/LIVE.md#pictures) are written down if you want to do the same.
 
