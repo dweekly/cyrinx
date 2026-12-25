@@ -1202,6 +1202,15 @@ static bool floor_open(const cyrinx_session_engine_t *session) {
            session_transfer_pending(session);
 }
 
+/* The same for ending the connection: CLOSE needs no answer, and waiting for the
+ * next idle poll can take longer than the time for telling the peer. */
+static bool floor_open_to_close(const cyrinx_session_engine_t *session) {
+    const session_connection_t *conn = &session->conn;
+    return conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->close_pending &&
+           conn->turn != CYRINX_SESSION_TURN_LOCAL && conn->floor_from != 0 && session->tx_token == 0 &&
+           !session_transfer_receipt_outstanding(session);
+}
+
 /* `wait` from now, when our own frame has just gone out, or later when sound was
  * heard while it did: as channel_heard puts it off, by one answer after that
  * sound. What was heard before our frame is over. */
@@ -1261,6 +1270,14 @@ static void pump_floor(cyrinx_session_engine_t *session) {
 static void pump_responder(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     if (conn->turn != CYRINX_SESSION_TURN_LOCAL) {
+        if (floor_open_to_close(session) && session->now >= conn->floor_from &&
+            session->now >= conn->close_after) {
+            conn->floor_from = 0;
+            conn->close_pending = false;
+            conn->lease_end = session_add_ticks(session->now, 2u * session->control_airtime_ticks);
+            transmit_turn(session, SESSION_WIRE_CLOSE, 0, 0);
+            return;
+        }
         uint64_t airtime = 0;
         if (floor_open(session) && !session_transfer_floor_first(session, &airtime)) {
             ask_for_turn(session);
@@ -1561,6 +1578,10 @@ uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
     if (conn->role == CYRINX_SESSION_ROLE_RESPONDER && conn->floor_from != 0 && idle &&
         !conn->close_pending && session_transfer_pending(session)) {
         deadline = earliest(deadline, conn->floor_from);
+    }
+    if (floor_open_to_close(session) && idle) {
+        deadline =
+            earliest(deadline, conn->floor_from > conn->close_after ? conn->floor_from : conn->close_after);
     }
     return deadline;
 }

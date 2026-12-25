@@ -93,9 +93,10 @@ typedef struct session_messages {
     bool turn_traffic;                      /* anything sent for a transfer in this turn */
     bool deferred;                          /* the head waited for a fuller turn in this one (counted once) */
     bool announce_only;                     /* this turn's round asks first and planned nothing never sent */
-    bool acked_this_turn;                   /* receiver: this turn's acknowledgement went out */
-    bool grace_this_turn;                   /* the head's grace turn was granted from this turn */
-    bool refill;                            /* an acknowledgement came before that round's first frame */
+    bool unasked;         /* this round repeats blocks although no acknowledgement asked for them */
+    bool acked_this_turn; /* receiver: this turn's acknowledgement went out */
+    bool grace_this_turn; /* the head's grace turn was granted from this turn */
+    bool refill;          /* an acknowledgement came before that round's first frame */
     uint64_t boundary_at; /* no new message is announced before this tick: a last frame may be decoding */
     uint64_t decoded_by;  /* the head's last data frame, taken or not, is decoded by this tick or never */
     /* The transmission in flight. */

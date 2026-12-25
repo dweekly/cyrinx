@@ -420,6 +420,27 @@ static void plan_informed(session_messages_t *msg, uint32_t segments, uint64_t *
     }
 }
 
+/* Whether this message may use short frames, and `blocks` of it fit in one. */
+static bool sends_short(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    return session->short_profile_id != 0 && session->conn.peer_reads_short &&
+           transfer->block_bytes == session->short_block_bytes &&
+           transfer->blocks_per_frame > session->short_blocks;
+}
+
+static bool fits_short_frame(const cyrinx_session_engine_t *session, const transfer_t *transfer,
+                             uint32_t blocks) {
+    return sends_short(session, transfer) && blocks <= session->short_blocks;
+}
+
+/* Segments sent that no acknowledgement confirmed. */
+static uint32_t unconfirmed(const session_messages_t *msg, uint32_t segments) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; i < segments; i++) {
+        count += bit_get(msg->sent, i) && !bit_get(msg->acked, i) ? 1u : 0u;
+    }
+    return count;
+}
+
 static void ensure_plan(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
     if (session->sensed_until != 0) {
@@ -519,6 +540,13 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         }
         if (transfer->text && plan_empty(msg)) {
             bit_set(msg->plan, 0); /* unanswered: sent again whole, which asks as an announcement would */
+        }
+        /* The same for the last few blocks of a longer message: a short frame lasts no longer than
+         * the answer to an announcement alone would take. */
+        msg->unasked = reliable && !msg->ack_seen && plan_empty(msg) &&
+                       fits_short_frame(session, transfer, unconfirmed(msg, transfer->segments));
+        if (msg->unasked) {
+            plan_repairs(msg, msg->sent, transfer->segments, &room);
         }
         bool fresh = !plan_empty(msg);
         msg->repair_from = msg->repair_next;
@@ -825,17 +853,17 @@ static void transmit_announce(cyrinx_session_engine_t *session, const transfer_t
 
 /* Whether the next frame is a short one: what is planned fits in one of them, or in two while the turn has
  * room for two frames, which together last less than a long one. Once a message has needed a repeat after a
- * short frame, the rest goes in long ones: those carry a few blocks several times over. */
+ * short frame, the rest goes in long ones: those carry a few blocks several times over. A repeat that no
+ * acknowledgement asked for says nothing about the frame: the announcement may have been lost with it. */
 static bool short_frame(cyrinx_session_engine_t *session, const transfer_t *transfer, uint64_t frames) {
     session_messages_t *msg = &session->msg;
-    if (session->short_profile_id == 0 || !session->conn.peer_reads_short ||
-        transfer->block_bytes != session->short_block_bytes ||
-        transfer->blocks_per_frame <= session->short_blocks) {
+    if (!sends_short(session, transfer)) {
         return false;
     }
     uint64_t planned = 0;
     for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {
-        msg->short_lost = msg->short_lost || (msg->short_sent && (msg->plan[i] & msg->sent[i]) != 0);
+        msg->short_lost =
+            msg->short_lost || (msg->short_sent && !msg->unasked && (msg->plan[i] & msg->sent[i]) != 0);
         planned |= msg->plan[i];
     }
     const uint32_t shorts = frames < 2u ? 1u : 2u;

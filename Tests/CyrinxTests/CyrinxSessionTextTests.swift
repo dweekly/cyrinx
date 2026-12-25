@@ -277,6 +277,12 @@ extension CyrinxSessionTextTests {
 
     /// Connects, lets both sides go quiet, and gives the responder one message.
     private func quietThenSend(_ link: MessageLink, _ message: [UInt8]) throws -> Quiet {
+        let (node, at) = try quiet(link)
+        return Quiet(id: link.send(node, message, reliable: true).handle, node: node, at: at)
+    }
+
+    /// The responder of a connection on which nothing has been said for a while, and the time.
+    private func quiet(_ link: MessageLink) throws -> (node: Int, at: UInt64) {
         try #require(link.establish())
         let role = UInt32(CYRINX_SESSION_ROLE_RESPONDER)
         let node = link.nodes[0].snapshot().connection.role == role ? 0 : 1
@@ -284,8 +290,7 @@ extension CyrinxSessionTextTests {
         let before = frames(link, type: 6).count
         link.run(until: link.air.now + 60_000) { frames(link, type: 6).count > before + 1 }
         link.run(until: link.air.now + 6_000) { false }
-        let at = link.air.now
-        return Quiet(id: link.send(node, message, reliable: true).handle, node: node, at: at)
+        return (node, link.air.now)
     }
 
     /// Acknowledgements a responder sent although no turn had been lent since its last return: the
@@ -342,6 +347,26 @@ extension CyrinxSessionTextTests {
         let late = try quietThenSend(waiting, [1, 2, 3])
         waiting.run(until: waiting.air.now + 60_000) { waiting.settled }
         #expect(waiting.air.frames.first { $0.start >= late.at }.map { wireType($0.bytes) } == 4)
+    }
+
+    @Test("Once quiet, a responder that may speak up says at once that it ends the connection")
+    func closesUnasked() throws {
+        for speaks in [true, false] {
+            let link = speaks ? try speakingLink(seed: 16) : try textLink(seed: 16)
+            let quiet = try quiet(link)
+            link.air.command(quiet.node, CYRINX_SESSION_INPUT_DISCONNECT) {
+                $0.handle = link.connection[quiet.node]
+            }
+            link.run(until: link.air.now + 6_000) { false }
+            let first = link.air.frames.first { $0.start >= quiet.at }
+            let other = link.nodes[1 - quiet.node].snapshot().connection
+            #expect((first?.start == quiet.at) == speaks)
+            if speaks {
+                #expect(other.reason == CYRINX_SESSION_REASON_REMOTE_CLOSE.rawValue)
+                let own = link.nodes[quiet.node].snapshot().connection
+                #expect(own.state == CYRINX_SESSION_CONNECTION_CLOSED.rawValue)
+            }
+        }
     }
 
     @Test("A reply sent just after a long message was received does not wait out its airtime again")

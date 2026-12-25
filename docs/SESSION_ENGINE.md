@@ -334,9 +334,12 @@ zero). Connection ids are unique within an epoch.
   both. After a return that said nothing is waiting, a
   responder that is then given a message does not wait for the next grant. From
   half a `turn_latency_ticks` after that return has ended, if nothing was
-  heard since it began, it sends the short text at once, and nothing with it, not even an
-  acknowledgement it owes. For anything else, and for a text with only one
-  round left, it repeats the return with the pending flag, which the initiator
+  heard since it began, it sends the message at once, and nothing with it, not even an
+  acknowledgement it owes: a short text, or the first time a longer message whose
+  frames all fit in one turn, with its announcement. The initiator
+  then holds its answer back until the last of those frames has come, or for one bulk
+  airtime and `turn_latency_ticks` after the announcement or the frame before. For anything else, and
+  for a message with only one round left, it repeats the return with the pending flag, which the initiator
   takes as a request for a turn. Heard sound that does not decode puts this off by one answer time (the
   sound's airtime, `turn_latency_ticks` and `control_airtime_ticks`), unless it turns
   out to be the beacon or the turn message of a third endpoint (sound
@@ -507,7 +510,9 @@ zero). Connection ids are unique within an epoch.
   its `TX_DONE`; a responder whose `CLOSE` was not sent (its `TX_DONE` has an
   error status, for example because the lease ran out first) sends it in its
   next turn; if no turn comes within one lease plus latency plus two
-  control airtimes, it commits `closed` without telling the peer. A receipt
+  control airtimes, it commits `closed` without telling the peer. A responder that
+  may speak up (see "Speaking up") sends `CLOSE` without a turn, once, when it could
+  send a text that way and owes no receipt. A receipt
   owed goes first and `CLOSE` waits until it can have been decoded, with a
   longer deadline ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "A receipt
   owed at a graceful close"). A received
