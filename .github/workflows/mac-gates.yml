@@ -89,6 +89,8 @@ jobs:
     # platform, so the whole race check runs only on Linux.
     strategy:
       fail-fast: false
+      # After a merge one waits for the other, so that main's jobs leave a machine to pull requests.
+      max-parallel: 1
       matrix:
         include: ${{ fromJSON(github.event_name == 'pull_request' && '[
           {"name":"macOS-only tests under both sanitizers","id":"apple-only","arguments":"--apple-only"}
@@ -116,6 +118,7 @@ jobs:
   research:
     # Three short, unrelated checks in one job: at most five macOS jobs run at once for the account.
     name: Research suites (scratch/) and the Accelerate FFT
+    # On a pull request the suites that need no Mac run only on Linux (research.yml).
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -128,7 +131,9 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install --quiet --disable-pip-version-check -r scripts/ci/requirements-research.txt
       - name: Run the suites (a skipped test fails)
-        run: scripts/ci/step.sh research ./scripts/test-research.sh
+        run: >-
+          scripts/ci/step.sh research ./scripts/test-research.sh
+          ${{ github.event_name == 'pull_request' && '--mac-only' || '' }}
       - name: Accelerate FFT backend
         if: always()
         run: scripts/ci/step.sh accelerate ./scripts/test-accelerate.sh $OPTIMIZED
