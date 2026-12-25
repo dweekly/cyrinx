@@ -187,6 +187,7 @@ typedef struct session_connection {
     uint64_t reply_from;
     uint64_t reply_until;       /* the application may be about to answer it (awaiting_reply) */
     uint32_t replies_missed;    /* so many times in a row it did not */
+    bool reply_first;           /* the wait goes on since the connection opened */
     uint64_t hold_until;        /* no turn transmission before this tick; a responder's message may go */
     uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
     bool peer_reads_short;      /* it said so in its request or acceptance, */

@@ -78,4 +78,29 @@ struct CyrinxLinkReplyTests {
         let data = try #require(since.firstIndex { $0.to - $0.from > 57_600 })
         #expect(since[...data].allSatisfy { $0.end == sender }, "\(since)")
     }
+
+    /// Reading the frame that opens a connection takes a slow phone a while, and its clock stands still meanwhile.
+    @Test(
+        "A text sent as soon as the phone is connected goes out in its first sound", arguments: [0, 1],
+        [0, 0.3])
+    func theFirstText(sender: Int, decoding: Double) throws {
+        let phone = { (config: inout cyrinx_link_config_t) in
+            ControlSound.byDefault.apply(&config)
+            (config.tx_profile_id, config.rx_profile_id) = (14, 14)
+        }
+        let pair = try makeLinkPair(seed: 5, configureA: phone, configureB: phone)
+        let own = sender == 0 ? pair.a : pair.b
+        pair.a.start()
+        pair.b.start()
+        try #require(pair.run(seconds: 60) { own.isConnected })
+        let connected = pair.position
+        own.stalled = true
+        pair.run(seconds: decoding) { false }
+        own.stalled = false
+        pair.run(seconds: 0.08) { false }
+        own.send(Array(repeating: 1, count: 30))
+        try #require(pair.run(seconds: 30) { ended(own, CYRINX_LINK_DIRECTION_OUTBOUND) == 1 })
+        let since = pair.sounds.filter { $0.from >= connected }
+        #expect(since.filter { $0.end == sender }.count == 1, "\(since)")
+    }
 }
