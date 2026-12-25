@@ -171,6 +171,10 @@ static void reset_head(session_messages_t *msg, uint64_t id) {
     memset(msg->sent, 0, sizeof(msg->sent));
     msg->short_sent = false;
     msg->short_lost = false;
+    msg->sturdy = false;
+    msg->own_frames = 0;
+    msg->judged_acked = 0;
+    msg->judge = false;
     memset(msg->acked, 0, sizeof(msg->acked));
     memset(msg->owed, 0, sizeof(msg->owed));
     msg->repair_next = 0;
@@ -432,6 +436,35 @@ static bool fits_short_frame(const cyrinx_session_engine_t *session, const trans
     return sends_short(session, transfer) && blocks <= session->short_blocks;
 }
 
+/* Whether this message may use sturdy frames: they need more of them, but break less easily. */
+static bool sends_sturdy(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    return session->sturdy_profile_id != 0 && session->conn.peer_reads_short &&
+           transfer->block_bytes == session->short_block_bytes &&
+           transfer->blocks_per_frame > session->sturdy_blocks;
+}
+
+/* The most segments one frame of this message carries now. */
+static uint32_t frame_blocks(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    return session->msg.sturdy ? session->sturdy_blocks : transfer->blocks_per_frame;
+}
+
+/* Once an acknowledgement says what the host's own frames brought: less than as many sturdy ones would have,
+ * and the rest goes in those, if the rounds left can carry it. */
+static void judge_frames(cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    session_messages_t *msg = &session->msg;
+    if (!msg->judge || msg->own_frames == 0) {
+        return;
+    }
+    const uint32_t acked = bit_count(msg->acked);
+    const uint64_t rounds = session->max_rounds - transfer->rounds;
+    const uint64_t room = rounds * frames_per_round(session) * session->sturdy_blocks;
+    msg->sturdy = msg->sturdy || (acked < msg->judged_acked + msg->own_frames * session->sturdy_blocks &&
+                                  transfer->segments - acked <= room);
+    msg->own_frames = 0;
+    msg->judged_acked = acked;
+    msg->judge = false;
+}
+
 /* Segments sent that no acknowledgement confirmed. */
 static uint32_t unconfirmed(const session_messages_t *msg, uint32_t segments) {
     uint32_t count = 0;
@@ -508,8 +541,10 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
          * here only if these frames and the message's later rounds can still
          * finish it, or a fresh turn could not either. Waiting counts a
          * starved turn, once per turn, so it cannot go on forever. */
+        judge_frames(session, transfer);
+        const uint32_t per_frame = frame_blocks(session, transfer);
         uint64_t unsent = transfer->segments - bit_count(msg->sent);
-        uint64_t needed = (unsent + transfer->blocks_per_frame - 1u) / transfer->blocks_per_frame;
+        uint64_t needed = (unsent + per_frame - 1u) / per_frame;
         uint64_t per_round = frames_per_round(session);
         uint64_t later = (uint64_t)(session->max_rounds - transfer->rounds - 1u) * per_round;
         if (frames < per_round && frames + later < needed && later + per_round >= needed) {
@@ -524,7 +559,7 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
             }
             return;
         }
-        uint64_t room = frames * transfer->blocks_per_frame;
+        uint64_t room = frames * per_frame;
         /* Segments never sent first: the rounds left were counted for them.
          * Reliable: then, after an acknowledgement, every segment it did not
          * confirm; when the last round's acknowledgement never came, only
@@ -879,8 +914,13 @@ static bool short_frame(cyrinx_session_engine_t *session, const transfer_t *tran
 static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfer, uint64_t frames) {
     session_messages_t *msg = &session->msg;
     const bool is_short = short_frame(session, transfer, frames);
-    const uint32_t capacity = is_short ? session->short_blocks : transfer->blocks_per_frame;
+    const bool is_sturdy = !is_short && sends_sturdy(session, transfer) &&
+                           (msg->sturdy || bit_count(msg->plan) <= session->sturdy_blocks);
+    const uint32_t capacity = is_short    ? session->short_blocks
+                              : is_sturdy ? session->sturdy_blocks
+                                          : transfer->blocks_per_frame;
     msg->short_sent = msg->short_sent || is_short;
+    msg->own_frames += !is_short && !is_sturdy && sends_sturdy(session, transfer) ? 1u : 0u;
     const uint8_t *message = outbound_bytes(session, transfer->slot);
     uint8_t *frame = frame_bytes(session);
     memset(msg->flight, 0, sizeof(msg->flight));
@@ -918,7 +958,9 @@ static void transmit_frame(cyrinx_session_engine_t *session, transfer_t *transfe
         session_emit(session, CYRINX_SESSION_EFFECT_TX_BULK, 0, session->tx_token,
                      session_start_by(session, session->bulk_airtime_ticks));
     effect->length = msg->tx_frame_length;
-    effect->profile_id = is_short ? session->short_profile_id : transfer->profile_id;
+    effect->profile_id = is_short    ? session->short_profile_id
+                         : is_sturdy ? session->sturdy_profile_id
+                                     : transfer->profile_id;
     effect->block_bytes = transfer->block_bytes;
     effect->block_count = capacity;
 }
@@ -1218,7 +1260,8 @@ bool session_transfer_transmit_message(cyrinx_session_engine_t *session, uint64_
          * With no frame slot left the acknowledgement stays for the next. */
         msg->refill = false;
         msg->announce_only = false;
-        uint64_t room = slots * transfer->blocks_per_frame;
+        judge_frames(session, transfer);
+        uint64_t room = slots * frame_blocks(session, transfer);
         memset(msg->plan, 0, sizeof(msg->plan));
         msg->repair_next = msg->repair_from;
         plan_informed(msg, transfer->segments, &room);
@@ -1550,7 +1593,9 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
         }
     }
     session_connection_heard(session); /* valid: only now evidence the peer is alive (#220) */
-    bool proof = (ack->flags & SESSION_ACK_EARLY) == 0 && composed_after_data(session);
+    const bool early = (ack->flags & SESSION_ACK_EARLY) != 0;
+    bool proof = !early && composed_after_data(session);
+    msg->judge = msg->judge || early || proof;
     msg->loss_proven = msg->loss_proven || (gap && proof);
     msg->acks_conflicting += conflict ? 1u : 0u;
     for (uint32_t i = 0; i < SESSION_SEGMENT_WORDS; i++) {
