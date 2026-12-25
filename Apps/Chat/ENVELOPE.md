@@ -431,8 +431,7 @@ still sees "Delivered", because the receipt covers bytes, not understanding.
 
 ## 12. Picture part body (`kind` `0x03`)
 
-In plain English: a picture is too long for one message, so it goes as a few
-large pieces, in order. Each piece says which picture it belongs to and where it
+In plain English: a picture goes as one large piece, or as a few in order. Each piece says which picture it belongs to and where it
 goes, so a transfer can stop and go on later.
 
 All integers are big-endian.
@@ -507,8 +506,11 @@ what its link has taken, and `complete` only with the picture's own length.
 
 - `holding` moves the sender forward or back. It goes back three times at most; at
   the fourth it gives up.
-- A receiver sends an answer again that its link could not deliver, also over the next
-  connection with the same device.
+- A receiver sends `complete` or `refused` again when its link could not deliver it,
+  also over the next connection with the same device: ten times at most, and it keeps
+  at most 16 such answers. It does not repeat `holding`, which may be out of date.
+- `complete` and `refused` also count when they are read just after the connection
+  they came over has ended.
 - With no answer 60 seconds after the last part, the sender sends that part again,
   which makes the receiver answer. After two of those it shows "Sent, not
   confirmed". A small picture sent to an app from before this kind existed ends that

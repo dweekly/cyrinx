@@ -246,6 +246,81 @@ private func expect(_ condition: Bool, sourceLocation: SourceLocation = #_source
         }
     }
 
+    @Test func theWordOnAnUnfinishedPictureIsNotRepeated() {
+        for ending in ["failed", "events lost", "disconnected", "never sent"] {
+            var (a, b) = Self.pair()
+            expect(a.exchange.send(Self.picture(), to: b.id, at: .init(messages: 0)))
+            // The first part arrives, its receipt does not: the person tries again, and `b` says how much it holds.
+            let first = a.exchange.nextMessage(personWaiting: false, nowMs: 0)
+            expect(!a.exchange.accepted(messageIdHex: "m"))
+            b.exchange.received(first!.content, from: a.id, at: .init(messages: 0))
+            expect(a.exchange.ended(messageIdHex: "m", delivered: false))
+            a.exchange.resume(a.exchange.rows[0].id)
+            expect(a.turn(to: &b))
+            if ending != "never sent" {
+                let answer = b.exchange.nextMessage(personWaiting: false, nowMs: 0)
+                expect(!b.exchange.accepted(messageIdHex: "n"))
+                a.exchange.received(answer!.content, from: b.id, at: .init(messages: 0))
+            }
+            expect(a.turn(to: &b))
+            #expect(a.exchange.rows[0].length == 2048)
+            switch ending {
+            case "failed": expect(b.exchange.ended(messageIdHex: "n", delivered: false))
+            case "events lost": b.exchange.eventsLost()
+            default: b.exchange.disconnected()
+            }
+            b.exchange.connected(to: a.id)
+            expect(b.exchange.nextMessage(personWaiting: false, nowMs: 0) == nil)
+        }
+    }
+
+    @Test func aWaitingPictureGoesBetweenTheTriesOfAnAnswer() {
+        var (a, b) = Self.pair()
+        expect(a.exchange.send(Self.picture(1, padding: 0), to: b.id, at: .init(messages: 0)))
+        expect(a.turn(to: &b))
+        expect(b.exchange.send(Self.picture(2), to: a.id, at: .init(messages: 0)))
+        expect(b.turn(to: &a, delivered: false))
+        #expect(b.exchange.rows[1].length == 0)
+        expect(b.turn(to: &a))
+        #expect(b.exchange.rows[1].length == 1024)
+        #expect(a.exchange.rows[0].state == .sending(.awaitingConfirmation))
+        expect(b.turn(to: &a))
+        #expect(a.exchange.rows[0].state == .sending(.confirmed))
+    }
+
+    @Test func answersForDevicesThatAreGoneGiveWayFirst() {
+        var b = Side(id: "bbbbbbbb")
+        func arrives(_ id: UInt8, from peer: String) {
+            var sender = ChatPictureSender(picture: Self.picture(id, padding: 0), partLength: 1024, to: b.id)
+            sender.connected(to: b.id)
+            b.exchange.received(.picturePart(sender.nextPart()!), from: peer, at: .init(messages: 0))
+            if let whole = b.exchange.nextUndecoded() { b.exchange.decoded(whole, shown: true) }
+        }
+        b.exchange.connected(to: "aaaaaaaa")
+        arrives(1, from: "aaaaaaaa")
+        b.exchange.connected(to: "cccccccc")
+        for id in 0..<UInt8(ChatPictureExchange.maxAnswers) { arrives(id, from: "cccccccc") }
+        var answered = 0
+        while let next = b.exchange.nextMessage(personWaiting: false, nowMs: 0) {
+            #expect(next.peerIdHex == "cccccccc")
+            expect(!b.exchange.accepted(messageIdHex: "\(answered)"))
+            expect(b.exchange.ended(messageIdHex: "\(answered)", delivered: true))
+            answered += 1
+        }
+        #expect(answered == ChatPictureExchange.maxAnswers)
+        b.exchange.connected(to: "aaaaaaaa")
+        #expect(!b.exchange.isActive)
+    }
+
+    @Test func aFinalWordCountsJustAfterTheConnection() {
+        var (a, b) = Self.pair()
+        expect(a.exchange.send(Self.picture(), to: b.id, at: .init(messages: 0)))
+        while a.turn(to: &b) {}
+        a.exchange.disconnected()
+        expect(b.turn(to: &a))
+        #expect(a.exchange.rows[0].state == .sending(.confirmed))
+    }
+
     @Test func anAnswerThatNeverGetsThroughIsGivenUp() {
         var (a, b) = Self.pair()
         expect(a.exchange.send(Self.picture(), to: b.id, at: .init(messages: 0)))

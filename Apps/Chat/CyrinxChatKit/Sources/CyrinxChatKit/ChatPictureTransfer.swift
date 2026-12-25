@@ -58,7 +58,7 @@ public struct ChatPictureSender: Sendable {
     /// How often the last part is sent again to ask for an answer.
     static let maxQuestions = 2
 
-    /// `partLength` is the data of one full turn of the local link; `peerIdHex` is the device the person
+    /// `partLength` is the most data to put in one message; `peerIdHex` is the device the person
     /// chose the picture for.
     public init(picture: ChatPicture, partLength: Int, to peerIdHex: String) {
         self.picture = picture
@@ -112,9 +112,11 @@ public struct ChatPictureSender: Sendable {
     }
 
     /// The other app's word on this picture. Ignored unless it comes from the peer the parts went to.
+    /// The end of the connection can be reported before a last message that came over it, so a final word
+    /// also counts after it.
     public mutating func received(_ status: ChatPictureStatus, from peerIdHex: String) {
-        guard status.pictureId == picture.id, peerIdHex == peer, peerIdHex == currentPeer, !state.isFinal,
-            furthest > 0
+        guard status.pictureId == picture.id, peerIdHex == peer, !state.isFinal, furthest > 0,
+            peerIdHex == currentPeer || status.state != .holding
         else { return }
         switch status.state {
         case .complete:
