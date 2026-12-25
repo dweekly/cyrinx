@@ -186,7 +186,10 @@ struct BasicToneCodec {
         }
         return decoded
     }
+}
 
+// The search for a message, and the arithmetic of a frame.
+extension BasicToneCodec {
     private mutating func findLeaderStart() -> Int? {
         let maxStart = rxBuffer.count - ((leaderSymbols + gapSymbols + preambleBits.count) * symbolSamples)
         if maxStart <= 0 {
