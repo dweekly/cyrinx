@@ -1914,7 +1914,13 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
     const uint32_t content = message                     ? content_of(p + 4, len)
                              : link->rx_validity[0] != 0 ? content_of(p, BLOCK_BYTES)
                                                          : 0;
-    if (own_frame(link, content, ev->frame_start_sample, ev->frame_end_sample)) {
+    /* Without the first block, a later one still says who sent it. */
+    bool peers = false;
+    for (uint32_t i = 0; content == 0 && i < ev->blocks_total && i < link->bulk[r].blocks; i++) {
+        peers = peers || (link->rx_validity[i] != 0 &&
+                          session_transfer_from_peer(link->engine, p + (size_t)i * BLOCK_BYTES));
+    }
+    if (!peers && own_frame(link, content, ev->frame_start_sample, ev->frame_end_sample)) {
         link->stats.self_frames_gated++;
         return;
     }
@@ -2048,8 +2054,7 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
         uint64_t heard = session_peer_heard(link->engine);
         /* Before the message is handled, since what goes out in answer is chosen there. */
         const bool connected = link->conn.state == CYRINX_LINK_CONNECTION_ACTIVE;
-        const double replaced = link->heard_db[link->heard_count % FAST_HEARD];
-        if (connected) {
+        if (connected && session_from_peer(link->engine, cev->payload, len)) {
             note_clarity(link, cev->effective_snr_db);
         }
         engine_message(link, cev->payload, len,
@@ -2067,9 +2072,6 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
             if (!connected) {
                 note_clarity(link, cev->effective_snr_db);
             }
-        } else if (connected && link->heard_count > 0) {
-            link->heard_db[--link->heard_count % FAST_HEARD] = replaced; /* somebody else's */
-            session_prefer_sturdy(link->engine, link->fast_payload != 0 && !clear_and_steady(link));
         }
     }
 }
@@ -2402,18 +2404,20 @@ static void sense_carrier(cyrinx_link_t *link) {
     uint64_t first = control ? control_chirp : NO_END, last = control ? control_chirp : 0;
     for (uint32_t r = 0; r < link->bulk_count; r++) {
         uint64_t chirp = 0;
-        if (!cyrinx_internal_stream_rx_candidate(link->bulk[r].rx, &chirp) ||
-            surely_in_heard_control(link, chirp) || own_bulk_chirp(link, chirp) ||
-            (chirp >= control_chirp && chirp < own_end) ||
-            (link->bulk_count > 1 && known_chirp(link, r, chirp))) {
-            continue;
-        }
-        bulk = true;
-        first = chirp < first ? chirp : first;
-        last = chirp > last ? chirp : last;
-        if (link->crx == NULL || pos >= chirp + link->control_max_samples + CONTROL_REPORT_DELAY) {
-            settled = true;
-            end = chirp + awaited_bulk > end ? chirp + awaited_bulk : end;
+        /* Every one the receiver knows of: a real frame may have begun behind a false start. */
+        for (uint32_t i = 0; cyrinx_internal_stream_rx_candidate(link->bulk[r].rx, i, &chirp); i++) {
+            if (surely_in_heard_control(link, chirp) || own_bulk_chirp(link, chirp) ||
+                (chirp >= control_chirp && chirp < own_end) ||
+                (link->bulk_count > 1 && known_chirp(link, r, chirp))) {
+                continue;
+            }
+            bulk = true;
+            first = chirp < first ? chirp : first;
+            last = chirp > last ? chirp : last;
+            if (link->crx == NULL || pos >= chirp + link->control_max_samples + CONTROL_REPORT_DELAY) {
+                settled = true;
+                end = chirp + awaited_bulk > end ? chirp + awaited_bulk : end;
+            }
         }
     }
     unsure = unsure && !bulk;
@@ -2443,6 +2447,8 @@ static void sense_carrier(cyrinx_link_t *link) {
         if (last - first <= CYRINX_STREAM_RX_PEAK_SEARCH_LAGS) {
             channel_sensed(link, first, air);
         } else {
+            /* As long as the channel is held: an engine that thinks it over sooner would answer. */
+            air = air > link->cfg.turn_guard_ticks ? air : link->cfg.turn_guard_ticks;
             channel_activity(link, air);
         }
         engine_control_received(link, NULL, 0, air);
@@ -3334,7 +3340,9 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         session_set_short_frame(link->engine, SHORT_PROFILE, BLOCK_BYTES, link->short_payload / BLOCK_BYTES);
     }
     if (link->sturdy_payload != 0) {
-        session_set_sturdy_frame(link->engine, STURDY_PROFILE, link->sturdy_payload / BLOCK_BYTES);
+        /* A link that sends the dense frame too has these as its own. */
+        session_set_sturdy_frame(link->engine, STURDY_PROFILE, link->sturdy_payload / BLOCK_BYTES,
+                                 link->fast_payload != 0 ? samples_to_ticks(tx_frame) + 1u + pad_ticks : 0u);
         session_prefer_sturdy(link->engine, link->fast_payload != 0); /* until the peer is heard */
     }
 

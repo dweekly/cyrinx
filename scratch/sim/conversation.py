@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path as File
 
 import numpy as np
+from scipy.signal import fftconvolve
 
 import rooms
 from channel import SR, oversampled, sample_at
@@ -43,6 +44,7 @@ MFSK, COMPACT, FULL = 2, 4, -6  # as cyrinx_link.h, cyrinx_control.h and cyrinx_
 CONNECTION, TRANSFER, REJECTED = 4, 5, 6
 PATIENCE = 120.0       # seconds after pressing send, or after the second phone starts, when a person gives up
 ACTIVE, OUTBOUND, TERMINAL, CONFIRMED = 2, 1, 6, 2
+MEASURED = ("mac2pixel", "pixel2mac")  # rooms.DEVICES for the first phone's sound and for the second's
 SIZES = (600, 2000, 10800)  # bytes; the last is a small picture
 
 
@@ -197,9 +199,12 @@ def _span(x, a, b):
 class Air:
     """Everything between two phones. The second one's clock runs fast by room.ppm, and it is the one that moves."""
 
-    def __init__(self, room, reference, seconds, knocks=0.0):
+    def __init__(self, room, reference, seconds, knocks=0.0, devices=None):
+        """`devices` names the measured pair the first phone's sound goes through, and the one for the way back."""
         self.room, self.position = room, 0
         self.played = np.zeros((2, int(seconds * SR) + 2 * CHUNK))
+        self.pairs = [rooms.device_filter(name) for name in devices] if devices else None
+        self.sent = np.zeros_like(self.played) if devices else self.played  # what `played` is after its pair
         way = rooms._rng(room, 34).normal(size=3)
         self.places = [np.zeros(3), rooms.PHONE * way / np.linalg.norm(way)][:room.mics]
         self.between = [[Path(room, place, back) for place in self.places] for back in (True, False)]
@@ -211,19 +216,31 @@ class Air:
             self.own.append([Path(near, place) for place in self.places])
         # What a data frame sounds like at the other phone sets the noise, and at the phone itself the scale.
         still = replace(room, motion="still", ppm=0.0)
-        far = Path(still).heard(reference, 0, len(reference))
+        path = Path(still)
         first = int(self.between[1][0].response.arrivals(np.zeros(3))[0].min())
-        loud = np.sqrt(rooms.band_power(far[first:]))
-        level = loud * 10 ** (-room.snr_db / 20)
+        loud = []  # at the second phone, then at the first; the same without devices, as the room is
+        for end in (0, 1) if devices else (0,):
+            sound = reference
+            if devices:  # as loud between 2 and 20 kHz as it was without them
+                through = fftconvolve(reference, self.pairs[end])[:len(reference)]
+                self.pairs[end] = self.pairs[end] * np.sqrt(rooms.band_power(reference) / rooms.band_power(through))
+                sound = fftconvolve(reference, self.pairs[end])[:len(reference)]
+            loud.append(np.sqrt(rooms.band_power(path.heard(sound, 0, len(reference))[first:])))
+        loud = [loud[-1], loud[0]]  # by the phone that hears it
+        level = [at * 10 ** (-room.snr_db / 20) for at in loud]
         self.knocks = _knocks(room, loud, seconds, knocks) if knocks else []
         self.scale = [LOUDEST / max(np.max(np.abs(path.heard(reference, 0, len(reference)))) for path in own)
                       for own in self.own]
-        self.noise = [np.stack([level * rooms.noise(room.noise, NOISE, _noise_rng(room, end, mic))
+        self.noise = [np.stack([level[end] * rooms.noise(room.noise, NOISE, _noise_rng(room, end, mic))
                                 for mic in range(room.mics)], axis=1) for end in (0, 1)]
 
     def next(self):
         """The next CHUNK samples at each phone's microphones."""
         start = self.position
+        if self.pairs and start:
+            for end, pair in enumerate(self.pairs):  # nothing was played later than `start` yet
+                window = _span(self.played[end], start - CHUNK - len(pair) + 1, start)
+                self.sent[end, start - CHUNK:start] = rooms._filter(window, pair, len(pair) - 1, CHUNK)
         heard = []
         for end in (0, 1):
             rate = 1 + (self.room.ppm if end == 0 else -self.room.ppm) * 1e-6  # the far clock against this one
@@ -234,7 +251,7 @@ class Air:
                 raise RuntimeError("the clocks have drifted too far apart for this chunk size")
             column = []
             for mic in range(self.room.mics):
-                far = self.between[end][mic].heard(self.played[1 - end], a, count)
+                far = self.between[end][mic].heard(self.sent[1 - end], a, count)
                 if self.room.ppm and far.any():
                     far = sample_at(oversampled(far), at - a)
                 else:
@@ -276,17 +293,18 @@ class Decoding:
 def _knocks(room, loud, seconds, every):
     """Sudden sounds at random moments, one in `every` seconds on average: where each starts, and what each phone's
     microphones hear of it. Both phones hear it at once, up to 6 dB louder or softer than one another, and it
-    dies away by 40 dB over its length. `loud` is a data frame's strength at the other phone."""
+    dies away by 40 dB over its length. `loud` is a data frame's strength at each phone."""
     rng = np.random.default_rng([39, room.seed])
     found, at = [], rng.exponential(every)
     while at < seconds:
         n = int(SR * np.exp(rng.uniform(*np.log(KNOCK))))
         kind = ("white", "pink")[rng.integers(2)]
-        top = loud * 10 ** (rng.uniform(*KNOCK_DB) / 20)
+        top = 10 ** (rng.uniform(*KNOCK_DB) / 20)
         fade = 10 ** (-2 * np.arange(n) / n)
         found.append((int(at * SR), [
-            np.stack([top * 10 ** (side / 20) * fade * rooms.noise(kind, n, rng) for _ in range(room.mics)], axis=1)
-            for side in rng.uniform(-3, 3, 2)]))
+            np.stack([at_end * top * 10 ** (side / 20) * fade * rooms.noise(kind, n, rng)
+                      for _ in range(room.mics)], axis=1)
+            for side, at_end in zip(rng.uniform(-3, 3, 2), loud, strict=True)]))
         at += rng.exponential(every)
     return found
 
@@ -314,7 +332,7 @@ class Message:
 
 
 def converse(core, room, seed, texts=8, sizes=SIZES, pause=(3.0, 3.0), settings=None, decode=0.0,
-             knocks=0.0):
+             knocks=0.0, devices=None):
     """A cold start with a text each way, `texts` more taken in turns, then one message of each of `sizes` bytes, from
     either phone. After each receipt a time between the two of `pause`, in seconds, passes before the next. The
     second phone starts up to 10 seconds after the first. An application sends as soon as it may, and sends again
@@ -323,7 +341,7 @@ def converse(core, room, seed, texts=8, sizes=SIZES, pause=(3.0, 3.0), settings=
     never if that is 0. Returns times in seconds from the first phone's start."""
     rng = np.random.default_rng([53, seed])
     reference, _ = core.encode(14, seed)
-    air = Air(room, reference, LONGEST, knocks)
+    air = Air(room, reference, LONGEST, knocks, devices)
     lib = core.lib
     offset = float(rng.uniform(0, 10))
     give_up = offset + PATIENCE
@@ -410,21 +428,25 @@ def open_core(path):
 
 def one(job):
     seed, hold, made_by = job
-    names = ("sound", "texts", "sizes", "pause", "decode", "knocks")
-    sound, texts, sizes, pause, decode, knocks = (made_by[k] for k in names)
+    names = ("sound", "texts", "sizes", "pause", "decode", "knocks", "noise", "devices")
+    sound, texts, sizes, pause, decode, knocks, noise, devices = (made_by[k] for k in names)
     motion, speed, mics = HOLDS[hold]
     room = replace(room_for(seed), motion=motion, speed=speed, mics=mics, both=hold.startswith("both"))
+    if noise is not None:
+        room = replace(room, snr_db=noise)
     settings = {} if sound == 14 else dict(tx_profile_id=sound, rx_profile_id=sound)
-    result, _ = converse(CORES[0], room, seed, texts, sizes, pause, settings, decode, knocks)
+    result, _ = converse(CORES[0], room, seed, texts, sizes, pause, settings, decode, knocks,
+                         MEASURED if devices else None)
     return dict(evidence_class=EVIDENCE, seed=seed, hold=hold, made_by=made_by, room=room.describe(),
                 direct_to_reverberant_db=rooms.direct_to_reverberant_db(room), **result)
 
 
 def code_version(source):
-    """What the rows depend on: the C core's sources and the simulator's, as a short hash."""
+    """What the rows depend on, as a short hash: the sources of the C core and simulator, and the measured devices."""
     digest = hashlib.sha256()
     for path in [*sorted(p for p in source.rglob("*") if p.suffix in (".c", ".h")),
-                 *(HERE / name for name in ("channel.py", "conversation.py", "core.py", "rooms.py", "study.py"))]:
+                 *(HERE / name for name in ("channel.py", "conversation.py", "core.py", "rooms.py", "study.py")),
+                 *(rooms.SOUNDINGS / name for name in rooms.DEVICES.values())]:
         digest.update(path.read_bytes())
     return digest.hexdigest()[:16]
 
@@ -432,7 +454,8 @@ def code_version(source):
 def run(args):
     done = set()
     made_by = dict(core=args.commit or "checkout", sound=args.sound, texts=args.texts, sizes=list(args.sizes),
-                   pause=list(args.pause), decode=args.decode, knocks=args.knocks)
+                   pause=list(args.pause), decode=args.decode, knocks=args.knocks, noise=args.noise,
+                   devices=args.devices)
     with tempfile.TemporaryDirectory(prefix="cyrinx-conversation-") as folder:
         source = at_commit(args.commit, folder) if args.commit else CORE
         made_by["code"] = code_version(source)
@@ -513,6 +536,10 @@ def main():
     parser.add_argument("--decode", type=float, default=0.0, help="seconds a phone needs to decode a data frame")
     parser.add_argument("--knocks", type=float, default=0.0,
                         help="seconds between sudden loud sounds on average, 0 for none")
+    parser.add_argument("--noise", type=float, metavar="DB",
+                        help="how far the steady noise lies below a data frame; without it each room has its own")
+    parser.add_argument("--devices", action="store_true",
+                        help="send through the measured speakers and microphones of a Mac and a Pixel 7a")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     args = parser.parse_args()
     if args.what == "run":

@@ -1779,9 +1779,11 @@ bool session_peer_reads_dense(const cyrinx_session_engine_t *session) {
     return session->conn.peer_reads_dense;
 }
 
-void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks) {
+void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks,
+                              uint64_t airtime_ticks) {
     session->sturdy_profile_id = profile_id;
     session->sturdy_blocks = blocks;
+    session->sturdy_airtime_ticks = airtime_ticks;
 }
 
 void session_prefer_sturdy(cyrinx_session_engine_t *session, bool prefer) {

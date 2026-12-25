@@ -231,7 +231,64 @@ random moments, with today's receiver and the second attempt.
 
 Nothing was lost, because the link repeats what the noise covered, but that takes time: with a burst about every 7
 seconds the photo took longer in 20 of 40 rooms and was faster in none. The loudness, lengths and rates are
-guesses, not recordings, and steady loud noise or music is a different and harder case.
+guesses, not recordings. Steady loud noise is harder ([next section](#steady-noise)); music was not tried.
+
+## Steady noise
+
+Added on 2026-12-25. `--noise DB` sets how far each room's own kind of noise (white, pink, speech-like, clicks or a
+fan) lies below a data frame of profile 14 at the other phone, between 2 and 20 kHz. Rooms 360 to 399, both phones
+still, one microphone, 4 texts and 2 longer messages at random moments, on main with #351.
+
+| Noise below the data frame | First exchange of texts | Texts confirmed | of them within 5 s | 600 bytes | 10,800 bytes sent | and confirmed |
+|---|---:|---:|---:|---:|---:|---:|
+| 10 dB | 39 of 40 | 153 of 160 | 146 | 38 of 40 | 38 | 38 of 40 |
+| 7.5 dB | 38 of 40 | 152 of 160 | 146 | 36 of 40 | 36 | 30 of 40 |
+| 5 dB | 38 of 40 | 152 of 160 | 140 | 24 of 40 | 24 | 22 of 40 |
+| 2.5 dB | 34 of 40 | 136 of 160 | 125 | 14 of 40 | 14 | 13 of 40 |
+| 0 dB | 31 of 40 | 124 of 160 | 107 | 13 of 40 | 13 | 8 of 40 |
+
+A conversation ends at the first message that takes over 2 minutes, and what it never came to counts as failed. So
+a photo often fails because the 600 bytes before it did. At 5 dB, 24 conversations got as far as the photo and 22
+confirmed it, and all 152 texts that were sent were confirmed.
+
+The kind of noise matters most, so these numbers hold for this mix of rooms only. At 5 dB the photo was confirmed
+in 13 of 13 rooms with speech-like noise, 2 of 2 rooms with clicks, 6 of 12 rooms with white noise, 1 of 4 rooms
+with pink noise and 0 of 9 rooms with a fan. Both rooms that failed at 10 dB had a fan, and so did seven that
+worked. A fan's noise is strongest at the low end, where the control sound is, which may be why.
+
+Profiles 11 and 12 were tried for the longer messages in 20 other rooms at 5 dB, and got no more photos through.
+
+## Through measured speakers and microphones
+
+Added on 2026-12-25. The phones above play and hear all pitches alike. `--devices` gives them the strength at each
+pitch that was measured between a Mac and a Pixel 7a on 2026-06-11, averaged over 1 kHz: Mac to Pixel for the first
+phone's sound, and Pixel to Mac for the second's
+([how](simulated-rooms-2026-12-24.md#with-a-measured-speaker-and-microphone)). A data frame leaves as loud between
+2 and 20 kHz as before, so the weak pitches come closer to the noise. (After the room it arrives within 0.4 dB of
+that, and the noise is set from what arrives.) A phone's own sound in its own microphone stays as it was: only the
+two measurements between the devices are used. Rooms 460 to 499, one microphone, 4 texts and 3 longer messages
+at random moments, main with #369. The numbers are confirmed messages of 40, and the last column is about the
+photo.
+
+| Phones | Pitches | 600 bytes | 2,000 bytes | 10,800 bytes | within 25 s |
+|---|---|---:|---:|---:|---:|
+| both still | all pitches alike | 40 | 40 | 40 | 40 |
+| both still | measured | 40 | 40 | 38 | 34 |
+| one held | all pitches alike | 34 | 33 | 30 | 18 |
+| one held | measured | 33 | 31 | 27 | 18 |
+
+All 160 texts were confirmed in each of the four rows. With both phones still, four photos took more than 3 seconds
+longer and two were never confirmed. All six were among the ten rooms with noise less than 15 dB below the data
+frame. Shorter messages also slowed in two quieter rooms (noise 18 and 20 dB below). With one phone held, four
+photos were lost and one was gained; the photo was tried in 33 rooms without the measured pitches and 31 with them.
+Differences of 40 to 38 and 30 to 27 can be chance.
+
+The way back seems to suffer more. With both phones still, 15 of the 66 longer messages sent through the Pixel to
+Mac measurement were lost or took more than 3 seconds longer, against 3 of 54 the other way. With one held it was
+18 of 59 against 5 of 38. That fits the measurement, where Pixel to Mac is weaker at the high pitches the data
+sound uses. It is a lead, not proof: the noise is not shared evenly between the two directions.
+
+One pair on one desk was measured, and with it some of that desk.
 
 ## Limits
 
@@ -240,7 +297,9 @@ guesses, not recordings, and steady loud noise or music is a different and harde
 - A held phone hears its own sound through a room that stands still.
 - Decoding times are good to about 0.04 s.
 - The held movement was fitted to recordings of up to 2 seconds. Over minutes it is a guess.
-- Except in the table above, decoding takes no time. On a phone it does, and it adds to every wait.
-- No speaker distortion or measured speaker response, and no audio processing by the phone. The background noise
+- Except in the table with decoding times, decoding takes no time. On a phone it does, and it adds to every wait.
+- No speaker distortion, no audio processing by the phone, and only one measured pair of devices. The noise
+  does not pass through the measured microphone, which would also weaken it at some pitches, so `--devices` may
+  overstate the harm. The background noise
   does not change during a conversation, except for the sudden sounds above. Those have no echo, and the loudest are
   cut off at the microphone's limit as they start.

@@ -68,10 +68,11 @@ bool cyrinx_internal_stream_rx_may_read(const cyrinx_stream_rx_t *rx, uint64_t s
  * block). No effect when this receiver has delivered a later frame. */
 void cyrinx_internal_stream_rx_read_elsewhere(cyrinx_stream_rx_t *rx, uint64_t start, uint64_t end);
 
-/* Worker. Where the chirp of the frame now being located or awaited starts. False while the receiver
- * is only searching. With several profiles, a frame that was not readable at a shorter length and may
- * still be a longer one comes first; the echo of a delivered frame does not count. */
-bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint64_t *out_start);
+/* Worker. Where the chirp of a frame starts whose sound may still be arriving; ask for index 0, 1, ...
+ * until false. With several profiles, those come first that were not readable at a shorter length and may
+ * still be longer; the echo of a delivered frame does not count. The last is the one being located or
+ * awaited. None while the receiver is only searching. */
+bool cyrinx_internal_stream_rx_candidate(const cyrinx_stream_rx_t *rx, uint32_t index, uint64_t *out_start);
 
 /* Worker. The frame the search has stopped at, only once its start is final: it is awaited, not being
  * located. With several profiles that is until the shortest one's length is in. */

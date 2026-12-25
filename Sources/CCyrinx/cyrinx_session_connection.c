@@ -333,6 +333,11 @@ cyrinx_abi_status_t session_handle_disconnect(cyrinx_session_engine_t *session,
 
 /* ---------------- Received messages ---------------- */
 
+bool session_from_peer(const cyrinx_session_engine_t *session, const uint8_t *data, size_t length) {
+    return session_connection_live(session) &&
+           session_wire_from(data, length, session->conn.peer_wire_id, session->conn.association);
+}
+
 uint64_t session_peer_heard(const cyrinx_session_engine_t *session) {
     return session->peer_heard;
 }
@@ -428,16 +433,17 @@ static void judge_timing(cyrinx_session_engine_t *session, const session_assoc_t
     conn->timing_refused = conn->timing_refused || conn->refusal_stated;
 }
 
-/* Admission for every path that opens an inbound connection, fresh or
- * replacing an abandoned attempt: never a retry of an attempt that ended
- * here, only while accepting inbound, and at most one per retry interval.
- * Counts the request as ignored when it is refused. */
 /* The last connection's end must be acknowledged before a new one: keep this request until then. */
 static void keep_request(cyrinx_session_engine_t *session, const session_assoc_t *request) {
+    session->associations_ignored += session->kept_request.type != 0 ? 1u : 0u; /* a newer one replaces it */
     session->kept_request = *request;
     session->kept_at = session->now;
 }
 
+/* Admission for every path that opens an inbound connection, fresh or
+ * replacing an abandoned attempt: never a retry of an attempt that ended
+ * here, only while accepting inbound, and at most one per retry interval.
+ * Counts the request as ignored when it is refused. */
 static bool inbound_admitted(cyrinx_session_engine_t *session, const session_assoc_t *request) {
     if (retired(session, request)) {
         session->associations_ignored++; /* a retry of an attempt that already ended here */

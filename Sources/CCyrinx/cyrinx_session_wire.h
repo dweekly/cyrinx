@@ -194,6 +194,9 @@ uint32_t session_bundle_decode(const uint8_t *data, size_t length,
 void session_tail_encode(const session_part_t *parts, uint32_t count, uint8_t *block, uint32_t block_bytes);
 uint32_t session_tail_decode(const uint8_t *block, uint32_t block_bytes,
                              session_part_t parts[SESSION_TAIL_PARTS]);
+/* Whether a control message read from the air claims to come from `sender`, or belongs to the association
+ * with it. Its own CRC and everything else are left to its decoder. */
+bool session_wire_from(const uint8_t *data, size_t length, uint32_t sender, uint32_t association);
 /* Write SESSION_WIRE_ACK_OVERHEAD + bitmap_bytes bytes; returns that length. */
 size_t session_ack_encode(const session_ack_t *ack, uint16_t service, uint8_t *out);
 bool session_ack_decode(const uint8_t *data, size_t length, uint16_t service, session_ack_t *out);

@@ -63,8 +63,8 @@ Conversation state is in-memory only for 3.0.
 Accounts, cloud sync, background delivery, push notifications, read receipts,
 typing indicators, contact identity, attachments other than small pictures, and
 encryption. A contact card
-is whatever its sender typed; it identifies nobody. Live audio on iOS is not
-built yet.
+is whatever its sender typed; it identifies nobody. The iPhone app
+has not chatted by sound on a phone yet ([LIVE.md](LIVE.md)).
 
 ## Why the simulated version comes first
 
@@ -119,8 +119,10 @@ python3 -m venv .venv
 ```
 
 In CI, the Swift suites run on a Mac when files under `Apps/Chat/` change
-(`chat-c3-28.yml`). The `CyrinxChatKit` suite also runs on Linux, with the Kotlin
-suite and the generator's self-test, on every pull request that changes more than documents (`linux-gates.yml`).
+(`chat-c3-28.yml`). On every pull request that changes more than documents, Linux runs the Swift suites of
+`CyrinxChatKit`, `CyrinxChatApp` and `CyrinxChatLive`, the Kotlin suites and the generator's self-test
+(`linux-gates.yml`). There, a small package (`apple/LinuxStandIns`) takes the place of Apple's CryptoKit, and
+pictures are not decoded.
 
 See `ENVELOPE.md` §9 for the full regeneration policy (regeneration is
 permitted only alongside a spec change, and the resulting JSON is
