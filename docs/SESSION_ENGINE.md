@@ -160,7 +160,7 @@ they do not stop spoofing.
 | Slowing our beacons, or ending our attempt to connect, with invented turn messages between two others | The wait between beacons is drawn anew, up to four times as long but not past a third of the peer expiry, unless the ordinary wait is longer; the host may ask again | Finding a peer takes up to four times as long, and an attempt whose target's wire id the sender knows can be ended |
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
 | Ending our attempt to connect with an invented beacon | Only once two requests have gone unanswered and the peer asked has been silent for two of the longest beacon intervals, whether or not it is still in the peer table | An attempt whose peer is there but out of earshot for that long ends early, and may be followed by one to the invented id |
-| Ending a connection with an invented beacon | Only once the peer has been silent for longer than a turn and two beacon intervals take, and only by an id first heard after that silence began, or by the peer's own id | Someone who can also drown out the peer for that long ends the connection sooner than the link timeout would |
+| Ending a connection with an invented beacon | Only once the peer has been silent for longer than two beacon intervals and a turn take, or for two beacon intervals and three questions where this endpoint speaks up, and only by an id first heard after that silence began, or by the peer's own id | Someone who can also drown out the peer for that long ends the connection sooner than the link timeout would |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
 
 ### Beacon wire format
@@ -485,7 +485,9 @@ zero). Connection ids are unique within an epoch.
   `turn_latency_ticks`, one `control_airtime_ticks` (or `text_airtime_ticks`,
   when longer) and one idle poll together. The idle poll is an initiator's own
   `idle_poll_ticks`; a responder is not told its peer's and allows for the
-  longest, 30,000. An initiator must also have reclaimed two turns since the
+  longest, 30,000. Where this endpoint speaks up it asks instead, and the idle
+  poll, the lease and the rest need not pass once the questions are spent (see
+  "Asking a doubted peer"). An initiator must also have reclaimed two turns since the
   last return, and hold the turn: a device heard while the peer may still be
   answering is acted on when that turn is reclaimed. The same commit reports the new peer
   (`PEER_UPDATED`; of several the one heard last), so the host can turn to it. This is a rule of thumb, not a
@@ -494,6 +496,22 @@ zero). Connection ids are unique within an epoch.
   same device: a stranger that arrives while the peer cannot be heard for that
   long ends the connection too. For a responder one lost grant can be enough,
   if a stranger appears just then.
+- **Asking a doubted peer.** Where this endpoint speaks up, a beacon that could be
+  the restarted peer's (as above: a device that accepts connections, first heard
+  since the peer was, or the peer's own beacon) makes it ask. An initiator that holds the turn
+  lends it half a `turn_latency_ticks` later instead of at the next idle poll. A responder that
+  was lent a turn before repeats its return with the pending flag, but only one answer time and
+  half a `turn_latency_ticks` later, so that the two do not ask at the same moment when both
+  heard the beacon, and again after each such time without an answer. Three questions
+  without an answer and two of the longest beacon intervals of silence end the connection.
+  A question that was not played does not count, and anything heard from the peer starts the
+  count again. While it listens to a sound it sends no question; noise puts off the end by one
+  answer time at most. When two others are heard to connect to each other, the doubt ends until
+  a device is heard again, and while two others talk only the ordinary turns go on: their
+  messages would cover the answers. Normally a stranger costs one exchange. With the live link's settings the next
+  message after a restart was confirmed after 37 to 39 seconds on average instead of
+  about 60 (simulated). A live peer that cannot be heard for that long while a
+  stranger appears is given up sooner too.
 - **Turn numbers (the rule since #220).** They run from 1 to 255 and then
   repeat, and a responder tells newer from older over half of them, 127. Two
   rules keep an old frame from passing for a current turn. An initiator that
