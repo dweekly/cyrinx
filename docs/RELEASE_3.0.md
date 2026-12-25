@@ -1,19 +1,140 @@
 # Cyrinx 3.0: draft release notes and what is left
 
-**Draft. Nothing here is released.** Lines marked OPEN are not true yet. This
-file becomes `docs/releases/v3.0.0.md` when every line in it is true.
+**Draft. Nothing here is released.** This describes `main` on 2026-12-25. Lines marked OPEN are not true
+yet. This file becomes `docs/releases/v3.0.0.md` when every line in it is true.
 
 ## In plain English
 
-Cyrinx 2.0 showed how fast sound can carry data from one laptop to one phone.
-Cyrinx 3.0 is about something more basic: two idle devices find each other by
-sound alone and connect. Each sends the other a short message
-and learns if it was confirmed.
+Cyrinx 2.0 showed how fast sound can carry data from one laptop to one phone, which recorded it for the laptop
+to decode afterwards. Cyrinx 3.0 is about conversation: two devices that know nothing of each other find each
+other by sound alone, connect, and send messages both ways. The sender learns whether each one was confirmed.
 
-It is a **developer preview**. It is for people who want to build on it or test
-it, not for shipping in a product. It is slow, it has been tried in one
-room, and its interfaces will change. The iPhone code has never run on an
-iPhone.
+It is a **developer preview**, for people who want to try it or build on it. It is not ready for a product:
+
+- With real sound, the way it works now has been tried between two Android phones, in one garage.
+- **On an iPhone and in a second room it is not yet tested.**
+- People hear it, anyone nearby can receive it, and nothing proves who sent it.
+- Its interfaces and its sounds can still change.
+
+## What you get
+
+- **Messages with a clear ending.** `SoundMessenger`, a small library in Swift and Kotlin, asks for the
+  microphone, finds a nearby device, connects, and sends bytes. Each message ends as delivered, not delivered,
+  unconfirmed or cancelled. You choose no signal formats and write no audio code ([how to use
+  it](MESSAGING.md), [step by step](ADD_TO_YOUR_APP.md)). It has run in simulation only. The parts below it
+  have run with real sound.
+- **A chat app to try**, for Mac, iPhone and Android, with text, contact cards and small pictures
+  ([how to run it](../Apps/Chat/LIVE.md)). The iPhone one has run with sound only in Apple's simulator.
+- **The live link**, in portable C, for programs that supply their own sound input and output
+  ([docs](LIVE_LINK.md)). It takes turns, sends again only the parts that were lost, and uses a sound of about one
+  second for short texts.
+- **Sounds for devices a little apart.** The fast settings of 2.0 were made for a phone lying on a laptop. New
+  ones leave pauses for echoes to fade ([docs](DESK_PROFILES.md)).
+- **Files for a bug report** that say what the link heard and did ([docs](DIAGNOSTICS.md)).
+
+| On | Messages by sound |
+|---|---|
+| Android 9 or newer | Tried with real sound on a Pixel 7a and a Moto G. You build the libraries from this repository; there is no package to download |
+| Mac, macOS 13 or newer | Tried with real sound on 2026-12-02, with an older and slower control sound. No Mac has exchanged messages using the present one. Two Macs together: simulated only |
+| iPhone, iOS 17 or newer | **Not yet tested.** The code for playing, recording and messages is there and has never run on an iPhone. `SoundMessenger` refuses to start there |
+
+## If you already use Cyrinx
+
+**From 2.0: your code should keep building.** No public declaration of 2.0 has been removed or changed, in
+Swift or in C, and the products and the oldest supported systems are the same. This comes from comparing the
+sources of `v2.0.0` and `main`.
+
+**2.0's fast codec (`BulkPHY`, `cyrinx_bulk.h`) and today's read each other.** For all five 2.0 settings and one
+smaller one, both versions produced exactly the same samples, and each read the other's frame whole. That
+was a check on a computer, without real sound.
+
+**An app that uses only the 2.0 interfaces does not understand 3.0 messages.** Finding, connecting and
+messages are new, with sounds of their own.
+
+**Development builds are different: old and new ones can't hear or can't connect to each other.** If you built
+the live link or the chat app from `main` before 2026-12-25, rebuild both ends from the same version. The default
+sound for greetings and receipts changed on 2026-12-24 ([#310](https://github.com/dweekly/cyrinx/pull/310)), and
+connecting changed again the next day ([#344](https://github.com/dweekly/cyrinx/pull/344)). Future versions may
+do the same.
+
+Some 2.0 calls behave differently, because the old result was wrong:
+
+- `AcousticCalibration.calculateTHD` returns NaN, not 0, when it cannot measure the distortion.
+- `VDSPPHY.demodulateOFDM` throws when you give an expected length and nothing of that length was decoded.
+- Two of the old tone codecs, `basic` and `dtmf`, read back their own messages. In 2.0 the first lost every
+  message that was not empty, and the second missed some.
+- The C codec returns an error when memory runs out. It used to crash.
+
+## How fast it is
+
+Speeds below count from pressing send until the sender knows that the message arrived. That is what a person
+waits for, and it is far slower than the sound itself.
+
+### Measured with real sound
+
+Two phones, a Pixel 7a and a Moto G, lying still in one garage at full volume, on 2026-12-25
+([study](research/garage-quick-turns-2026-12-25.md)). Nothing else was being sent:
+
+| Median (range), in seconds | The phone that opened the connection | The other phone |
+|---|---:|---:|
+| 40 bytes | 3.0 (2.9 to 3.0), 18 messages | 2.6 (2.6 to 2.7), 18 messages |
+| 700 bytes | 4.9 (4.9 to 4.9), 4 messages, later build | 4.0 (4.0 to 5.5), 8 messages, later build |
+| 5,000 bytes, about 3 kbps | 12.1 (12.1 to 12.7), 4 messages | 11.3 (11.2 to 12.4), 4 messages, later build |
+
+- **Reliability there:** all 176 messages of the trial were confirmed, none sent twice. With so few of each kind,
+  a failure that happens once in twenty tries could have been missed.
+- **From nothing to a confirmed text each way:** 10.5 s in the middle of 6 starts (8.8 to 12.7), from when the
+  second app started. Starts can take longer. With an earlier build the slowest of 12 took 51 s, because both
+  phones had greeted at the same moment.
+- **When both send at once** it takes longer: 4.7 to 10.6 s for 300 or 700 bytes, with the earlier build.
+- **The Android chat app**, between the same two phones: 42 of 42 texts, contact cards and pictures confirmed
+  ([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
+
+The first trial ran a test program on the live link, not `SoundMessenger`, with both phones set by hand to
+listen for one format. These builds are not the release build.
+
+**With a Mac**, only the older and slower control sound has been tried, on one desk on 2026-12-02. A
+text each way was confirmed within 90 seconds in 15 of 20 starts, 10 of 10 at the volume as found and 5 of 10 at
+about half ([study](research/cold-start-matrix-2026-12-02.md)). The successful ones typically took about 70 s.
+
+**Against other software**, in recordings between the same two phones: Cyrinx's short messages were all read
+when played alone, and its 16-byte sound held up best under speech and music. ggwave survives strong
+compression better, and Cyrinx's 5,376-byte frame arrived whole in only 14 of 32 tries
+([study](research/side-by-side-garage-2026-12-25.md)).
+
+### Simulated only
+
+These come from computer models of rooms. They show where to look, not what a real room will do.
+
+- **A phone in the hand:** short texts were all confirmed, in about 3 s. Photos of 10,800 bytes often stalled:
+  27 of 40 conversations got one across with one phone held and 20 of 40 with both, against 40 of 40 with both
+  still. That was a build of 2026-12-24 ([study](research/simulated-conversations-2026-12-24.md)).
+- **A phone moved at 10 cm/s:** 7 of 40 pairs never finished their first exchange of texts (same study).
+- **Longer messages:** 10,000 bytes take about 7 s from a Mac and 21 s from a phone
+  ([times](ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
+- **Recovery after lost sounds, broken audio or a restarted app** has been worked on and tested in simulation only.
+
+### The 65.9 kbps of 2.0
+
+That result stands as published: one laptop to one phone lying on it, one way, decoded afterwards on the
+laptop. It is not a speed for messages between two devices, and not a 3.0 result.
+
+## What does not work, or is not known
+
+- **iPhone:** not yet tested. **A second room:** not yet tested. Two rooms would still not predict a third.
+- **Moving devices** have not been tried with real sound on purpose. The simulations above say to expect
+  trouble with anything longer than a short text.
+- **Quiet volume:** at about half volume a Mac and the Pixel completed only 1 of 5 starts in time on 2026-12-02. With the
+  present control sound two phones managed 6 of 6 at about half volume, still loud against the background. The
+  library never checks or changes the volume.
+- **Noisy places** have not been tried with a whole conversation in real sound.
+- **You cannot choose who answers.** It connects to any device in earshot that runs Cyrinx, which may be using
+  another app. It holds one connection at a time.
+- **There is no encryption and no proof of identity.** Do not send secrets, and treat what arrives as hostile.
+- **It is audible.** There is no silent mode.
+- **An app that vanishes without a goodbye** can take up to two and a half minutes to be noticed.
+- **"Unconfirmed" means nobody can tell.** The message may have arrived, so sending it again can deliver it twice.
+- **Nothing compatible is promised yet**, neither in the new interfaces nor in the sounds.
 
 ## The claim we want to make
 
@@ -22,138 +143,22 @@ iPhone.
 > seconds, in *X* of *Y* attempts. Devices, placements, volumes and both rooms
 > are named, and every attempt is counted, including the failures.
 
-*T*, *X* and *Y* come from the measurements below and are filled in last.
-
-## What has been measured
-
-A **cold start** below means that both devices have been silent, are then started,
-and know nothing of each other. A **receipt** is the other device's reply that
-the whole message arrived.
-
-One desk, one evening (2026-12-02), a MacBook Pro, a Pixel 7a and a Moto G,
-running the code then on `main`. An attempt passes if both messages and both
-receipts arrive within 90 seconds of the second device's start
-([method, every attempt and limits](research/cold-start-matrix-2026-12-02.md)).
-
-| Pair | Volume as found | About half volume |
-|---|---:|---:|
-| Mac with Pixel | 5 of 5 | 1 of 5 |
-| Mac with Moto | 5 of 5 | 4 of 5 |
-| Pixel with Moto (both set by hand to the same format) | 4 of 5 | 4 of 5 |
-
-That is 23 of 30. The median receipt took about 70 seconds. The volume as found
-was near or at maximum on every device.
-
-Those 30 are the planned series. Outside it, that evening: a repeat of the
-series was cut short after three passes, with a fourth attempt under way, and 20
-attempts using tones for the short control messages all failed. The tones are not
-part of the claim.
-
-On 2026-12-24 the two phones ran again on the same bench, at full volume. On
-the defaults of that time, with longer sounds, 7 of 8 cold starts passed. In the eighth both messages
-arrived, but the second receipt took 141 seconds.
-
-Later that day, with a newer build, came a comparison of two settings. With the
-shorter sounds of [#297](https://github.com/dweekly/cyrinx/pull/297), which
-are on `main` and are the default since [#310](https://github.com/dweekly/cyrinx/pull/310), every attempt passed. So did every
-attempt with the longer sounds that were the default then:
-
-| Median (range), seconds | Shorter sounds, 12 starts | Longer sounds, 6 starts |
-|---|---:|---:|
-| Both messages confirmed, from the second phone's start | 19.0 (12.2 to 51.0) | 57.5 (53.2 to 63.6) |
-| One 40-byte message, from send to receipt | 5.3 (4.4 to 6.3) | 26.2 (18.9 to 37.8) |
-
-The three slowest starts were those in which both phones called at the same
-moment. Their logs show that this was chance: each phone called when its own
-random wait ended. The phones did not move, and the garage was quiet.
-
-A third build that day added [#301](https://github.com/dweekly/cyrinx/pull/301)
-and [#304](https://github.com/dweekly/cyrinx/pull/304). In three conversations of
-12 texts of 40 bytes each, one text every few seconds, all 36 texts got their
-receipt on the first try. The median from send to receipt was 3.0 s for the phone
-that opened the connection and 2.7 s for the other. The one earlier conversation
-with the same pause took 6.2 s and 13.8 s (medians of five texts each). It ran
-earlier in the day, not alternated with these. All 13 cold starts tried with
-#301 (7) or with both (6) passed; the medians to both receipts were 14.0 s and 12.6 s.
-
-At about half volume, on the build with both, 12 of 12 cold starts passed: 12.4 s to
-both receipts with the short sounds and 57.8 s with the longer sounds (medians, 6
-starts each). The signal was still about 30 dB over the noise, so this does not show
-where either begins to fail. Every attempt of the day is in the
-[study](research/garage-short-sounds-2026-12-24.md).
-
-These numbers describe those builds. The changes still open alter the signal and
-the timing, so **the release build needs its own run**, and these must not be
-quoted as 3.0 results.
-
-## What is new since 2.0
-
-On `main` now, all of it experimental:
-
-- **The live link**: one C object that finds another device, connects, takes turns and
-  exchanges messages, on macOS and Android ([LIVE_LINK.md](LIVE_LINK.md)).
-- **Truthful outcomes**: a sender reports a receipt, or "unconfirmed" when it
-  cannot know, and "failed" only when loss is proven
-  ([SESSION_MESSAGES.md](SESSION_MESSAGES.md)).
-- **Sending again only what was lost**: the receiver says which pieces it holds and only the missing ones
-  are sent again. Shown in simulation.
-- **Desk settings**: signals with pauses long enough for desk echoes to fade, where
-  2.0's fast settings recovered nothing ([DESK_PROFILES.md](DESK_PROFILES.md)).
-- **Streaming receiver and transmitter** in portable C, for live audio of any
-  chunk size ([STREAM_RX.md](STREAM_RX.md), [STREAM_TX.md](STREAM_TX.md)).
-- **Short control sounds** that carry answers and changes of turn ([CONTROL_BEARER.md](CONTROL_BEARER.md)),
-  active measurements ([MEASUREMENTS.md](MEASUREMENTS.md)) and files to attach
-  to a bug report
-  ([DIAGNOSTICS.md](DIAGNOSTICS.md)).
+*T*, *X* and *Y* are filled in last, from the release build. The numbers above describe earlier builds and must
+not be quoted as 3.0 results.
 
 ## What is left before release
 
-| Item | Why it matters | State on 2026-12-24, 23:20 UTC |
-|---|---|---|
-| Two phones, or two Macs, connect by default ([#277](https://github.com/dweekly/cyrinx/pull/277)) | Each used to listen for a sound the other never makes | DONE. Every device listens for both formats. Tried with two phones; two Macs not yet |
-| Shorter waits while connecting ([#289](https://github.com/dweekly/cyrinx/pull/289)) and shorter sound queues on Android ([#293](https://github.com/dweekly/cyrinx/pull/293)) | Less silence between sounds | DONE |
-| Short control sound and short texts ([#297](https://github.com/dweekly/cyrinx/pull/297)) | Send to receipt in about 5 s instead of 26 between two phones | DONE. The default in the library and the apps since [#310](https://github.com/dweekly/cyrinx/pull/310). A device on an older build and one on a newer do not hear each other |
-| Speak as soon as it is quiet ([#301](https://github.com/dweekly/cyrinx/pull/301)); receipt, text and turn in one sound ([#304](https://github.com/dweekly/cyrinx/pull/304)) | Before, the device that answered the call waited about 14 s for its receipt, the other about 6 s | DONE. About 3 s for either phone, on one bench at full volume |
-| The second phone's first text goes with its first receipt ([#313](https://github.com/dweekly/cyrinx/pull/313)) | It used to wait a whole turn | DONE. Simulated only: both receipts 11.3 s after a cold start instead of 14.9 |
-| No waiting for a long sound that was never there ([#317](https://github.com/dweekly/cyrinx/pull/317), [#319](https://github.com/dweekly/cyrinx/pull/319)) | A phone could take the end of its own sound for a long one and stay silent 3.5 s | DONE. Shown by replaying the recording in which it happened |
-| Shorter silences after a lost sound ([#325](https://github.com/dweekly/cyrinx/pull/325)), listening to the end of a sound before answering ([#328](https://github.com/dweekly/cyrinx/pull/328)) | One sound lost could cost more than ten seconds | DONE. Simulated only: with one sound in ten lost, a text is confirmed after about 6 s on average instead of 9 |
-| Input buffer of three seconds ([#335](https://github.com/dweekly/cyrinx/pull/335)); a sound's own echo no longer delays the next ([#337](https://github.com/dweekly/cyrinx/pull/337)) | On a real phone a busy moment lost sound, and an echo held the channel | DONE |
-| Answer sooner after a receipt ([#342](https://github.com/dweekly/cyrinx/pull/342)) | The second device waited for a turn it could have had | DONE. Simulated: 700 bytes sent right after a receipt are confirmed after 4.3 s instead of 9.0 |
-| A 1.4-second data sound for a few sentences ([#344](https://github.com/dweekly/cyrinx/pull/344)) | 700 bytes took a 4.2-second sound | DONE. Two still phones in the garage: 300 or 700 bytes confirmed 4.9 s after sending from the phone that opened the connection and 7.2 s from the other, without a repeat |
-| The second device sends a longer message at once on a quiet channel ([#350](https://github.com/dweekly/cyrinx/pull/350)) | It first asked for a turn, 2.4 s of every longer message | DONE. Simulated: 700 bytes confirmed after 3.4 s instead of 6.0 on a quiet channel. Real phones: being measured |
-| iPhone audio ([#251](https://github.com/dweekly/cyrinx/pull/251)) | iPhone is part of the claim | OPEN. The code is on `main` and has never run on an iPhone |
-| Cold starts with an iPhone, both ways | the claim | OPEN. Needs someone at the bench, from January 4, 2027 |
-| Cold starts in a second room | the claim | OPEN. Needs someone to carry the devices, from January 4, 2027 |
-| Cold starts of the release build on the first desk | the changes above alter the signal | OPEN |
-| Version, tag, artifacts | | OPEN. David's decision |
+| Item | State on 2026-12-25 |
+|---|---|
+| Two devices of any supported kind listen for each other's sounds by default | DONE. Tried with two phones. Two Macs: simulated only |
+| The short control sound and quick turns are the default | DONE. Real sound between two phones only |
+| A Mac exchanging messages with a phone, with the present sounds | OPEN. The bench Mac needs a permission that someone must grant at its screen |
+| iPhone: cold starts with a Mac and with an Android phone, both ways | OPEN. Not yet tested. Needs someone at the bench, from January 4, 2027 |
+| Cold starts in a second room | OPEN. Not yet tested. Needs someone to carry the devices, from January 4, 2027 |
+| `SoundMessenger` itself with real sound | OPEN |
+| Cold starts of the release build on the first bench | OPEN |
+| Version number, tag and files to publish | OPEN. David's decision |
 
-The scoring rules stay those of the December 2 study: the method is committed
-before the first attempt, an attempt is 60 s of silence and then a cold start,
-and all planned attempts are counted, with the stage at which each failure
-happened.
-
-## Known limits to state in the release
-
-- Two rooms are two rooms. Nothing predicts a third.
-- Volumes matter: at about half volume one pair mostly failed in the December
-  study.
-- Moving devices are not supported, and none has been tried. In 100 simulated
-  random rooms the phones' data sound arrived whole 96 times with still devices,
-  and 46 times with the receiving phone moving as people move a phone they hold
-  ([study](research/simulated-rooms-2026-12-24.md)).
-- Two Macs together have not been tried.
-- In one rare case a connection that could have recovered is ended: when the
-  replies to 127 turns in a row are lost although other sound still gets
-  through. By calculation that takes about an hour; a delivered message then
-  waiting for its receipt is reported "unconfirmed" ([SESSION_ENGINE.md](SESSION_ENGINE.md)).
-- The sound is audible.
-- No encryption or authentication: anyone in earshot can listen, and a peer's
-  identity is not verified.
-- Interfaces and the signal format may change without compatibility.
-
-## What 3.0 does not change
-
-The 2.0 result (65.875 kbps, one laptop to one phone lying on it, decoded
-afterwards on the laptop) stands as published and is not a 3.0 result. The live link is far
-slower: its desk settings carry 2,710 bytes/s from a Mac and 667 bytes/s from a
-phone while a burst of sound is playing, before turns and receipts.
+The scoring rules stay those of the [December 2 study](research/cold-start-matrix-2026-12-02.md): the method is
+committed before the first attempt, an attempt is 60 s of silence and then a cold start, and all planned attempts
+are counted, with the stage at which each failure happened.
