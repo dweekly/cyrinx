@@ -174,6 +174,8 @@ typedef struct session_connection {
     uint64_t hold_until;        /* no turn transmission before this tick; a responder's message may go */
     uint64_t next_poll_at;      /* initiator: offer an idle turn at this tick */
     bool peer_reads_short;      /* it said so in its request or acceptance */
+    uint32_t own_skip;          /* so many more messages go without the host's own frames: those broke, */
+    uint32_t own_failures;      /* so many messages in a row that tried them */
     uint64_t reclaim_at;        /* initiator: take the turn back here; UINT64_MAX until the grant is sent */
     uint64_t granted_lease;     /* initiator: the lease of the grant in force */
     uint64_t lease_end;         /* responder: the granted turn ends here */

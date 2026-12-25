@@ -21,6 +21,9 @@
 #include "cyrinx_session_internal.h"
 #include "cyrinx_session_wire.h"
 
+/* At most 2^3 messages in a row go without the host's own frames before those are tried again. */
+#define OWN_FAILURES_MAX 4u
+
 typedef session_transfer_t transfer_t;
 
 /* Message ids: 15 bits, with bit 15 naming the sender's role, so neither
@@ -452,6 +455,29 @@ static uint32_t frame_blocks(const cyrinx_session_engine_t *session, const trans
     return session->msg.sturdy ? session->sturdy_blocks : transfer->blocks_per_frame;
 }
 
+/* A new message goes in sturdy frames from the start while the host's own ones are out of favour, if the
+ * rounds suffice for it with one to spare. */
+static void choose_frames(cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    if (session->conn.own_skip == 0 || !sends_sturdy(session, transfer) ||
+        transfer->segments <= session->sturdy_blocks) {
+        return;
+    }
+    session->conn.own_skip--;
+    session->msg.sturdy = transfer->segments <= (uint64_t)(session->max_rounds - 1u) *
+                                                    frames_per_round(session) * session->sturdy_blocks;
+}
+
+/* The host's own frames brought a message through, or broke. After a break the next message goes without
+ * them, after another in a row the next two, then four, and so on: what broke one frame, such as a moving
+ * hand or the room, often breaks the next, but may be over later. */
+static void note_own_frames(cyrinx_session_engine_t *session, bool broke) {
+    session->conn.own_failures = !broke ? 0u
+                                 : session->conn.own_failures < OWN_FAILURES_MAX
+                                     ? session->conn.own_failures + 1u
+                                     : OWN_FAILURES_MAX;
+    session->conn.own_skip = broke ? 1u << (session->conn.own_failures - 1u) : 0u;
+}
+
 /* Once an acknowledgement says what the host's own frames brought: less than as many sturdy ones would have,
  * and the rest goes in those, if `later` rounds after this one can carry it, so that one may be lost. It need
  * not prove the loss: one that was composed too early only makes the rest slower. */
@@ -470,8 +496,11 @@ static void judge_frames(cyrinx_session_engine_t *session, const transfer_t *tra
         arrived += bit_get(msg->own, i) && !missing ? 1u : 0u;
     }
     const uint64_t room = later * frames_per_round(session) * session->sturdy_blocks;
-    msg->sturdy = msg->sturdy || (arrived < msg->own_frames * session->sturdy_blocks &&
-                                  transfer->segments - bit_count(msg->acked) <= room);
+    const bool broke = arrived < msg->own_frames * session->sturdy_blocks;
+    if (!msg->sturdy) {
+        note_own_frames(session, broke);
+    }
+    msg->sturdy = msg->sturdy || (broke && transfer->segments - bit_count(msg->acked) <= room);
     start_judging(msg);
 }
 
@@ -507,6 +536,7 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         }
         if (msg->head != transfer->id) {
             reset_head(msg, transfer->id);
+            choose_frames(session, transfer);
         }
         if (msg->planned) {
             return;
@@ -1560,6 +1590,9 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
             set_state(session, transfer, CYRINX_SESSION_TRANSFER_AWAITING_RECEIPT);
         }
         if ((ack->flags & SESSION_ACK_COMPLETE) != 0) {
+            if (msg->own_frames != 0) {
+                note_own_frames(session, false);
+            }
             transfer->done = transfer->segments;
             finish(session, transfer, CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED, CYRINX_SESSION_REASON_NONE);
         } else {
