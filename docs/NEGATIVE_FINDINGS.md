@@ -195,11 +195,14 @@ loopback; numbers are quoted as measured.
     a 43 ms guard on a single run:
     [docs/research/live-two-microphone-link-and-ranging-2026-11-10.md](research/live-two-microphone-link-and-ranging-2026-11-10.md).
 
-14. **`minimodem` above 300 baud fails over this acoustic channel.** Same-
-    hardware baseline: 300 baud decodes (237 bps), but 600/1200/2400 baud
-    return 1–2 garbage bytes — single-carrier FSK with no FEC/equalization dies
-    in the desktop multipath. (Not a knock on minimodem; it targets a different
-    channel. It illustrates why wideband + FEC is necessary here.)
+14. **`minimodem` above 300 baud failed on one pair of devices, and not on every
+    pair.** From a Mac to an iPhone, touching, 300 baud decoded (237 bps), but
+    600, 1200 and 2400 baud returned 1–2 garbage bytes. From the same kind of
+    test with a Pixel 7a a month later, 1200 baud got 99.8% of the text right
+    (about 958 bps), while 600 and 2400 still failed (at most 3%). The 600 baud
+    failure is unexplained. minimodem has no error correction and does not
+    correct for echoes; it is made for a different channel. Record: "minimodem
+    honor-defense run" in [the lab notes](../scratch/hw20k/NOTES.md).
 
 15. **An adaptive sounder that punts to "reposition" is the wrong behavior.**
     First version refused to transmit when the channel looked hard. Corrected:

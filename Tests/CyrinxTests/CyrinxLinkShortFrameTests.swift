@@ -10,6 +10,8 @@ struct CyrinxLinkShortFrameTests {
         let data: [Int]
         let first: PlayedSound?
         let arrived: Bool
+        /// From sending to the receipt.
+        let seconds: Double
     }
 
     /// `bytes` from one end of a new pair to the other, each with the default control sound. `lost` is silence
@@ -38,6 +40,7 @@ struct CyrinxLinkShortFrameTests {
         let message = (0..<bytes).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 8) }
         end.send(message)
         pair.run(seconds: 60) { !end.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).isEmpty }
+        let seconds = Double(pair.position - from) / 48_000
         let outcome = end.terminal(direction: CYRINX_LINK_DIRECTION_OUTBOUND).first?.outcome
         #expect(outcome == CYRINX_LINK_OUTCOME_RECEIPT_CONFIRMED)
         let received = other.terminal(direction: CYRINX_LINK_DIRECTION_INBOUND).first
@@ -46,7 +49,8 @@ struct CyrinxLinkShortFrameTests {
         }
         return Sent(
             data: sounds.map { ($0.to - $0.from) / 48 }, first: sounds.first,
-            arrived: received.flatMap { other.claim($0.transfer) } == message)
+            arrived: received.flatMap { other.claim($0.transfer) } == message,
+            seconds: seconds)
     }
 
     private static let short = 1_200..<1_500
@@ -74,6 +78,19 @@ struct CyrinxLinkShortFrameTests {
         let sent = try send(700, from: 0, lost: first.from..<(first.to + 1))
         #expect(sent.arrived && sent.data.count == 2, "\(sent.data)")
         #expect(Self.short.contains(sent.data[0]) && sent.data.dropFirst().allSatisfy(Self.long.contains))
+    }
+
+    /// Nobody asked for the repeat, so nothing says that the short sound was at fault. Asking first would have
+    /// taken as long as the sound.
+    @Test(
+        "When its announcement was lost too, both go again at once, and the sound stays short",
+        arguments: [0, 1])
+    func aRepeatWithoutAsking(sender: Int) throws {
+        let first = try #require(try send(700, from: sender).first)
+        let sent = try send(700, from: sender, lost: (first.from - 48_000)..<(first.to + 1))
+        #expect(
+            sent.arrived && sent.data.count == 2 && sent.data.allSatisfy(Self.short.contains), "\(sent.data)")
+        #expect(sent.seconds < 11, "\(sent.seconds)")
     }
 
     /// B listens for the Mac's sound only: it neither reads the short one nor sends it.
