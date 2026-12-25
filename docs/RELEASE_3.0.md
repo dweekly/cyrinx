@@ -124,12 +124,12 @@ described below. Nothing else was being sent:
   build older still, the slowest of 12 took 51 s, because both phones had greeted at the same moment.
 - **With another message still waiting for its confirmation**, 300 or 700 bytes took 4.7 to 10.6 s, with the earlier
   build.
-- **The Android chat app**, between the same two phones, as of December 25: 42 of 42 texts, contact cards and pictures
-  confirmed in each of three trials of 14 runs. In the newest one, with #382, texts and cards took 3.0 to 3.1 s until
-  confirmed, and all 14 goodbyes were heard. Pictures from the Moto, which used the denser sound, took 9.4 to 11.7 s
-  for 5,078 bytes and 17.6 s for 21,318 (once). The Pixel mostly kept to the sturdier sound: 14.5 to 17.0 s, once 9.5
-  with the denser one, and 44.8 s for the large one (once). These include the app's own check of the picture, and are
-  not final. Distance, noise and whether the phones moved were not recorded
+- **The Android chat app**, between the same two phones in one garage, as of December 25: every message of each trial was
+  confirmed. In the last two, 66 of 66, texts took 3.0 to 3.2 s until confirmed, and 5.2 to 5.3 s in 3 of 22 runs. A
+  picture of 5,078 bytes took 6.8 to 6.9 s in five runs and 9.2 to 9.3 s in three; the first trial that day took 12.6
+  to 14.8. Pictures of 8,461 bytes took 6.8 to 11.9 s and of 21,318 bytes 17.5 to 17.7 s, with code a little older.
+  These include the app's own check of the picture. This is one pair of phones in one place; a held or moving phone is
+  slower and has only been simulated. Distance and noise were not recorded
   ([every trial](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
 
 **With a Mac**, on one desk on 2026-12-02, a text each way with a phone was confirmed within 90 seconds in 15 of 20
@@ -158,7 +158,7 @@ These come from computer models of rooms. They show where to look, not what a re
   within two minutes, against 38 of 48 without it. The slowest took 41 s. Walking is far faster than 3 cm/s.
 - **A phone moved at 10 cm/s:** 7 of 40 pairs never finished their first exchange of texts (same study).
 - **Longer messages**, in a direct connection with no noise, echo or loss: once connected, 10,000 bytes take about
-  5.8 s from a Mac and 6.3 s from a phone ([times](ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
+  5.9 s from a Mac and 6.4 s from a phone ([times](ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
 - **A denser sound for long messages from a phone** ([#370](https://github.com/dweekly/cyrinx/pull/370)) is why the
   phone's time fell from 20.8 s to 7.9. A phone uses it only while it hears the other device clearly. In 20 simulated rooms
   with echoes and still phones, 10,800 bytes were confirmed sooner in 27 of 40 tries and later in 6. The
@@ -195,6 +195,8 @@ laptop, with 98.5% of the blocks recovered, which missed the reliability target 
 - **There is no encryption and no proof of identity.** Do not send secrets, and treat what arrives as hostile.
 - **It is audible.** There is no silent mode.
 - **A device that vanishes, or whose goodbye is not heard,** can take up to two and a half minutes to be noticed.
+- **With a third device beside them and many sounds lost,** a live connection can still end by mistake: 3 of 240
+  simulated runs, in which up to 35% of the sounds were lost ([#401](https://github.com/dweekly/cyrinx/pull/401)).
 - **"Unconfirmed" means nobody can tell.** The message may have arrived, so sending it again can deliver it twice.
 - **Nothing compatible is promised yet**, neither in the new interfaces nor in the sounds.
 
