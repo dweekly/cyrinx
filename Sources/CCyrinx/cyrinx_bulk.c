@@ -1670,12 +1670,71 @@ resource_failure:
  * (ports modem.py demodulate_frame(rx2=...), the validated Python reference).
  * Sync runs on rx; rx2 must be sample-aligned (a second channel of the same
  * capture). */
+/* Decode the coded bits' log-likelihood ratios, with zeros where punctured, into payload and block validity
+ * (optional). Returns the number of valid blocks, or -1 when out of memory. */
+static int cyrinx_decode_coded(const cyrinx_bulk_geometry *g, uint32_t payload_scrambler, const double *full,
+                               uint8_t *out_payload, uint8_t *block_valid_out) {
+    const int nstep = g->info_bits + 6;
+    int ok = -1;
+    /* the even and odd coded bits */
+    double *l0 = (double *)malloc((size_t)nstep * sizeof(double));
+    double *l1 = (double *)malloc((size_t)nstep * sizeof(double));
+    uint8_t *info = (uint8_t *)malloc((size_t)g->info_bits);
+    if (l0 == NULL || l1 == NULL || info == NULL)
+        goto done;
+    for (int i = 0; i < nstep; ++i) {
+        l0[i] = full[2 * i];
+        l1[i] = full[2 * i + 1];
+    }
+    if (cyrinx_viterbi(l0, l1, nstep, g->info_bits, info) != 0)
+        goto done;
+    cyrinx_scramble_framed_bits(payload_scrambler, info,
+                                (size_t)g->n_blocks * (CYRINX_BULK_CRC_BLOCK + 4) * 8);
+
+    /* ---- repack info bits -> stream bytes; CRC per block ---- */
+    ok = 0;
+    for (int blk = 0; blk < g->n_blocks; ++blk) {
+        uint8_t framed[CYRINX_BULK_CRC_BLOCK + 4];
+        for (int by = 0; by < CYRINX_BULK_CRC_BLOCK + 4; ++by) {
+            int bitbase = (blk * (CYRINX_BULK_CRC_BLOCK + 4) + by) * 8;
+            uint8_t v = 0;
+            for (int k = 0; k < 8; ++k)
+                v = (uint8_t)((v << 1) | (info[bitbase + k] & 1u));
+            framed[by] = v;
+        }
+        uint32_t crc = cyrinx_bulk_crc32(framed, CYRINX_BULK_CRC_BLOCK);
+        uint32_t got = ((uint32_t)framed[CYRINX_BULK_CRC_BLOCK] << 24) |
+                       ((uint32_t)framed[CYRINX_BULK_CRC_BLOCK + 1] << 16) |
+                       ((uint32_t)framed[CYRINX_BULK_CRC_BLOCK + 2] << 8) |
+                       (uint32_t)framed[CYRINX_BULK_CRC_BLOCK + 3];
+        int valid = crc == got;
+        if (block_valid_out != NULL)
+            block_valid_out[blk] = (uint8_t)valid;
+        if (valid)
+            ok++;
+        memcpy(out_payload + blk * CYRINX_BULK_CRC_BLOCK, framed, CYRINX_BULK_CRC_BLOCK);
+    }
+done:
+    free(l0);
+    free(l1);
+    free(info);
+    return ok;
+}
+
+int cyrinx_internal_bulk_decode_coded(const cyrinx_bulk_config *cfg, uint32_t payload_scrambler,
+                                      const double *full, uint8_t *payload, uint8_t *valid) {
+    cyrinx_bulk_geometry g;
+    return cyrinx_bulk_compute_geometry(cfg, &g) != 0
+               ? -1
+               : cyrinx_decode_coded(&g, payload_scrambler, full, payload, valid);
+}
+
 static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t payload_scrambler, const float *rx,
                                    size_t rx_len, const float *rx2, size_t rx2_len, uint8_t *out_payload,
                                    size_t out_cap, int *blocks_ok, int *blocks_total, double *evm_rms,
                                    uint8_t *block_valid_out, size_t block_valid_cap, int auto_v1,
                                    int coherent_fit, cyrinx_bulk_diversity_diagnostics *diagnostics,
-                                   int *base_out) {
+                                   int *base_out, double *soft) {
     if (!cyrinx_internal_payload_scrambler_supported(payload_scrambler))
         return -1;
     if (auto_v1)
@@ -1971,14 +2030,10 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
 
     /* ---- deinterleave: llr[i] = llr_stream[perm[i]] ---- */
     int n_coded_full = (g.info_bits + 6) * 2;
-    int nstep = n_coded_full / 2;
     int64_t *perm = (int64_t *)malloc((size_t)cap * sizeof(int64_t));
     double *llr = (double *)malloc((size_t)cap * sizeof(double));
     double *llr_full = (double *)calloc((size_t)n_coded_full, sizeof(double));
-    double *l0 = (double *)malloc((size_t)nstep * sizeof(double));
-    double *l1 = (double *)malloc((size_t)nstep * sizeof(double));
-    uint8_t *info = (uint8_t *)malloc((size_t)g.info_bits);
-    if (perm == NULL || llr == NULL || llr_full == NULL || l0 == NULL || l1 == NULL || info == NULL)
+    if (perm == NULL || llr == NULL || llr_full == NULL)
         goto decode_resource_failure;
     cyrinx_detrng_permutation(0x1EAF, perm, (size_t)cap);
     for (int i = 0; i < cap; ++i)
@@ -1992,39 +2047,11 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
         if (pat[i % patlen])
             llr_full[i] = llr[j++];
     }
-    /* split even/odd -> the two coded-bit LLR streams */
-    for (int i = 0; i < nstep; ++i) {
-        l0[i] = llr_full[2 * i];
-        l1[i] = llr_full[2 * i + 1];
-    }
-    if (cyrinx_viterbi(l0, l1, nstep, g.info_bits, info) != 0)
+    if (soft != NULL)
+        memcpy(soft, llr_full, (size_t)n_coded_full * sizeof(double));
+    int ok = cyrinx_decode_coded(&g, payload_scrambler, llr_full, out_payload, block_valid_out);
+    if (ok < 0)
         goto decode_resource_failure;
-    cyrinx_scramble_framed_bits(payload_scrambler, info,
-                                (size_t)g.n_blocks * (CYRINX_BULK_CRC_BLOCK + 4) * 8);
-
-    /* ---- repack info bits -> stream bytes; CRC per block ---- */
-    int ok = 0;
-    for (int blk = 0; blk < g.n_blocks; ++blk) {
-        uint8_t framed[CYRINX_BULK_CRC_BLOCK + 4];
-        for (int by = 0; by < CYRINX_BULK_CRC_BLOCK + 4; ++by) {
-            int bitbase = (blk * (CYRINX_BULK_CRC_BLOCK + 4) + by) * 8;
-            uint8_t v = 0;
-            for (int k = 0; k < 8; ++k)
-                v = (uint8_t)((v << 1) | (info[bitbase + k] & 1u));
-            framed[by] = v;
-        }
-        uint32_t crc = cyrinx_bulk_crc32(framed, CYRINX_BULK_CRC_BLOCK);
-        uint32_t got = ((uint32_t)framed[CYRINX_BULK_CRC_BLOCK] << 24) |
-                       ((uint32_t)framed[CYRINX_BULK_CRC_BLOCK + 1] << 16) |
-                       ((uint32_t)framed[CYRINX_BULK_CRC_BLOCK + 2] << 8) |
-                       (uint32_t)framed[CYRINX_BULK_CRC_BLOCK + 3];
-        int valid = crc == got;
-        if (block_valid_out != NULL)
-            block_valid_out[blk] = (uint8_t)valid;
-        if (valid)
-            ok++;
-        memcpy(out_payload + blk * CYRINX_BULK_CRC_BLOCK, framed, CYRINX_BULK_CRC_BLOCK);
-    }
     if (blocks_ok)
         *blocks_ok = ok;
     if (blocks_total)
@@ -2071,18 +2098,12 @@ static long cyrinx_bulk_demod_impl(const cyrinx_bulk_config *cfg, uint32_t paylo
     free(perm);
     free(llr);
     free(llr_full);
-    free(l0);
-    free(l1);
-    free(info);
     return g.payload_bytes;
 
 decode_resource_failure:
     free(perm);
     free(llr);
     free(llr_full);
-    free(l0);
-    free(l1);
-    free(info);
 demap_resource_failure:
     free(llr_stream);
     free(Zr);
@@ -2135,14 +2156,14 @@ long cyrinx_bulk_demodulate(const cyrinx_bulk_config *cfg, const float *rx, size
                             uint8_t *out_payload, size_t out_cap, int *blocks_ok, int *blocks_total,
                             double *evm_rms) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, NULL, 0, out_payload,
-                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 0, 0, NULL, NULL);
+                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 0, 0, NULL, NULL, NULL);
 }
 
 long cyrinx_bulk_demodulate2(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len, const float *rx2,
                              size_t rx2_len, uint8_t *out_payload, size_t out_cap, int *blocks_ok,
                              int *blocks_total, double *evm_rms) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, rx2, rx2_len, out_payload,
-                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 0, 0, NULL, NULL);
+                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 0, 0, NULL, NULL, NULL);
 }
 
 long cyrinx_bulk_demodulate_with_block_validity(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
@@ -2151,7 +2172,7 @@ long cyrinx_bulk_demodulate_with_block_validity(const cyrinx_bulk_config *cfg, c
                                                 size_t block_valid_cap) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, NULL, 0, out_payload,
                                   out_cap, blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap,
-                                  0, 0, NULL, NULL);
+                                  0, 0, NULL, NULL, NULL);
 }
 
 long cyrinx_bulk_demodulate2_with_block_validity(const cyrinx_bulk_config *cfg, const float *rx,
@@ -2161,7 +2182,7 @@ long cyrinx_bulk_demodulate2_with_block_validity(const cyrinx_bulk_config *cfg, 
                                                  size_t block_valid_cap) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, rx2, rx2_len, out_payload,
                                   out_cap, blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap,
-                                  0, 0, NULL, NULL);
+                                  0, 0, NULL, NULL, NULL);
 }
 
 long cyrinx_bulk_demodulate2_auto_v1(const cyrinx_bulk_config *cfg, const float *rx, size_t rx_len,
@@ -2169,7 +2190,7 @@ long cyrinx_bulk_demodulate2_auto_v1(const cyrinx_bulk_config *cfg, const float 
                                      int *blocks_ok, int *blocks_total, double *evm_rms,
                                      cyrinx_bulk_diversity_diagnostics *diagnostics) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, rx2, rx2_len, out_payload,
-                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 1, 0, diagnostics,
+                                  out_cap, blocks_ok, blocks_total, evm_rms, NULL, 0, 1, 0, diagnostics, NULL,
                                   NULL);
 }
 
@@ -2181,7 +2202,7 @@ long cyrinx_bulk_demodulate2_auto_v1_with_block_validity(const cyrinx_bulk_confi
                                                          cyrinx_bulk_diversity_diagnostics *diagnostics) {
     return cyrinx_bulk_demod_impl(cfg, CYRINX_PAYLOAD_SCRAMBLER_NONE, rx, rx_len, rx2, rx2_len, out_payload,
                                   out_cap, blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap,
-                                  1, 0, diagnostics, NULL);
+                                  1, 0, diagnostics, NULL, NULL);
 }
 
 /* ---------------- Clock-offset correction ----------------
@@ -2572,7 +2593,7 @@ static long cyrinx_bulk_demod_clock_corrected_once(const cyrinx_bulk_config *cfg
                                                    int *blocks_ok, int *blocks_total, double *evm_rms,
                                                    uint8_t *block_valid_out, size_t block_valid_cap,
                                                    cyrinx_bulk_diversity_diagnostics *diagnostics,
-                                                   int *base_out) {
+                                                   int *base_out, double *soft) {
     float *work = NULL, *work2 = NULL;
     const float *primary = rx, *secondary = rx2;
     if (rx != NULL && rx_len > 0 && rx_len <= (size_t)INT_MAX && rx2_len <= (size_t)INT_MAX) {
@@ -2602,7 +2623,7 @@ static long cyrinx_bulk_demod_clock_corrected_once(const cyrinx_bulk_config *cfg
     }
     long n = cyrinx_bulk_demod_impl(cfg, payload_scrambler, primary, rx_len, secondary, rx2_len, out_payload,
                                     out_cap, blocks_ok, blocks_total, evm_rms, block_valid_out,
-                                    block_valid_cap, 1, 1, diagnostics, base_out);
+                                    block_valid_cap, 1, 1, diagnostics, base_out, soft);
     free(work);
     free(work2);
     return n;
@@ -2625,7 +2646,7 @@ static long cyrinx_bulk_demod_clock_corrected(const cyrinx_bulk_config *cfg, uin
                                               size_t rx2_len, uint8_t *out_payload, size_t out_cap,
                                               int *blocks_ok, int *blocks_total, double *evm_rms,
                                               uint8_t *block_valid_out, size_t block_valid_cap,
-                                              cyrinx_bulk_diversity_diagnostics *diagnostics) {
+                                              cyrinx_bulk_diversity_diagnostics *diagnostics, double *soft) {
     cyrinx_bulk_geometry g;
     cyrinx_bulk_diversity_diagnostics own, alone;
     if (diagnostics == NULL)
@@ -2649,19 +2670,19 @@ static long cyrinx_bulk_demod_clock_corrected(const cyrinx_bulk_config *cfg, uin
     int ok = 0, base = 0;
     long n = cyrinx_bulk_demod_clock_corrected_once(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len,
                                                     out_payload, out_cap, &ok, blocks_total, evm_rms, valid,
-                                                    block_valid_cap, diagnostics, &base);
+                                                    block_valid_cap, diagnostics, &base, soft);
     cyrinx_init_diversity_diagnostics(&alone);
     if (n < 0 && two && diagnostics->selection_reason != CYRINX_BULK_AUTO_REASON_RESOURCE_FAILURE)
         /* No whole frame where the first channel put its start: the second may still hold one. */
         n = cyrinx_bulk_demod_clock_corrected_once(cfg, payload_scrambler, rx2, rx2_len, NULL, 0, out_payload,
                                                    out_cap, &ok, blocks_total, evm_rms, valid,
-                                                   block_valid_cap, &alone, NULL);
+                                                   block_valid_cap, &alone, NULL, soft);
     else if (n >= 0 && room != NULL && valid != NULL && ok < (int)blocks) {
         uint8_t *valid2 = room + blocks, *payload2 = valid2 + blocks;
         int ok2 = 0, base2 = 0;
         if (cyrinx_bulk_demod_clock_corrected_once(cfg, payload_scrambler, rx2, rx2_len, NULL, 0, payload2,
-                                                   bytes, &ok2, NULL, NULL, valid2, blocks, &alone,
-                                                   &base2) >= 0 &&
+                                                   bytes, &ok2, NULL, NULL, valid2, blocks, &alone, &base2,
+                                                   NULL) >= 0 &&
             abs(base2 - base) <= CYRINX_SECOND_CHANNEL_START_LIMIT) {
             /* Whose frame is it? Blocks that both decodes read have to be the same, and if the first read
              * any at all there has to be one to compare. */
@@ -2703,16 +2724,27 @@ long cyrinx_internal_bulk_demodulate2_auto_v1_with_block_validity(
     size_t rx_len, const float *rx2, size_t rx2_len, uint8_t *out_payload, size_t out_cap, int *blocks_ok,
     int *blocks_total, double *evm_rms, uint8_t *block_valid_out, size_t block_valid_cap,
     cyrinx_bulk_diversity_diagnostics *diagnostics) {
+    return cyrinx_internal_bulk_demodulate_soft(cfg, payload_scrambler, receiver, rx, rx_len, rx2, rx2_len,
+                                                out_payload, out_cap, blocks_ok, blocks_total, evm_rms,
+                                                block_valid_out, block_valid_cap, diagnostics, NULL);
+}
+
+long cyrinx_internal_bulk_demodulate_soft(const cyrinx_bulk_config *cfg, uint32_t payload_scrambler,
+                                          uint32_t receiver, const float *rx, size_t rx_len, const float *rx2,
+                                          size_t rx2_len, uint8_t *out_payload, size_t out_cap,
+                                          int *blocks_ok, int *blocks_total, double *evm_rms,
+                                          uint8_t *block_valid_out, size_t block_valid_cap,
+                                          cyrinx_bulk_diversity_diagnostics *diagnostics, double *soft) {
     if (!cyrinx_internal_payload_scrambler_supported(payload_scrambler) ||
         !cyrinx_internal_receiver_supported(receiver))
         return -1;
     if (receiver != CYRINX_RECEIVER_RELEASED_V1)
         return cyrinx_bulk_demod_clock_corrected(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len,
                                                  out_payload, out_cap, blocks_ok, blocks_total, evm_rms,
-                                                 block_valid_out, block_valid_cap, diagnostics);
+                                                 block_valid_out, block_valid_cap, diagnostics, soft);
     return cyrinx_bulk_demod_impl(cfg, payload_scrambler, rx, rx_len, rx2, rx2_len, out_payload, out_cap,
                                   blocks_ok, blocks_total, evm_rms, block_valid_out, block_valid_cap, 1, 0,
-                                  diagnostics, NULL);
+                                  diagnostics, NULL, soft);
 }
 
 /* ---------------- For cyrinx_bulk_echo.c ---------------- */

@@ -216,6 +216,34 @@ frame"). One receiver reads both, with the same memory. When it finds the start 
 sound, the channel is held for the short one's length at first and then a little at a
 time, because the start does not say which of the two it is.
 
+**The dense data sound between phones.** Such a link listens for profile 16 as well, which
+has profile 14's band and length but 47 blocks where that has 11. A link that sends
+profile 14 sends what does not fit in one of those in profile 16, but only
+
+- to a peer that said, when they connected, that it reads that sound;
+- while it hears the peer clearly and steadily: each of the peer's last four control sounds
+  (or the two or three heard so far, its greeting included) measures 15 dB or more
+  (`effective_snr_db`), and they lie within 0.6 dB of each other. The measurement moves when a
+  device does. Otherwise a message starts in profile 14;
+- as long as it arrives: after a break, the rest of the message and the next one go in
+  profile 14 ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
+
+The sender measures the wrong direction: the listener's noise and the difference between the
+two devices' speakers are not in it. What limits the dense sound in a room is mostly the
+echo, and that is much the same both ways: in simulated rooms the directions differed by
+1 dB on average. SIMULATED, 148 dense sounds between phones lying still or held in random rooms,
+two or so per pair of phones: all 68 that these rules would have allowed arrived with most of their
+blocks, and 28 of the 80 others did. Judged by the
+last two control sounds alone, 75 of 85 allowed ones did. The limits were chosen on those sounds. REAL, a Pixel 7a
+and a Moto G lying still in one garage: 15.2 to 16.3 dB in both directions, all but one of
+about 800 sounds; neighbouring ones were within 0.1 dB on the Moto G and 0.9 dB on the Pixel,
+so the Pixel may now and then choose the slower sound.
+
+SIMULATED, 20 other rooms, from sending to the receipt, before this sound and with it. Phones lying still:
+10,800 bytes 20.4 and 12.5 s on average (median 20.7 and 7.8; 27 of 40 faster, 6 slower, by about 3 s), 5,000
+bytes 11.6 and 10.0 s. Phones held in the hand: no clear difference (10,800 bytes 34.7 and 33.8 s, 33 and 32 of 40
+confirmed within two minutes). Not yet measured with real phones over the live link.
+
 **The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
 does, and listens for profile 14 uses that one towards such a peer for messages that fit in
 it (2,728 bytes), and for the rest of a message after its own sound brought little
@@ -343,7 +371,8 @@ for 14 is due, so that one only looks for chirps.
 
 - **Memory:** the link's own contexts grow from 3.4 to 6.6 MB, and the program's
   peak from about 26 to 30 MB. (Since then each receiver keeps three seconds of
-  input, not two: 0.2 MB more per receiver and microphone.)
+  input, not two: 0.2 MB more per receiver and microphone, and 0.27 MB for the
+  [blocks it could not read](STREAM_RX.md#how-a-frame-is-found-and-decoded).)
 - **Held on the four slow cores:** at most 16% of real time for one format and
   34% for both (Moto).
 - **Simulated room with 24 strong echoes:** a receiver tries most early echoes

@@ -1735,9 +1735,37 @@ void session_set_short_frame(cyrinx_session_engine_t *session, uint32_t profile_
     session->short_blocks = blocks;
 }
 
-void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks) {
+bool session_peer_reads_short(const cyrinx_session_engine_t *session) {
+    return session->conn.peer_reads_short;
+}
+
+void session_set_reads_dense(cyrinx_session_engine_t *session, bool reads) {
+    session->reads_dense = reads;
+}
+
+bool session_peer_reads_dense(const cyrinx_session_engine_t *session) {
+    return session->conn.peer_reads_dense;
+}
+
+void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks,
+                              uint64_t airtime_ticks) {
     session->sturdy_profile_id = profile_id;
     session->sturdy_blocks = blocks;
+    session->sturdy_airtime_ticks = airtime_ticks;
+}
+
+void session_prefer_sturdy(cyrinx_session_engine_t *session, bool prefer) {
+    session->prefer_sturdy = prefer;
+}
+
+void session_set_follows(cyrinx_session_engine_t *session, uint64_t ticks) {
+    session->follows_ticks = ticks;
+}
+
+void session_frame_unread(cyrinx_session_engine_t *session) {
+    if (session->follows_ticks != 0 && session->conn.expect_until != 0) {
+        session_connection_frame_read(session, true);
+    }
 }
 
 cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engine_t *session,
