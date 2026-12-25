@@ -258,30 +258,6 @@ struct CyrinxLinkCarrierTests {
         }
     }
 
-    /// The same within half a second of this device's own sound. With nothing behind it the false start is dismissed,
-    /// and the real one is found although it begins before the first would have ended.
-    @Test("A dismissed false start does not hide the real sound either")
-    func aDismissedStartHidesNothing() throws {
-        let long: UInt32 = 14
-        let sender = try LinkEndpoint(name: "sender") {
-            liveLinkConfig(&$0, seed: 9, txProfile: long, rxProfile: long)
-        }
-        let first = try #require(Self.run(sender, seconds: 12) { _, _ in 0 }.first)
-        let data = Array(sender.rendered[first..<(first + 4_224 * 48)])
-        for laterMs in [900, 1_300] {
-            let start = Array(data.prefix(6_144)) + Self.silence(ms: laterMs - 128)
-            let gap = try Self.sixthAfterFifth(
-                delayMs: 200, sound: Self.silence(ms: 900) + start + data, seconds: 60
-            ) {
-                Self.busyCompact(&$0)
-                ($0.tx_profile_id, $0.rx_profile_id) = (long, long)
-                $0.beacon_interval_ticks = 2_800
-                $0.beacon_jitter_ticks = 700
-            }
-            #expect(gap >= 200 + 900 + laterMs + 4_224, "\(laterMs) ms later")
-        }
-    }
-
     /// Two receive formats, and the delay is not known yet. With these seeds the first beacon after the
     /// restart is due while the other device can be heard.
     @Test("Nor is a control sound heard just after a restart", arguments: [UInt64(5), 8, 16])
@@ -316,6 +292,30 @@ struct CyrinxLinkCarrierTests {
 }
 
 extension CyrinxLinkCarrierTests {
+    /// As aFalseStartHidesNothing, but within half a second of this device's own sound. With nothing behind it the false start is dismissed,
+    /// and the real one is found although it begins before the first would have ended.
+    @Test("A dismissed false start does not hide the real sound either")
+    func aDismissedStartHidesNothing() throws {
+        let long: UInt32 = 14
+        let sender = try LinkEndpoint(name: "sender") {
+            liveLinkConfig(&$0, seed: 9, txProfile: long, rxProfile: long)
+        }
+        let first = try #require(Self.run(sender, seconds: 12) { _, _ in 0 }.first)
+        let data = Array(sender.rendered[first..<(first + 4_224 * 48)])
+        for laterMs in [900, 1_300] {
+            let start = Array(data.prefix(6_144)) + Self.silence(ms: laterMs - 128)
+            let gap = try Self.sixthAfterFifth(
+                delayMs: 200, sound: Self.silence(ms: 900) + start + data, seconds: 60
+            ) {
+                Self.busyCompact(&$0)
+                ($0.tx_profile_id, $0.rx_profile_id) = (long, long)
+                $0.beacon_interval_ticks = 2_800
+                $0.beacon_jitter_ticks = 700
+            }
+            #expect(gap >= 200 + 900 + laterMs + 4_224, "\(laterMs) ms later")
+        }
+    }
+
     /// Heard in the garage: the end of a data sound, taken for a new one, delayed the receipt for it by over a second.
     @Test("A faint echo of the end of a data sound holds the channel only until it is known for one")
     func theTailOfADataSoundHoldsNothing() throws {
