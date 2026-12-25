@@ -119,6 +119,20 @@ struct LiveChatRobustnessTests {
         #expect(first.map { 1_990...2_010 ~= 10 + 10 * $0 } == true)
     }
 
+    @Test("a passing moment is not steady")
+    func steady() {
+        var watch = SteadyWatch(patience: .milliseconds(500), polls: 10)
+        let start = ContinuousClock.now
+        func isSteady(_ condition: Bool, _ ms: Int) -> Bool {
+            watch.isSteady(condition, at: start + .milliseconds(ms))
+        }
+        for ms in stride(from: 0, to: 2_000, by: 10) where isSteady(ms % 400 != 0, ms) {
+            Issue.record("steady at \(ms) ms, though it was interrupted every 400 ms")
+        }
+        let first = stride(from: 2_010, to: 4_000, by: 10).first { isSteady(true, $0) }
+        #expect(first == 2_110)  // it last failed at 1,600 ms and has held since 1,610
+    }
+
     @Test("after lost events, a message that arrived before its connection ended is still shown")
     func leftover() async throws {
         let port = ScriptedLinkPort()

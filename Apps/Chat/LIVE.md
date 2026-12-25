@@ -44,8 +44,12 @@ library instead is planned for 3.0.
 The simulated pair stays the default on both platforms, and its golden traces
 are unchanged.
 
-**The iPhone app has never chatted by sound on a phone.** Its audio code has run only in Apple's simulator, with
-nobody at the other end. Whether its goodbye is still heard once the person has left the app is not known either.
+**The iPhone app has never chatted by sound on a phone.** Its audio code has run only in Apple's simulator. On
+2026-12-25 the app in one simulated iPhone (iOS 26.5) chatted with the same app in another, both playing to and
+recording from one silent virtual sound device on a Mac: in 4 of 4 runs both texts were confirmed, 7.8 to 11.2 s
+after the second app started. SIMULATED: there was no air, room, noise, loudspeaker or microphone in between, so
+this says that the app, the link and the iOS sound code work together, and nothing about range or a real iPhone.
+Whether its goodbye is still heard once the person has left the app is not known either.
 
 ## How link events become chat states
 

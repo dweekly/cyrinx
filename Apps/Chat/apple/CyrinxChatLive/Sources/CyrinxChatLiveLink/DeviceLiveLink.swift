@@ -72,13 +72,17 @@
             port.onShutdown { audio.stop() }
             #if os(iOS)
                 var stall = AudioStallWatch()
+                // Half a second: the route can be empty or different for a moment while the system rearranges it.
+                var otherRoute = SteadyWatch(patience: .milliseconds(500), polls: 10)
                 port.watchAudio { [unowned port] in
                     let captured = port.counters()["captured_samples"] ?? 0
-                    if audio.isInterrupted || stall.hasStalled(captured: captured, at: .now) {
-                        return "A call, an alarm or another app took over the sound."
+                    let now = ContinuousClock.now
+                    let hasStalled = stall.hasStalled(captured: captured, at: now)
+                    if audio.isInterrupted { return "A call, an alarm or another app took over the sound." }
+                    if otherRoute.isSteady(!isOnBuiltInRoute(), at: now) {
+                        return "The microphone or speaker changed. Disconnect headphones."
                     }
-                    if isOnBuiltInRoute() { return nil }
-                    return "The microphone or speaker changed. Disconnect headphones."
+                    return hasStalled ? "The sound stopped. Another app may have taken it over." : nil
                 }
                 port.audioReport = audio.sessionReport()?.summary
             #endif
