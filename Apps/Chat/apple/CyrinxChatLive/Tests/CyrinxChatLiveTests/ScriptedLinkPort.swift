@@ -79,10 +79,22 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
         }
     }
 
-    func pollEvent() -> LinkPortEvent? { events.isEmpty ? nil : events.removeFirst() }
+    func pollEvent() -> LinkPortEvent? {
+        guard !events.isEmpty else { return nil }
+        let event = events.removeFirst()
+        if event.kind == LinkConstants.eventConnection { lastConnection = event }
+        return event
+    }
 
-    func mailboxPeek() -> (transfer: UInt64, length: Int)? {
-        mailbox.first.map { ($0.transfer, $0.bytes.count) }
+    /// Everything in the mailbox came over the connection reported last, which may have ended.
+    private var lastConnection: LinkPortEvent?
+
+    func mailboxPeek() -> LinkMailboxEntry? {
+        mailbox.first.map {
+            .init(
+                transfer: $0.transfer, connection: lastConnection?.connection ?? 0,
+                peerWireId: lastConnection?.peerWireId ?? 0)
+        }
     }
 
     func claim(transfer: UInt64) -> [UInt8]? {

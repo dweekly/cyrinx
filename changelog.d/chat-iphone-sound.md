@@ -3,3 +3,5 @@
   It has run in Apple's simulator, never on a phone (PR 366).
 - **Test commands for the Mac and iPhone chat apps** match Android's: they can send a contact card and a picture
   after the text, wait for several messages, and record when each was sent, seen and confirmed (PR 366).
+- **The Mac chat app no longer loses a message that arrived just before its connection ended** while the app had
+  fallen behind. The sender had been told that it was delivered. Seen in a test, not in use (PR 366).

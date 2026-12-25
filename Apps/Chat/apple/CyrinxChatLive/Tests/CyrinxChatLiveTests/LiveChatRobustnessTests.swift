@@ -90,6 +90,19 @@ struct LiveChatRobustnessTests {
         #expect(client.diagnostics().audioProblem == "A call took over the sound.")
     }
 
+    @Test("after lost events, a message that arrived before its connection ended is still shown")
+    func leftover() async throws {
+        let port = ScriptedLinkPort()
+        let client = try await connected(port)
+        port.mailbox.append((1, Script.envelope(sequence: 1, body: "old")))
+        var lost = LinkPortEvent(kind: LinkConstants.eventEventsLost)
+        lost.value = 1
+        port.events += [lost, Script.connection(LinkConstants.connectionClosed, reason: 22)]
+        client.pumpOnce()
+        await client.stop()
+        #expect(await allEvents(client).contains { if case .messageReceived = $0 { true } else { false } })
+    }
+
     @Test("a cancel refused by a full command queue is retried after service")
     func cancelRetried() async throws {
         let port = ScriptedLinkPort()

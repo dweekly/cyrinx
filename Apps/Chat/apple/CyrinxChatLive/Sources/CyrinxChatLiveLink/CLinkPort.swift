@@ -126,11 +126,12 @@ public final class CLinkPort: LinkPort, @unchecked Sendable {
         return out
     }
 
-    public func mailboxPeek() -> (transfer: UInt64, length: Int)? {
-        var transfer: UInt64 = 0
-        var length = 0
-        guard cyrinx_link_mailbox_peek(link, &transfer, &length) == CYRINX_STATUS_OK else { return nil }
-        return (transfer, length)
+    public func mailboxPeek() -> LinkMailboxEntry? {
+        var entry = cyrinx_link_mailbox_entry_t()
+        entry.struct_size = CYRINX_LINK_MAILBOX_ENTRY_V1_SIZE
+        entry.abi_version = CYRINX_LINK_ABI_VERSION
+        guard cyrinx_link_mailbox_peek_entry(link, &entry) == CYRINX_STATUS_OK else { return nil }
+        return .init(transfer: entry.transfer, connection: entry.connection, peerWireId: entry.peer_wire_id)
     }
 
     public func claim(transfer: UInt64) -> [UInt8]? {

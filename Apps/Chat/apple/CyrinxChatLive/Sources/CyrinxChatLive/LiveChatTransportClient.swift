@@ -381,7 +381,7 @@ public final class LiveChatTransportClient: ChatTransportClient, @unchecked Send
         // Complete messages whose events were lost to a full event queue.
         while let entry = port.mailboxPeek() {
             guard let bytes = port.claim(transfer: entry.transfer) else { break }
-            deliver(bytes, transfer: entry.transfer, from: connectionPeer, over: scopeConnection)
+            deliver(bytes, transfer: entry.transfer, from: entry.peerWireId, over: entry.connection)
         }
         // A lost event may have said that the connection changed, and the link does not repeat it. Going on
         // could mean refusing every message, so the session ends; what had arrived was handed over above.

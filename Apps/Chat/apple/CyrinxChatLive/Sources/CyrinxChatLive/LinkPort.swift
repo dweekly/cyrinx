@@ -25,8 +25,8 @@ public protocol LinkPort: AnyObject {
     func service()
     /// `cyrinx_link_poll_event`, nil when there is none.
     func pollEvent() -> LinkPortEvent?
-    /// `cyrinx_link_mailbox_peek`: the oldest received message, nil when the mailbox is empty.
-    func mailboxPeek() -> (transfer: UInt64, length: Int)?
+    /// `cyrinx_link_mailbox_peek_entry`: the oldest received message, nil when the mailbox is empty.
+    func mailboxPeek() -> LinkMailboxEntry?
     /// `cyrinx_link_claim`: the message's bytes, removing it from the mailbox; nil when the claim
     /// failed (the entry is then gone or was never there).
     func claim(transfer: UInt64) -> [UInt8]?
@@ -49,6 +49,20 @@ extension LinkPort {
     public func counters() -> [String: UInt64] { [:] }
     public func audioProblem() -> String? { nil }
     public var audioReport: String? { nil }
+}
+
+/// A received message that waits in the link's mailbox, with the connection and device that it came from:
+/// that connection may have ended since.
+public struct LinkMailboxEntry: Equatable, Sendable {
+    public var transfer: UInt64
+    public var connection: UInt64
+    public var peerWireId: UInt32
+
+    public init(transfer: UInt64, connection: UInt64, peerWireId: UInt32) {
+        self.transfer = transfer
+        self.connection = connection
+        self.peerWireId = peerWireId
+    }
 }
 
 public enum LinkSendResult: Equatable, Sendable {
