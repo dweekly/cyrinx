@@ -154,8 +154,10 @@ Carrier sense ignores a pending chirp, of either receiver or of the control rece
 starts within about 30 ms of where the link's own sound is expected, and a bulk receiver's
 chirp inside its own control frame as heard. It also ignores a chirp inside a control
 frame it has just decoded or soon after its end, up to about 90 ms for a bulk receiver's
-chirp and 140 ms for a faint one of the control receiver: that is an echo of the frame. In
-51 recorded runs with two phones in one garage, the control receiver took such an echo for
+chirp and 140 ms for a faint one of the control receiver: that is an echo of the frame. A
+faint one of the control receiver in or right after a data frame it has just read is ignored
+too, but only once it is located, at most about 0.3 s later: another device may have started
+during so long a frame. In 51 recorded runs with two phones in one garage, the control receiver took such an echo for
 a chirp 8 times, 19 to 133 ms after the other phone's frame, and the sender's next sound
 began 168 ms after its last at the earliest. All false chirps there scored at most 0.14
 (the threshold is 0.12), all frames that were read at least 0.46. So one that scores twice
@@ -213,6 +215,11 @@ two sounds of 1.41 seconds ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sho
 frame"). One receiver reads both, with the same memory. When it finds the start of a data
 sound, the channel is held for the short one's length at first and then a little at a
 time, because the start does not say which of the two it is.
+
+**The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
+does, and listens for profile 14 uses that one towards such a peer for messages that fit in
+it (2,728 bytes), and for the rest of a message after its own sound brought little
+([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
 
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them
@@ -296,9 +303,11 @@ worker thread:
   endpoint's own transmission heard back. Any other pending chirp of either
   receiver holds the channel.
 - A pending chirp is given up once the connected peer has sent a whole control
-  frame that began after it and ended before a bulk frame from that chirp could
-  have. The peer cannot send both at once, so the chirp was something else, most
-  often the end of this endpoint's own last sound, heard late.
+  frame that began after it and ended before a bulk frame from that chirp could have:
+  the shortest one its receiver reads, or the longest once the chirp could not be read
+  as a shorter one. The peer cannot send both at once, so the chirp was something else, most
+  often the end of this endpoint's own last sound, heard late. A third device's long frame
+  is given up too, and the channel may then read as free before it ends.
 
 So `frames_received`, `frames_unparsed` and `fragments_damaged` count each frame
 once. The capture callback copies its samples into a second ring; it still does

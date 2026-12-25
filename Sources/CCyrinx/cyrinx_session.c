@@ -1735,6 +1735,11 @@ void session_set_short_frame(cyrinx_session_engine_t *session, uint32_t profile_
     session->short_blocks = blocks;
 }
 
+void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks) {
+    session->sturdy_profile_id = profile_id;
+    session->sturdy_blocks = blocks;
+}
+
 cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engine_t *session,
                                             cyrinx_session_snapshot_t *out_snapshot) {
     if (session == NULL || !snapshot_output_ok(out_snapshot)) {

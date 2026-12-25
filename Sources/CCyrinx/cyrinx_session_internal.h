@@ -82,6 +82,11 @@ typedef struct session_messages {
     uint32_t repair_from;                   /* where this round's choice began, for a plan replaced */
     bool short_sent;                        /* a short frame carried some of it (session_set_short_frame) */
     bool short_lost;                        /* and then something had to go again: no more of them */
+    bool sturdy;                            /* the host's own frames bring too little: no more of them */
+    uint32_t own_frames;                    /* the host's own frames played since that was last judged, */
+    uint64_t own[SESSION_SEGMENT_WORDS];    /* the segments they carried, */
+    uint64_t listed[SESSION_SEGMENT_WORDS]; /* and those that acknowledgements since said anything about */
+    bool own_flight;                        /* the frame on the air is one of them */
     uint64_t settled_at;                    /* tick at which a receipt or refusal last arrived */
     bool ack_seen;                          /* reliable: an acknowledgement arrived since the last plan */
     bool loss_proven;                       /* reliable: every frame was decoded and a segment is missing */
@@ -257,6 +262,8 @@ struct cyrinx_session_engine {
     uint32_t short_profile_id; /* session_set_short_frame; 0: none */
     uint32_t short_block_bytes;
     uint32_t short_blocks;
+    uint32_t sturdy_profile_id; /* session_set_sturdy_frame; 0: none */
+    uint32_t sturdy_blocks;
 
     uint64_t random_state;
 
@@ -504,6 +511,10 @@ bool session_transfer_grace(const cyrinx_session_engine_t *session);
  * in these. Before the first input. */
 void session_set_short_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t block_bytes,
                              uint32_t blocks);
+/* The host's own frames carry more than `blocks` blocks, but break more easily than those of `profile_id`,
+ * which it can also send. A peer that reads short frames reads these too. What fits in one goes in one, and
+ * so does the rest of a message once its own frames bring less than that. Block size as for short frames. */
+void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks);
 /* An outcome of a message of ours arrived at this tick, and nothing is owed to the peer. */
 bool session_transfer_settled(const cyrinx_session_engine_t *session);
 /* The application has a message under way. */

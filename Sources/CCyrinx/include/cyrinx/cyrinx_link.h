@@ -120,7 +120,8 @@ extern "C" {
  * control_geometry. Received by a control receiver. Messages still travel in
  * bulk frames, with one exception: at COMPACT a message of up to 238 bytes
  * goes inside one control frame of 0.81 or 1.15 s, in place of an
- * announcement and a bulk frame (docs/SESSION_MESSAGES.md, "Short texts"). */
+ * announcement and a bulk frame (docs/SESSION_MESSAGES.md, "Short texts").
+ * Which profile the bulk frames use: see tx_profile_id. */
 #define CYRINX_LINK_BEARER_MFSK 2u
 
 /* ---------------- Allocator ---------------- */
@@ -147,8 +148,11 @@ typedef struct cyrinx_link_allocator {
 typedef struct cyrinx_link_config {
     uint32_t struct_size;
     uint32_t abi_version;
-    uint32_t bearer;                   /* CYRINX_LINK_BEARER_* */
-    uint32_t tx_profile_id;            /* registered v2 profile this endpoint transmits */
+    uint32_t bearer; /* CYRINX_LINK_BEARER_* */
+    /* The registered v2 profile this endpoint sends data with. With the COMPACT control frame, and if it
+     * listens for profile 14, it also sends some of a message with the shorter 17 or the sturdier 14, to a
+     * peer that says it reads them (docs/SESSION_MESSAGES.md, "The short data frame"). */
+    uint32_t tx_profile_id;
     uint32_t rx_profile_id;            /* registered v2 profile this endpoint receives; a second one can be
                                         * set in second_rx_profile_id */
     uint32_t channel_count;            /* capture channels: 1, or 2 interleaved (primary first) */
@@ -212,7 +216,9 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 
 #define CYRINX_LINK_ROLE_NONE 0u
 #define CYRINX_LINK_ROLE_INITIATOR 1u /* the engine's initiator: holds the turn first */
-#define CYRINX_LINK_ROLE_RESPONDER 2u /* the engine's responder: transmits inside granted turns */
+/* The engine's responder: transmits inside granted turns, and with the COMPACT control frame also without
+ * one on a quiet channel (docs/SESSION_ENGINE.md, "Speaking up"). */
+#define CYRINX_LINK_ROLE_RESPONDER 2u
 
 #define CYRINX_LINK_DIRECTION_OUTBOUND 1u
 #define CYRINX_LINK_DIRECTION_INBOUND 2u

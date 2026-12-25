@@ -167,11 +167,11 @@
     <p>
       The 10 KB time comes from a simulation without echo or noise, so expect
       real rooms to be slower. It also leaves out the time an app needs to check
-      the picture. The sample chat app, in a build from before the
-      newest speedups, needed
-      <a href="https://github.com/dweekly/cyrinx/blob/main/Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25">13 to 18 seconds</a>
-      for pictures of at most 5.4 KB between the same two phones, in six of six
-      tries.
+      the picture. With real sound, the sample chat app sent pictures
+      between the same two phones in 14 of 14 tries. They were
+      <a href="https://github.com/dweekly/cyrinx/blob/main/Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25">confirmed</a>
+      after 13 to 15 seconds at 5 KB (ten pictures), 19 at 8 KB (two) and 43
+      at 21 KB (two).
       <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes">How it was worked out</a>
     </p>
   </div>
@@ -538,7 +538,7 @@
         <tr class="cyrinx-row">
           <th scope="row">Swap messages and small pictures between two devices</th>
           <td><strong>Cyrinx</strong></td>
-          <td>First. Measured with real sound between two still phones in a garage</td>
+          <td>First. Measured with real sound between two phones in a garage</td>
         </tr>
       </tbody>
     </table>
