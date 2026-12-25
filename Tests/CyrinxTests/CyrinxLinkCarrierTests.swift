@@ -240,16 +240,43 @@ struct CyrinxLinkCarrierTests {
         }
         let first = try #require(Self.run(sender, seconds: 12) { _, _ in 0 }.first)
         let data = Array(sender.rendered[first..<(first + 4_224 * 48)])
+        // Within half a second of this device's own sound a false start is known for one at once, and does not hold the
+        // channel until the real sound. Here it comes 0.56 s after it.
+        let beforeMs = 1_200
         for laterMs in [1_000, 2_000, 3_000] {
             let start = Array(data.prefix(6_144)) + Self.silence(ms: laterMs - 128)
             let gap = try Self.sixthAfterFifth(
-                delayMs: 200, sound: Self.silence(ms: 900) + start + data, seconds: 40,
-                gapAtMs: cut ? 900 + laterMs + 2_500 : nil
+                delayMs: 200, sound: Self.silence(ms: beforeMs) + start + data, seconds: 40,
+                gapAtMs: cut ? beforeMs + laterMs + 2_500 : nil
             ) {
                 Self.busyCompact(&$0)
                 ($0.tx_profile_id, $0.rx_profile_id) = (long, long)
-                $0.beacon_interval_ticks = 1_000
-                $0.beacon_jitter_ticks = 250
+                $0.beacon_interval_ticks = 1_400
+                $0.beacon_jitter_ticks = 350
+            }
+            #expect(gap >= 200 + beforeMs + laterMs + 4_224, "\(laterMs) ms later")
+        }
+    }
+
+    /// The same within half a second of this device's own sound. With nothing behind it the false start is dismissed,
+    /// and the real one is found although it begins before the first would have ended.
+    @Test("A dismissed false start does not hide the real sound either")
+    func aDismissedStartHidesNothing() throws {
+        let long: UInt32 = 14
+        let sender = try LinkEndpoint(name: "sender") {
+            liveLinkConfig(&$0, seed: 9, txProfile: long, rxProfile: long)
+        }
+        let first = try #require(Self.run(sender, seconds: 12) { _, _ in 0 }.first)
+        let data = Array(sender.rendered[first..<(first + 4_224 * 48)])
+        for laterMs in [900, 1_300] {
+            let start = Array(data.prefix(6_144)) + Self.silence(ms: laterMs - 128)
+            let gap = try Self.sixthAfterFifth(
+                delayMs: 200, sound: Self.silence(ms: 900) + start + data, seconds: 60
+            ) {
+                Self.busyCompact(&$0)
+                ($0.tx_profile_id, $0.rx_profile_id) = (long, long)
+                $0.beacon_interval_ticks = 2_800
+                $0.beacon_jitter_ticks = 700
             }
             #expect(gap >= 200 + 900 + laterMs + 4_224, "\(laterMs) ms later")
         }

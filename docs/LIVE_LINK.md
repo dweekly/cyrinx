@@ -259,8 +259,7 @@ dismissed: that place can be wrong, and a peer's frame would be lost. The except
 place where the link's own data frame began, or up to 0.2 s later: decoding its own frames cost a phone about
 half a second just when the next one was due. A bulk chirp in the link's own control frame, or up to 0.5 s
 after it, may be an echo. The link looks for the first two symbols of a data frame behind it. Until it knows, at
-most 0.8 s, it sends nothing, and if there are none the chirp no longer holds the channel. (It is still tried as
-a frame.) Before, such an echo kept a phone quiet for up to 14 s.
+most 0.8 s, it sends nothing, and if there are none the chirp is dismissed too. Before, such an echo kept a phone quiet for up to 14 s.
 A bulk frame of which nothing could be read holds the channel no longer than it lasted. A bulk chirp that no control frame has explained yet
 holds the channel only for as long as a control frame could last; after that
 it is taken for a bulk frame. If the audio system reports lost samples in the

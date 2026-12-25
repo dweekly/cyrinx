@@ -1932,7 +1932,7 @@ static bool rings_after_own_control(const cyrinx_link_t *link, uint64_t chirp) {
 }
 
 /* What to make of such a chirp: 0 if nothing but it was heard, 1 if a data frame follows it, whose sender had
- * not heard our frame, and -1 as long as that is not known. It is tried as a frame in any case. */
+ * not heard our frame, and -1 as long as that is not known. */
 static int follows_own_control(cyrinx_link_t *link, uint32_t r, uint64_t chirp) {
     if (link->rung.used == 0 || link->rung.first != chirp || link->rung.content != r) {
         const int found = cyrinx_internal_stream_rx_has_symbols(link->bulk[r].rx, chirp);
@@ -1946,6 +1946,15 @@ static int follows_own_control(cyrinx_link_t *link, uint32_t r, uint64_t chirp) 
         link->rung.bulk = (uint32_t)found;
     }
     return (int)link->rung.bulk;
+}
+
+/* Such a chirp once it is known that no data frame follows it. */
+static bool nothing_follows_own(cyrinx_link_t *link, uint32_t r, uint64_t chirp, uint64_t *out_resume) {
+    if (!rings_after_own_control(link, chirp) || follows_own_control(link, r, chirp) != 0) {
+        return false;
+    }
+    *out_resume = chirp + CYRINX_BULK_CHIRP_LEN;
+    return true;
 }
 
 /* A frame receiver `r` found, with its payload and validity in the link's buffers. `control`: without a
@@ -2009,8 +2018,8 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
         engine_message(link, p + 4, len, air);
         return;
     }
-    if (valid == 0 && rings_after_own_control(link, ev->frame_start_sample) &&
-        follows_own_control(link, r, ev->frame_start_sample) == 0) {
+    uint64_t unused;
+    if (valid == 0 && nothing_follows_own(link, r, ev->frame_start_sample, &unused)) {
         return; /* nobody sent one */
     }
     /* Nothing to read may be no frame at all, so it does not hold the channel for as long again. If it was
@@ -2338,7 +2347,8 @@ static bool own_data_chirp(const cyrinx_link_t *link, uint64_t chirp, uint64_t *
 static bool false_chirp(const bulk_rx_t *bulk, uint64_t chirp, uint64_t *out_resume) {
     return in_heard_control(bulk->link, chirp, out_resume) ||
            peer_spoke_since(bulk->link, chirp, bulk->least_samples, out_resume) ||
-           own_data_chirp(bulk->link, chirp, out_resume);
+           own_data_chirp(bulk->link, chirp, out_resume) ||
+           nothing_follows_own(bulk->link, (uint32_t)(bulk - bulk->link->bulk), chirp, out_resume);
 }
 
 /* The bulk receiver, before it gives up a frame that a gap in the capture cut off. A false chirp is
