@@ -157,9 +157,9 @@ So a host whose own frames carry more can offer profile 14 as well
 Short frames come first where both would do. SIMULATED, two devices that both send profile
 12 and listen for both, one of them held in a hand (random rooms, `scratch/sim/conversation.py`):
 2,500 bytes were confirmed within two minutes in 44 of 50 rooms and not 25. With three photos of
-10,800 bytes in each of 40 other rooms, 84 of 120 and not 45 were; a conversation ended at its
+10,800 bytes in each of 40 other rooms, 82 of 120 and not 45 were; a conversation ended at its
 first failure. With both devices still, nothing got slower. Waiting for a second bad round
-before the change made photos about 4 seconds slower. Not yet tried on real devices.
+before the change made photos slower. Not yet tried on real devices.
 
 ## Bundles
 
