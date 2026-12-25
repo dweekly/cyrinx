@@ -1116,13 +1116,11 @@ void session_connection_sound(cyrinx_session_engine_t *session) {
     if (conn->floor_from != 0 && quiet > conn->floor_from) {
         const uint32_t kept = sizeof(conn->floor_put_off) / sizeof(conn->floor_put_off[0]);
         if (conn->floor_puts == kept) {
-            conn->floor_dropped = conn->floor_put_off[0].until;
             memmove(&conn->floor_put_off[0], &conn->floor_put_off[1],
                     (kept - 1u) * sizeof(conn->floor_put_off[0]));
             conn->floor_puts--;
         }
         conn->floor_put_off[conn->floor_puts].at = session->now;
-        conn->floor_put_off[conn->floor_puts].until = session->busy_until;
         conn->floor_put_off[conn->floor_puts++].before = conn->floor_from;
         conn->floor_from = quiet;
     }
@@ -1133,33 +1131,23 @@ void session_connection_sound(cyrinx_session_engine_t *session) {
 }
 
 /* Nobody follows a stranger's message with an answer to us, so what was reported
- * while it lasted does not put off speaking up; what was reported before does, as
- * it was another sound. It may have been read up to lbt_guard_ticks after its end;
- * read later still, it counts as an unread sound. So the first report taken back may
- * instead have said that the sound before was still going on: that one was over at the
- * latest when this message began. */
+ * while it lasted does not put off speaking up. What was reported before it began
+ * does, as it was another sound. A host that reports a sound the moment it begins
+ * and reads it late gains nothing here; the live link reports a frame well after
+ * its first sample and reads it at its last. */
 void session_connection_stranger(cyrinx_session_engine_t *session, uint32_t sender, uint32_t airtime) {
     session_connection_t *conn = &session->conn;
     if (conn->floor_from == 0 || sender == conn->peer_wire_id) {
         return;
     }
-    uint64_t lasted = (uint64_t)airtime + session->lbt_guard_ticks;
     uint32_t i = 0;
-    while (i < conn->floor_puts && session->now - conn->floor_put_off[i].at > lasted) {
+    while (i < conn->floor_puts && session->now - conn->floor_put_off[i].at > airtime) {
         i++;
     }
-    if (i == conn->floor_puts) {
-        return;
+    if (i < conn->floor_puts) {
+        conn->floor_from = conn->floor_put_off[i].before;
+        conn->floor_puts = i;
     }
-    uint64_t floor = conn->floor_put_off[i].before;
-    uint64_t last = i > 0 ? conn->floor_put_off[i - 1u].until : conn->floor_dropped;
-    if (last != 0 && conn->floor_put_off[i].at <= session_add_ticks(last, session->lbt_guard_ticks)) {
-        uint64_t began = session->now > airtime ? session->now - airtime : 0;
-        uint64_t quiet = session_add_ticks(began, session_answer_ticks(session));
-        floor = quiet > floor ? quiet : floor;
-    }
-    conn->floor_from = floor < conn->floor_from ? floor : conn->floor_from;
-    conn->floor_puts = i;
 }
 
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session) {
@@ -1187,7 +1175,6 @@ static bool floor_open(const cyrinx_session_engine_t *session) {
 static uint64_t floor_after(cyrinx_session_engine_t *session, uint64_t wait) {
     uint64_t from = session_add_ticks(session->now, wait);
     session->conn.floor_puts = 0;
-    session->conn.floor_dropped = 0;
     uint64_t quiet = session->heard_in_tx > session->now
                          ? session_add_ticks(session->heard_in_tx, session_answer_ticks(session))
                          : 0u;
@@ -1350,10 +1337,11 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
          * air, the acceptance (each shorter than our longest lease for a
          * compatible responder) and its decode. A deferred retry never moves
          * this. */
-        conn->reply_by = session_add_ticks(
-            session->now, conn->last_request /* the target is taken (session_connection_peer_taken) */
-                              ? answer_window(session)
-                              : 2u * (session->turn_latency_ticks + session->turn_lease_ticks) + 1u);
+        uint64_t window = 2u * (session->turn_latency_ticks + session->turn_lease_ticks) + 1u;
+        if (conn->last_request && answer_window(session) < window) {
+            window = answer_window(session); /* the target is taken (session_connection_peer_taken) */
+        }
+        conn->reply_by = session_add_ticks(session->now, window);
         conn->next_request_at =
             session_add_ticks(session_add_ticks(session->now, session->establish_retry_ticks),
                               session_jitter(session, backoff(session)));

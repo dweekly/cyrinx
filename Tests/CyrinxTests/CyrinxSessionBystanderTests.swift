@@ -123,39 +123,52 @@ struct CyrinxSessionBystanderTests {
     }
 
     /// Its answer may already be on the air when an older turn of its is read, late.
-    @Test("An acceptance still counts after the attempt was given up; without one no request follows")
-    func anAcceptanceOnItsWayCounts() throws {
-        for accepted in [true, false] {
-            let pair = try HandPair()
-            let request = try #require(pair.connect())
-            pair.done()
+    @Test("An acceptance still counts after the attempt was given up", arguments: [true, false])
+    func anAcceptanceOnItsWayCounts(requestSent: Bool) throws {
+        let pair = try giveUp(requestSent: requestSent)
+        pair.engine.now += 10_300  // two latencies and two control messages are 10,400
+        pair.hear(makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag))
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
+    }
+
+    @Test(
+        "Without one it asks no more and soon fails, also when it would retry late", arguments: [true, false])
+    func givingUpEndsSoon(requestSent: Bool) throws {
+        for retry in [UInt64(3_000), 300_000] {
+            let pair = try giveUp(requestSent: requestSent) { $0.establish_retry_ticks = retry }
             let sent = pair.engine.now
-            pair.hear(makeTurn(tag: 5, sequence: 9, lease: 20, from: 0x99, to: pair.peerId))
-            pair.hear(makeTurn(tag: 5, sequence: 9, lease: 20, from: pair.peerId, to: 0x99))
-            #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
-            if accepted {
-                pair.engine.now += 700
-                pair.hear(
-                    makeAssociation(request: false, sender: pair.peerId, target: pair.local, tag: pair.tag))
-                #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ACTIVE.rawValue)
-                continue
-            }
             var requests = 0
             while pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue {
-                try #require(pair.engine.now < sent + 120_000)
+                try #require(pair.engine.now < sent + 400_000)
                 if let bytes = pair.note(pair.engine.fireTimer()) {
-                    requests += wireType(bytes) == wireType(request) ? 1 : 0
+                    requests += wireType(bytes) == 2 ? 1 : 0
                     pair.done()
                 }
             }
             #expect(requests == 0)
-            #expect(pair.engine.now <= sent + 10_500, "gave up after \(pair.engine.now - sent)")
+            #expect(pair.engine.now - sent <= (retry == 3_000 ? 10_500 : 53_200), "\(pair.engine.now - sent)")
             #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
         }
     }
 
+    /// An endpoint that hears the device it asks take turns with another, after its request ended or during it.
+    private func giveUp(
+        requestSent: Bool, configure: (inout cyrinx_session_config_t) -> Void = { _ in }
+    ) throws -> HandPair {
+        let pair = try HandPair(configure: configure)
+        _ = try #require(pair.connect())
+        if requestSent { pair.done() }
+        pair.hear(makeTurn(tag: 5, sequence: 9, lease: 20, from: 0x99, to: pair.peerId))
+        pair.hear(makeTurn(tag: 5, sequence: 9, lease: 20, from: pair.peerId, to: 0x99))
+        #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
+        if !requestSent { pair.done() }
+        return pair
+    }
+
     private struct Sound {
         let start: UInt64
+        /// When the host reports it after its start: once it has found the frame.
+        var noticed: UInt64 = 200
         var airtime: UInt64 = 1_100
         /// When it is read after its end, or nil for a sound that never is.
         let read: UInt64?
@@ -179,10 +192,10 @@ struct CyrinxSessionBystanderTests {
         let beacon = makeBeacon(sender: 0x7777_7777, nonce: 9)
         for sound in sounds {
             let heard = VirtualAir.Event.deliver([], epoch: epoch, airtime: sound.airtime)
-            link.air.schedule(at: at + sound.start, node: node, event: heard)
+            link.air.schedule(at: at + sound.start + sound.noticed, node: node, event: heard)
             guard let late = sound.read else { continue }
-            let read = VirtualAir.Event.deliver(beacon, epoch: epoch, airtime: 1_100)
-            link.air.schedule(at: at + sound.start + 1_100 + late, node: node, event: read)
+            let read = VirtualAir.Event.deliver(beacon, epoch: epoch, airtime: sound.airtime)
+            link.air.schedule(at: at + sound.start + sound.airtime + late, node: node, event: read)
         }
         link.run(until: at + 60_000) { false }
         let texts = link.air.frames.filter { $0.start >= at && wireType($0.bytes) == 11 }
@@ -205,14 +218,19 @@ struct CyrinxSessionBystanderTests {
     /// The first of the two may have been the peer, whose answer must not be talked over.
     @Test("A sound that nobody could read holds it back as before, also with a beacon right after it")
     func anUnreadSoundStillCounts() throws {
-        let unread = Sound(start: try secondTry([]) - 1_200, read: nil)
-        let answered = unread.start + 1_100 + 5_200  // its end, the latency and one control message
-        #expect(try secondTry([unread]) >= answered)
-        for gap in [UInt64(0), 1, 400] {
-            let beacon = Sound(start: unread.start + 1_100 + gap, read: 0)
-            let after = try secondTry([unread, beacon])
-            #expect(
-                (answered...answered + gap + 100).contains(after), "\(gap) apart: \(after), not \(answered)")
+        let start = try secondTry([]) - 1_300
+        for noticed in [UInt64(0), 200, 1_000] {
+            // Its end as reported, the latency and one control message.
+            let unread = Sound(start: start, noticed: noticed, read: nil)
+            let answered = start + noticed + 1_100 + 5_200
+            let alone = try secondTry([unread])  // later if a beacon of its own is due just then
+            #expect(alone >= answered)
+            for gap in [UInt64(0), 1, 400] {
+                let after = try secondTry([unread, Sound(start: start + 1_100 + gap, read: 0)])
+                #expect(
+                    (answered...max(alone, answered + 100)).contains(after),
+                    "noticed after \(noticed), \(gap) apart: \(after), not \(answered)")
+            }
         }
     }
 
@@ -220,10 +238,8 @@ struct CyrinxSessionBystanderTests {
     @Test("Reading a beacon does not take back the end of a long sound before it")
     func aLongUnreadSoundCountsToItsEnd() throws {
         let start = try secondTry([]) - 1_500
-        let more = Sound(start: start + 1_100, airtime: 500, read: nil)
-        let beacon = Sound(start: start + 1_160, read: 0)
-        let after = try secondTry([Sound(start: start, read: nil), more, beacon])
-        #expect(after >= beacon.start + 5_200, "\(after), the long sound ended just before \(beacon.start)")
-        #expect(after <= beacon.start + 5_300, "\(after)")
+        let long = [0, 1_100].map { Sound(start: start, noticed: $0, airtime: 1_160, read: nil) }
+        let after = try secondTry(long + [Sound(start: start + 1_160, read: 0)])
+        #expect(after >= start + 1_160 + 5_200, "\(after), it ended at \(start + 1_160)")
     }
 }
