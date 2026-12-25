@@ -119,6 +119,10 @@ typedef struct session_messages {
     session_announce_t rx;
     uint32_t rx_segments;
     uint64_t rx_held[SESSION_SEGMENT_WORDS];
+    bool early; /* none is, but the buffer and rx_held have blocks of early_message (keep_early) */
+    uint16_t early_message;
+    uint32_t early_block_bytes;
+    uint32_t early_profile;
     uint64_t rx_transfer;     /* its record, 0 until a block was admitted */
     uint64_t rx_last_at;      /* its newest announcement or block */
     uint32_t rx_repeats;      /* announcements repeated since its newest block */

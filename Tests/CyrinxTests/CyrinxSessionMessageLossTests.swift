@@ -72,12 +72,13 @@ enum BestEffort {
         #expect(outcome.inbound == nil && !outcome.delivered)
     }
 
-    @Test func aLostAnnouncementMakesItsBlocksUnadmittable() throws {
+    /// They are kept in case it is announced again, which a best-effort message never is.
+    @Test func withoutItsAnnouncementAMessageIsNotReported() throws {
         let outcome = try BestEffort.run(seed: 6, size: 900) { air in
             air.dropFrame = { _, bytes, bulk in !bulk && wireType(bytes) == 7 }
         }
         #expect(outcome.inbound == nil && !outcome.delivered)
-        #expect(outcome.rejected > 0)  // its blocks arrived and were refused
+        #expect(outcome.rejected == 0)
     }
 
     @Test func lostTurnHandoversOnlyDelayDelivery() throws {
