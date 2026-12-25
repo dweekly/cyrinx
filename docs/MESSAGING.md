@@ -81,6 +81,8 @@ calls are the same.
   some more behind them: 14 in Swift, 8 in Kotlin. Beyond that the other device is told that this one is full.
   If more than 1,024 events pile up, the messenger fails with `eventsNotRead`. What had arrived when a
   messenger stopped or failed can still be read afterwards.
+- **Messages go out one at a time, in the order you queued them.** A short text waits for a long picture before it.
+- **It never touches the volume.** Nothing connects while the device is muted.
 - **A messenger runs once.** After `stop`, or after `failed`, make a new one.
 
 ### How a message ends
@@ -99,8 +101,8 @@ If arriving twice would matter, put an identifier in your messages.
 To match an outcome to its message, make the `SendID` first, note it, and pass it to `send`. The event can
 come before `send` has returned to you.
 
-`notDelivered` with the reason `refused` can mean that the other device has too many unread messages, or that
-it gave up on putting this one together. The link cannot tell the two apart yet.
+`notDelivered` with the reason `refused` can mean that the other device has too many unread messages, that it
+accepts only shorter ones, or that it gave up on putting this one together. The link cannot tell these apart yet.
 
 ### When a call is refused
 
@@ -123,7 +125,7 @@ it gave up on putting this one together. The link cannot tell the two apart yet.
 `stop()` first tries to say goodbye, and to deliver a confirmation that the other device may still be waiting
 for. Neither is certain to be heard. It needs a turn to speak, so it can take a while: at most 30 seconds of
 sound unless you choose another limit, and then up to 10 more for the last sound to play out. With a limit of
-0 it skips the goodbye, and the other device goes on waiting for a few minutes.
+0 it skips the goodbye, and the other device notices only after about two and a half minutes of silence.
 
 You can call it while `start()` is still opening the sound. If the task that called `start()` is cancelled
 before the sound is open, nothing stays open either.
