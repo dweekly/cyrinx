@@ -27,10 +27,10 @@ of 6 starts). When both phones sent at once it took longer.
 The phones ran the live link, the layer below `SoundMessenger`. No Mac has exchanged messages with the short control
 sound yet. Update both devices together: one that uses the old default, a longer control sound, cannot connect to one
 that uses the new.
-The [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) also sent a text, a contact card and a small
-picture between those phones in each of six runs. All 18 were confirmed, each picture of at most 5,361 bytes in 13 to
-18 seconds, with a build from before the newest speedups. In simulation, a message of 10,000 bytes takes about 7
-seconds from a Mac to a phone and 21 the other way, once connected.
+The [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) also sent a text, a contact card and a
+picture between those phones in each of 14 runs. All 42 were confirmed: pictures of about 5 kilobytes in 13 to 15
+seconds, and of 21 kilobytes in 43.
+In simulation, a message of 10,000 bytes takes about 7 seconds from a Mac to a phone and 21 the other way, once connected.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
