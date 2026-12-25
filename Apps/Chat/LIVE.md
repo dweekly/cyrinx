@@ -212,7 +212,7 @@ and a small picture, each as soon as the one before was confirmed. All 18 arrive
 confirmed, with no message lost or damaged. Seconds from sending to seen on the other phone, and to
 confirmed on the sending one:
 
-| Run | From | Connection opened by | Sender connected after | Text, 71 bytes | Card, 114 bytes | Small picture |
+| Run | From | Connection opened by | Sender connected after | Text, 70 or 71 bytes | Card, 114 bytes | Small picture |
 |---|---|---|---:|---:|---:|---:|
 | 4 | Moto G | sender | 7.5 | 1.9 / 3.2 | 1.7 / 3.0 | 10.5 / 13.0 |
 | 5 | Pixel 7a | sender | 6.1 | 1.8 / 3.3 | 2.1 / 3.5 | 10.5 / 12.7 |
@@ -228,7 +228,8 @@ The device that opened the connection can send at once. The other one has to ask
 is probably why its card and picture took longer here; the asking itself was not timed. SIMULATED, a
 message of 114 bytes sent right after a receipt arrives after 1.4 s from the device that opened the
 connection and 3.7 s from the other one, and one of 5,456 bytes after 9.7 and 14.0 s. The 8.5 s in
-run 2 may be a request for a turn that was lost and repeated, but nothing in the record shows it.
+run 2 may be a request for a turn that was lost and repeated; the app does not count repeats, so the
+record cannot show it.
 
 This is one placement, with phones that did not move and nobody talking. It says nothing about a
 noisy room or a phone in the hand.
