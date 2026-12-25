@@ -36,6 +36,7 @@ What it found on 2026-12-24 is in the write-ups on
 | `packages.py` | Sends messages with aicodix/modem, Quiet, minimodem, amodem, ggwave and Cyrinx through the same rooms ([results](../../docs/research/open-source-modems-2026-12-25.md)) |
 | `cases.json`, `test_cases.py` | Small known failures, and nearby conditions that must keep working |
 | `test_sim.py` | Checks on the channel, and that the logged core decodes exactly as the shipped one |
+| `test_trouble.py` | Messages still arrive, once, after steps of the live link failed for a while or one phone was interrupted |
 | `test_second_microphone.py` | Running out of memory while two microphones are decoded is a failure, not an empty frame |
 | `test_rooms.py`, `test_replay.py`, `test_compare.py`, `test_conversation.py` | Checks on the rooms, on the replay with a made-up recording, on the comparison and on the conversations |
 | `results/` | The rows and tables behind the write-up |
@@ -63,6 +64,12 @@ From the repository root, with numpy, scipy and pytest in `.venv` and a C compil
 
 `conversation.py` manages about 6 conversations a minute on four cores, so 40 rooms, held or moved six ways, take
 about 40 minutes. Use it for a change to the link or the session engine.
+
+`speed_check.py run FOLDER` plays 24 such conversations in about three minutes and fails if messages take
+clearly longer than the times in `speed_check.json`, or get lost. `.github/workflows/message-speed.yml` runs it
+after merges that change the C core; when several come quickly, only the newest of the waiting ones. A held phone
+may still lose some of its longer messages. When a change is meant to alter the times, store the new ones with
+`speed_check.py store FOLDER` in the same pull request.
 
 Use `compare.py` for a change to the receiver. It uses rooms the studies do not report on; pass `--rooms`
 to choose others for a final check, so that a change is not judged on rooms it was tuned on.

@@ -280,8 +280,8 @@ On originality: OFDM, cyclic prefixes, comb pilots, QAM, punctured
 convolutional codes with Viterbi decoding, CRC block verification, and
 acoustic speaker-mic links are all established techniques, and data-over-
 sound has substantial prior art — minimodem (general-purpose audio FSK),
-ggwave (multi-tone FSK data-over-sound), Quiet/quiet-js (OFDM-based with
-ultrasonic profiles and FEC), Google Nearby Messages (DSSS, ~94.5 bps),
+ggwave (multi-tone FSK data-over-sound), Quiet/quiet-js (mostly
+single-carrier profiles with FEC, one of them OFDM, some near-ultrasonic), Google Nearby Messages (DSSS, ~94.5 bps),
 Chirp.io/LISNR (commercial CSS), and BatNet (smartphone ultrasonic PSK over
 20-24 kHz; arXiv). The contribution of this work is the verified end-to-end
 goodput on commodity hardware with all overhead counted, the discriminating-

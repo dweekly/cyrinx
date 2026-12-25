@@ -434,6 +434,54 @@ p {
   white-space: nowrap;
 }
 
+.uses-table {
+  min-width: 34rem;
+}
+
+.uses-table tbody td:nth-child(2) {
+  white-space: normal;
+}
+
+@media (max-width: 40rem) {
+  .uses-table {
+    min-width: 0;
+  }
+
+  .uses-table thead {
+    display: none;
+  }
+
+  .uses-table tr,
+  .uses-table th,
+  .uses-table td {
+    display: block;
+  }
+
+  .uses-table tr {
+    padding: 0.9rem 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .uses-table tbody th,
+  .uses-table tbody td {
+    padding: 0.15rem 0;
+    border: 0;
+  }
+
+  .uses-table tbody td:nth-child(2)::before {
+    content: "First choice: ";
+  }
+
+  .uses-table tbody td:nth-child(3)::before {
+    content: "Cyrinx: ";
+  }
+}
+
+.use-note {
+  max-width: var(--measure);
+  color: var(--ink-soft);
+}
+
 .comparison .cyrinx-row {
   background: linear-gradient(90deg, rgba(232, 137, 12, 0.12), transparent 82%);
 }
