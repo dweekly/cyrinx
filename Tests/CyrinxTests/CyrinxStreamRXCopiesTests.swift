@@ -82,7 +82,9 @@ import Testing
         #expect(alone.first?.validity == frames.first?.validity)
         let (before, after) = (try #require(alone.last).validity, try #require(frames.last).validity)
         #expect(after.contains(2))
-        #expect(zip(before, after).allSatisfy { $0 == $1 || ($0 == 0 && $1 == 2) })
+        for (alone, added) in zip(before, after) where alone != added {
+            #expect(alone == 0 && added == 2)
+        }
     }
 
     /// The same short message twice, too noisy on the first microphone, and the second time also clean on the

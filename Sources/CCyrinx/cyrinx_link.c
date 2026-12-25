@@ -1972,8 +1972,8 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
         engine_message(link, p + 4, len, air);
         return;
     }
-    /* Nothing to read may be no frame at all, so it does not hold the channel for as long again. If it was the
-     * peer's and another follows, that one is sensed. */
+    /* Nothing to read may be no frame at all, so it does not hold the channel for as long again. If it was
+     * the peer's and another follows, that one is sensed. */
     bulk_frame(link, ev, blocks, valid > 0 ? air : 0u);
 }
 
