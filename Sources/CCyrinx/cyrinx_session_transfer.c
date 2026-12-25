@@ -1613,6 +1613,7 @@ static void rx_clear(cyrinx_session_engine_t *session) {
     memset(msg->rx_held, 0, sizeof(msg->rx_held));
     memset(&msg->rx, 0, sizeof(msg->rx));
     msg->rx_valid = false;
+    msg->early = false;
     msg->rx_segments = 0;
     msg->rx_transfer = 0;
     msg->rx_last_at = 0;
@@ -1632,6 +1633,85 @@ static bool announce_equal(const session_announce_t *a, const session_announce_t
     return a->association == b->association && a->message_id == b->message_id && a->reliable == b->reliable &&
            a->length == b->length && a->segment_bytes == b->segment_bytes &&
            memcmp(a->digest, b->digest, 4) == 0;
+}
+
+/* The record of the message being reassembled, made when its first block is admitted. NULL: no room. */
+static transfer_t *rx_record(cyrinx_session_engine_t *session, uint32_t block_bytes, uint32_t profile) {
+    session_messages_t *msg = &session->msg;
+    transfer_t *transfer = find_transfer(session, msg->rx_transfer);
+    if (transfer != NULL) {
+        return transfer;
+    }
+    transfer = new_record(session);
+    if (transfer == NULL) {
+        msg->messages_rejected++; /* unreachable: configuration keeps a record free */
+        return NULL;
+    }
+    transfer->direction = CYRINX_SESSION_DIRECTION_INBOUND;
+    transfer->message_id = msg->rx.message_id;
+    transfer->flags = msg->rx.reliable ? CYRINX_SESSION_SEND_RELIABLE : 0u;
+    transfer->length = msg->rx.length;
+    transfer->segment_bytes = msg->rx.segment_bytes;
+    transfer->segments = msg->rx_segments;
+    transfer->block_bytes = block_bytes;
+    transfer->profile_id = profile;
+    memcpy(transfer->digest, msg->rx.digest, 4);
+    transfer->state = CYRINX_SESSION_TRANSFER_RECEIVING;
+    msg->rx_transfer = transfer->id;
+    publish_info(session, transfer);
+    return transfer;
+}
+
+/* A block of a newer message whose announcement was lost. While no other message is being received it is
+ * kept, so that its sender, asked to announce it again, need not send the block again. The digest in the
+ * announcement still decides. Whether the block is held now. */
+static bool keep_early(cyrinx_session_engine_t *session, const session_block_t *header, const uint8_t *block,
+                       uint32_t block_bytes, uint32_t profile) {
+    session_messages_t *msg = &session->msg;
+    const uint32_t bytes = block_bytes - SESSION_WIRE_BLOCK_HEADER;
+    const uint64_t start = (uint64_t)header->index * bytes;
+    if (msg->rx_valid || header->index >= SESSION_MAX_SEGMENTS || start >= session->max_message_bytes) {
+        return false;
+    }
+    if (msg->early && (header->message_id != msg->early_message || block_bytes != msg->early_block_bytes)) {
+        if (header->message_id != msg->early_message &&
+            message_stale(header->message_id, msg->early_message)) {
+            return false;
+        }
+        rx_clear(session); /* its sender has moved on */
+    }
+    const uint64_t room = session->max_message_bytes - start;
+    const size_t length = room < bytes ? (size_t)room : bytes;
+    uint8_t *place = rx_bytes(session) + start;
+    const uint8_t *payload = block + SESSION_WIRE_BLOCK_HEADER;
+    if (bit_get(msg->rx_held, header->index) && memcmp(place, payload, length) != 0) {
+        rx_clear(session); /* two different ones: neither can be trusted */
+        return false;
+    }
+    memcpy(place, payload, length);
+    bit_set(msg->rx_held, header->index);
+    msg->early = true;
+    msg->early_message = header->message_id;
+    msg->early_block_bytes = block_bytes;
+    msg->early_profile = profile;
+    return true;
+}
+
+/* The message just announced is the one those blocks belong to: they count as received. */
+static void admit_early(cyrinx_session_engine_t *session) {
+    session_messages_t *msg = &session->msg;
+    msg->early = false;
+    for (uint32_t i = msg->rx_segments; i < SESSION_MAX_SEGMENTS; i++) {
+        msg->rx_held[i / 64u] &= ~(1ull << (i % 64u)); /* past the end of the message */
+    }
+    memset(rx_bytes(session) + msg->rx.length, 0, session->max_message_bytes - msg->rx.length);
+    const uint32_t held = bit_count(msg->rx_held);
+    transfer_t *transfer = held > 0 ? rx_record(session, msg->early_block_bytes, msg->early_profile) : NULL;
+    if (transfer != NULL) {
+        transfer->done = held;
+    } else {
+        memset(msg->rx_held, 0, sizeof(msg->rx_held));
+    }
 }
 
 /* Whether it was accepted, new or repeated: then its data may follow. */
@@ -1685,9 +1765,13 @@ static bool receive_announce(cyrinx_session_engine_t *session, const session_ann
     session_connection_confirm(session);
     session_connection_heard(session);
     /* A newer message supersedes the one in progress. */
-    transfer_t *previous = find_transfer(session, msg->rx_transfer);
-    rx_end(session, previous != NULL ? evidence_outcome(previous) : CYRINX_SESSION_OUTCOME_FAILED,
-           CYRINX_SESSION_REASON_SUPERSEDED);
+    const bool early = msg->early && msg->early_message == announce->message_id &&
+                       msg->early_block_bytes == announce->segment_bytes + SESSION_WIRE_BLOCK_HEADER;
+    if (!early) {
+        transfer_t *previous = find_transfer(session, msg->rx_transfer);
+        rx_end(session, previous != NULL ? evidence_outcome(previous) : CYRINX_SESSION_OUTCOME_FAILED,
+               CYRINX_SESSION_REASON_SUPERSEDED);
+    }
     msg->rx_seen = true;
     msg->rx_last_message = announce->message_id;
     msg->rx_last_segments = segments;
@@ -1700,6 +1784,9 @@ static bool receive_announce(cyrinx_session_engine_t *session, const session_ann
     msg->rx_reminders = 0;
     msg->done_valid = false; /* its sender moved on: never answer a later reuse of that id */
     msg->ack_due = msg->ack_due || announce->reliable;
+    if (early) {
+        admit_early(session);
+    }
     return true;
 }
 
@@ -1843,6 +1930,7 @@ static void receive_ack(cyrinx_session_engine_t *session, const session_ack_t *a
 #define BLOCK_REPEAT 1
 #define BLOCK_ADDED 2
 #define BLOCK_OLD 3
+#define BLOCK_EARLY 4 /* kept until its message is announced (keep_early) */
 static int receive_block(cyrinx_session_engine_t *session, const session_block_t *header,
                          const uint8_t *block, uint32_t block_bytes, uint32_t profile, bool again);
 static void rx_progressed(cyrinx_session_engine_t *session);
@@ -1875,8 +1963,12 @@ bool session_transfer_receive_control(cyrinx_session_engine_t *session, const ui
         return true;
     }
     if (session_announce_decode(data, length, (uint16_t)session->service_id, &announce)) {
+        const bool new_one = !session->msg.rx_valid || session->msg.rx.message_id != announce.message_id;
         if (receive_announce(session, &announce)) {
             session_connection_announced(session);
+            if (new_one) {
+                rx_progressed(session); /* with blocks that came before it */
+            }
         }
         return true;
     }
@@ -1937,8 +2029,11 @@ static int receive_block(cyrinx_session_engine_t *session, const session_block_t
             msg->blocks_duplicate += duplicate;
             return BLOCK_OLD;
         }
-        msg->messages_rejected++;      /* never announced: nothing to check it against */
-        session_frame_unread(session); /* the announcement was in a block that broke: ask for all of it */
+        session_frame_unread(session); /* its announcement was lost: ask for it */
+        if (keep_early(session, header, block, block_bytes, profile)) {
+            return BLOCK_EARLY;
+        }
+        msg->messages_rejected++; /* never announced: nothing to check it against */
         return BLOCK_REJECTED;
     }
     const session_announce_t *expect = &msg->rx;
@@ -1966,25 +2061,9 @@ static int receive_block(cyrinx_session_engine_t *session, const session_block_t
         }
         return BLOCK_REJECTED;
     }
-    transfer_t *transfer = find_transfer(session, msg->rx_transfer);
+    transfer_t *transfer = rx_record(session, block_bytes, profile);
     if (transfer == NULL) {
-        transfer = new_record(session);
-        if (transfer == NULL) {
-            msg->messages_rejected++; /* unreachable: configuration keeps a record free */
-            return BLOCK_REJECTED;
-        }
-        transfer->direction = CYRINX_SESSION_DIRECTION_INBOUND;
-        transfer->message_id = expect->message_id;
-        transfer->flags = expect->reliable ? CYRINX_SESSION_SEND_RELIABLE : 0u;
-        transfer->length = expect->length;
-        transfer->segment_bytes = expect->segment_bytes;
-        transfer->segments = msg->rx_segments;
-        transfer->block_bytes = block_bytes;
-        transfer->profile_id = profile;
-        memcpy(transfer->digest, expect->digest, 4);
-        transfer->state = CYRINX_SESSION_TRANSFER_RECEIVING;
-        msg->rx_transfer = transfer->id;
-        publish_info(session, transfer);
+        return BLOCK_REJECTED;
     }
     memcpy(place, payload, length);
     bit_set(msg->rx_held, index);
