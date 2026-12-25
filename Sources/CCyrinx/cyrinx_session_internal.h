@@ -218,6 +218,7 @@ typedef struct session_connection {
     uint64_t partial_from; /* initiator: took a turn back early: until here the peer may still be using it */
     uint8_t speak_ups;     /* responder: times it did since it last heard the peer */
     /* Whether the peer is still there (docs/SESSION_ENGINE.md, "Asking a doubted peer"). */
+    uint64_t vouched_at;   /* the peer, doubted, was heard to ask for a turn (receive_question) */
     uint64_t
         doubted_at;     /* since hearing the peer, a device that may be it, restarted, was heard here; or 0 */
     uint64_t answer_by; /* responder: when an answer to its last transmission is overdue */

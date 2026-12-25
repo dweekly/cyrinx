@@ -693,6 +693,34 @@ static bool asks_again(const cyrinx_session_engine_t *session, const session_tur
            session->now >= session_add_ticks(conn->lent_at, session->follows_ticks);
 }
 
+/* Initiator: the peer asks for a turn under the number of an earlier grant, the last one it read. An old
+ * copy could say the same, so this does not count as hearing it for the link's time limit. But sent
+ * after a device was heard first, it shows that this device is not the peer, restarted. */
+static void receive_question(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (conn->doubted_at != 0) {
+        if (session->now <= session_add_ticks(conn->doubted_at, session->turn_latency_ticks)) {
+            return; /* perhaps sent before that */
+        }
+        conn->vouched_at = session->now;
+        conn->doubted_at = 0; /* until another device is heard */
+        conn->questions = 0;
+        conn->asking = false;
+    }
+    if (session->tx_token != 0) {
+        return; /* the grant on the air may be the answer */
+    }
+    if (conn->turn == CYRINX_SESSION_TURN_LOCAL) {
+        conn->next_poll_at = session->now;
+    } else if (session->now > session_add_ticks(conn->lent_at, session->turn_latency_ticks)) {
+        conn->reclaim_at = session->now; /* sent after our last grant ended, and does not know it */
+    } else {
+        return;
+    }
+    conn->peer_pending = true;
+    conn->peer_short = false;
+}
+
 static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t *turn) {
     session_connection_t *conn = &session->conn;
     /* Addressed: from the connection's peer, to us, under this association. */
@@ -746,6 +774,12 @@ static void receive_turn(cyrinx_session_engine_t *session, const session_turn_t 
     const bool unread = asks_again(session, turn);
     if (unread) {
         session_transfer_broken(session);
+    }
+    if (!unread && turn->type == SESSION_WIRE_RETURN && (turn->arg & SESSION_RETURN_PENDING) != 0 &&
+        speaks_up(session) && conn->state == CYRINX_SESSION_CONNECTION_ACTIVE &&
+        sequence_newer(conn->turn_sequence, turn->sequence)) {
+        receive_question(session);
+        return;
     }
     /* Initiator: only a return of the grant in force counts. */
     if (turn->type != SESSION_WIRE_RETURN || (turn->sequence != conn->turn_sequence && !unread)) {
@@ -919,12 +953,17 @@ static uint64_t back_at(const session_connection_t *conn, const session_peer_t *
     return other->wire_id == conn->peer_wire_id ? other->last_heard : other->first_heard;
 }
 
+/* When the connected peer was there for certain: heard, or its question was (receive_question). */
+static uint64_t there_at(const session_connection_t *conn) {
+    return conn->vouched_at > conn->last_heard ? conn->vouched_at : conn->last_heard;
+}
+
 /* Notes a device heard since the connected peer was that may be this peer, restarted: a reason to ask whether
  * the peer is still there. A stranger costs one question, which the peer answers. */
 static void doubt_peer(cyrinx_session_engine_t *session, const session_peer_t *other) {
     session_connection_t *conn = &session->conn;
     if (!speaks_up(session) || conn->state != CYRINX_SESSION_CONNECTION_ACTIVE || !candidate(other) ||
-        back_at(conn, other) <= conn->last_heard) {
+        back_at(conn, other) <= there_at(conn)) {
         return;
     }
     conn->doubted_at = conn->doubted_at != 0 ? conn->doubted_at : session->now;
@@ -968,7 +1007,7 @@ static uint64_t question_due(const cyrinx_session_engine_t *session) {
     const uint64_t heard_out = session->sensed_until < session_add_ticks(due, answer)
                                    ? session->sensed_until
                                    : session_add_ticks(due, answer);
-    const uint64_t silent = session_add_ticks(conn->last_heard, least_silence(session) + 1u);
+    const uint64_t silent = session_add_ticks(there_at(conn), least_silence(session) + 1u);
     due = heard_out > due ? heard_out : due;
     return silent > due ? silent : due;
 }
@@ -1000,8 +1039,8 @@ static bool peer_restarted(const cyrinx_session_engine_t *session, const session
                            : session->control_airtime_ticks; /* of the first frame after the poll's wait */
     uint64_t turn = session->turn_lease_ticks + 2u * session->turn_latency_ticks + airtime + idle_poll;
     silence = turn > silence && !questions_spent(session) ? turn : silence;
-    return back_at(conn, other) > conn->last_heard &&
-           session->now > session_add_ticks(conn->last_heard, silence) &&
+    return back_at(conn, other) > there_at(conn) &&
+           session->now > session_add_ticks(there_at(conn), silence) &&
            (!initiator || (conn->unanswered >= 2 && conn->turn == CYRINX_SESSION_TURN_LOCAL));
 }
 

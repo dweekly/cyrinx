@@ -510,7 +510,11 @@ zero). Connection ids are unique within an epoch.
   heard the beacon, and again after each such time without an answer. Three questions
   without an answer and two of the longest beacon intervals of silence end the connection.
   A question that was not played does not count, and anything heard from the peer starts the
-  count again. While it listens to a sound it sends no question; noise puts off the end by one
+  count again. A responder that missed the last grants asks under the number of the last one it
+  read. More than one `turn_latency_ticks` after the beacon, that shows the initiator that the new device is not
+  its peer: the doubt ends, and only a device first heard later can bring it back. It does not count
+  as hearing the peer for `link_timeout_ticks`, because an old copy could say the same. The initiator lends a
+  turn at once, unless its last grant ended less than a `turn_latency_ticks` ago. While it listens to a sound it sends no question; noise puts off the end by one
   answer time at most. When two others are heard to connect to each other, the doubt ends until
   a device is heard again, and while two others talk only the ordinary turns go on: their
   messages would cover the answers. Normally a stranger costs one exchange. With the live link's settings the next
