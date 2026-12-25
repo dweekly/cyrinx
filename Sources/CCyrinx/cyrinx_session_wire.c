@@ -113,8 +113,9 @@ static bool connection_header(const uint8_t *data, size_t length, uint16_t servi
 
 /* Association request or acceptance, 16 bytes, beacon class:
  *   0  version | type (2 request, 3 accept)
- *   1  bit 7: the sender requires security; bits 0-6: the request's number in
- *      its attempt, 1 to 64, or in an acceptance the number it answers
+ *   1  bit 7: the sender requires security; bit 6: it also reads the short
+ *      bulk frame; bits 0-5: the request's number in its attempt, 1 to 64 (64
+ *      travels as 0), or in an acceptance the number it answers
  *   2  sender's wire id, u32
  *   6  target's wire id, u32 (never the sender's)
  *  10  association id, u24 (never 0): drawn by the requester, repeated by the acceptance
@@ -126,7 +127,8 @@ void session_assoc_encode(const session_assoc_t *assoc, uint16_t service, uint8_
     out[0] = (uint8_t)((SESSION_WIRE_VERSION << 4) | (assoc->type & 0x0Fu));
     out[1] = (uint8_t)((assoc->security ? SESSION_WIRE_ASSOC_SECURITY : 0u) |
                        (assoc->reads_short ? SESSION_WIRE_ASSOC_SHORT : 0u) |
-                       assoc->number % SESSION_WIRE_MAX_REQUESTS); /* 64 travels as 0 */
+                       (assoc->dense ? SESSION_WIRE_ASSOC_DENSE : 0u) |
+                       assoc->number % SESSION_WIRE_MAX_REQUESTS); /* 32 travels as 0 */
     put32(out + 2, assoc->sender);
     put32(out + 6, assoc->target);
     put24(out + 10, assoc->association);
@@ -144,6 +146,7 @@ bool session_assoc_decode(const uint8_t *data, size_t length, uint16_t service, 
     out->type = type;
     out->security = (data[1] & SESSION_WIRE_ASSOC_SECURITY) != 0;
     out->reads_short = (data[1] & SESSION_WIRE_ASSOC_SHORT) != 0;
+    out->dense = (data[1] & SESSION_WIRE_ASSOC_DENSE) != 0;
     out->number = (uint8_t)(data[1] % SESSION_WIRE_MAX_REQUESTS);
     out->number = out->number == 0 ? (uint8_t)SESSION_WIRE_MAX_REQUESTS : out->number;
     out->sender = get32(data + 2);

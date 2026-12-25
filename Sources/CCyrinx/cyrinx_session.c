@@ -1040,6 +1040,7 @@ static cyrinx_abi_status_t handle_start(cyrinx_session_engine_t *session,
     /* Peer and connection handles keep counting across epochs, so a handle
      * from an earlier run never names something in this one. */
     memset(&session->conn, 0, sizeof(session->conn));
+    session->kept_request.type = 0;
     session_transfer_reset(session); /* unclaimed messages of the last run go now */
     session->local_wire_id = 0;
     session->local_nonce = 0;
@@ -1103,6 +1104,7 @@ static cyrinx_abi_status_t handle_effect_result(cyrinx_session_engine_t *session
             memset(session->peers, 0, sizeof(session->peers));
             memset(session->lost_peers, 0, sizeof(session->lost_peers));
             memset(&session->conn, 0, sizeof(session->conn));
+            session->kept_request.type = 0;
             memset(session->retired_peer, 0, sizeof(session->retired_peer));
             memset(session->retired_association, 0, sizeof(session->retired_association));
             memset(session->retired_until, 0, sizeof(session->retired_until));
@@ -1751,6 +1753,14 @@ void session_set_short_frame(cyrinx_session_engine_t *session, uint32_t profile_
 
 bool session_peer_reads_short(const cyrinx_session_engine_t *session) {
     return session->conn.peer_reads_short;
+}
+
+void session_set_reads_dense(cyrinx_session_engine_t *session, bool reads) {
+    session->reads_dense = reads;
+}
+
+bool session_peer_reads_dense(const cyrinx_session_engine_t *session) {
+    return session->conn.peer_reads_dense;
 }
 
 void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks) {

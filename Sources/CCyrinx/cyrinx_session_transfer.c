@@ -182,6 +182,7 @@ static void reset_head(session_messages_t *msg, uint64_t id) {
     msg->short_lost = false;
     msg->sturdy = false;
     msg->broken = false;
+    msg->own_broke = false;
     start_judging(msg);
     memset(msg->acked, 0, sizeof(msg->acked));
     memset(msg->owed, 0, sizeof(msg->owed));
@@ -456,25 +457,27 @@ static uint32_t frame_blocks(const cyrinx_session_engine_t *session, const trans
     return session->msg.sturdy ? session->sturdy_blocks : transfer->blocks_per_frame;
 }
 
-/* Whether `rounds` rounds carry so many segments in sturdy frames, so that one of them may be lost. */
+/* Whether `rounds` rounds carry so many segments in sturdy frames, with one round to spare. */
 static bool sturdy_carries(const cyrinx_session_engine_t *session, uint32_t segments, uint32_t rounds) {
     return rounds > 1u &&
            segments <= (uint64_t)(rounds - 1u) * frames_per_round(session) * session->sturdy_blocks;
 }
 
 /* A new message goes in sturdy frames from the start if the host prefers that or its own ones broke lately,
- * provided the rounds suffice for it with one to spare. */
+ * and so many rounds can carry it that one of them may be lost. */
+static bool begins_sturdy(const cyrinx_session_engine_t *session, const transfer_t *transfer) {
+    return sends_sturdy(session, transfer) && transfer->segments > session->sturdy_blocks &&
+           (session->prefer_sturdy || session->conn.own_skip > 0) &&
+           sturdy_carries(session, transfer->segments, session->max_rounds);
+}
+
 static void choose_frames(cyrinx_session_engine_t *session, const transfer_t *transfer) {
-    if (!sends_sturdy(session, transfer) || transfer->segments <= session->sturdy_blocks) {
-        return;
-    }
-    if (!session->prefer_sturdy) {
-        if (session->conn.own_skip == 0) {
-            return;
-        }
+    session_messages_t *msg = &session->msg;
+    msg->sturdy = begins_sturdy(session, transfer);
+    if (!session->prefer_sturdy && session->conn.own_skip > 0 && sends_sturdy(session, transfer) &&
+        transfer->segments > session->sturdy_blocks) {
         session->conn.own_skip--;
     }
-    session->msg.sturdy = sturdy_carries(session, transfer->segments, session->max_rounds);
 }
 
 /* The host's own frames brought a message through, or broke. After a break the next message goes without
@@ -505,12 +508,16 @@ static void judge_frames(cyrinx_session_engine_t *session, const transfer_t *tra
         const bool missing = in_list ? bit_get(msg->listed, i) && !bit_get(msg->acked, i) : true;
         arrived += bit_get(msg->own, i) && !missing ? 1u : 0u;
     }
-    const uint64_t room = later * frames_per_round(session) * session->sturdy_blocks;
     const bool broke = arrived < msg->own_frames * session->sturdy_blocks;
-    if (!msg->sturdy) {
-        note_own_frames(session, broke);
+    if (!msg->sturdy && !(broke && msg->own_broke)) {
+        note_own_frames(session, broke); /* each message counts as one break at most */
     }
-    msg->sturdy = msg->sturdy || (broke && transfer->segments - bit_count(msg->acked) <= room);
+    msg->own_broke = msg->own_broke || broke;
+    /* Sturdy frames that may not suffice are still better than others that bring nothing. */
+    msg->sturdy =
+        msg->sturdy ||
+        (broke &&
+         (arrived == 0 || sturdy_carries(session, transfer->segments - bit_count(msg->acked), later + 1u)));
     start_judging(msg);
 }
 
@@ -735,9 +742,11 @@ void session_transfer_broken(cyrinx_session_engine_t *session) {
     msg->broken = true;
     msg->short_lost = msg->short_lost || msg->short_sent;
     if (msg->own_frames != 0 && !msg->sturdy) {
-        note_own_frames(session, true);
-        msg->sturdy = sturdy_carries(session, transfer->segments - bit_count(msg->acked),
-                                     session->max_rounds - transfer->rounds);
+        if (!msg->own_broke) {
+            note_own_frames(session, true);
+        }
+        msg->own_broke = true;
+        msg->sturdy = true;
         start_judging(msg);
     }
 }
@@ -771,7 +780,8 @@ bool session_transfer_floor_first(const cyrinx_session_engine_t *session, uint64
         *out_airtime = session->text_airtime_ticks;
         return true;
     }
-    uint32_t frames = (first->segments + first->blocks_per_frame - 1u) / first->blocks_per_frame;
+    const uint32_t blocks = begins_sturdy(session, first) ? session->sturdy_blocks : first->blocks_per_frame;
+    const uint32_t frames = (first->segments + blocks - 1u) / blocks;
     *out_airtime = session->control_airtime_ticks + frames * session->bulk_airtime_ticks;
     return first->rounds == 0 && frames <= session->frames_per_turn;
 }
@@ -1003,7 +1013,7 @@ static frame_shape_t next_frame(cyrinx_session_engine_t *session, const transfer
  * know such frames reads the next round as before. */
 static bool tail_holds(const cyrinx_session_engine_t *session, const transfer_t *transfer, uint32_t count) {
     const uint32_t last = segment_length(transfer->length, transfer->segment_bytes, transfer->segments - 1u);
-    return session->conn.peer_reads_short && session->msg.tail && !transfer->text &&
+    return session->conn.peer_reads_dense && session->msg.tail && !transfer->text &&
            transfer->segment_bytes - last >= SESSION_WIRE_TAIL(count);
 }
 
@@ -1116,6 +1126,7 @@ static uint32_t write_text(cyrinx_session_engine_t *session, const transfer_t *t
                                         (uint16_t)session->service_id, out);
     memcpy(msg->flight, msg->plan, sizeof(msg->flight));
     memset(msg->plan, 0, sizeof(msg->plan));
+    msg->own_flight = false;
     msg->tx_transfer = transfer->id;
     msg->tx_message = SESSION_WIRE_TEXT;
     msg->loss_proven = false; /* this one may arrive */
@@ -1795,7 +1806,7 @@ bool session_transfer_receive_control(cyrinx_session_engine_t *session, const ui
         uint64_t heard = session_peer_heard(session);
         receive_text(session, &announce, data);
         if (session_peer_heard(session) != heard) { /* not refused */
-            session_connection_text_read(session);
+            session_connection_message_read(session);
         }
         return true;
     }
@@ -1962,6 +1973,9 @@ void session_transfer_receive_bulk(cyrinx_session_engine_t *session, const uint8
     }
     if (heard) {
         session_connection_frame_read(session, msg->rx_valid && !last);
+        if (last) {
+            session_connection_message_read(session);
+        }
     }
 }
 

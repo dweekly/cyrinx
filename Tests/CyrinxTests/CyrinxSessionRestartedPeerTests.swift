@@ -45,6 +45,45 @@ struct CyrinxSessionRestartedPeerTests {
         pair.engine.now = max(pair.engine.now, tick)
     }
 
+    @Test("So does the peer's own beacon: in a connection it would send none")
+    func endsWhenThePeerBeaconsAgain() throws {
+        for (wait, ended) in [(Self.responderSilence, false), (Self.responderSilence + 1, true)] {
+            let (pair, heard) = try Self.connected(initiator: false)
+            func beacon() {
+                pair.note(pair.engine.receive(makeBeacon(sender: pair.peerId, nonce: 7, flags: 1)))
+            }
+            Self.pass(pair, until: heard + 5000)
+            beacon()
+            Self.pass(pair, until: heard + wait)
+            beacon()
+            #expect(pair.connection.state == (ended ? Self.failed : Self.active), "after \(wait)")
+        }
+        // An initiator goes by its unanswered turns too.
+        let (pair, heard) = try Self.connected(initiator: true)
+        Self.pass(pair, until: heard + 5000)
+        pair.note(pair.engine.receive(makeBeacon(sender: pair.peerId, nonce: 7, flags: 1)))
+        Self.pass(pair, until: heard + Self.initiatorSilence + 30_000)
+        #expect(pair.connection.state == Self.failed)
+    }
+
+    @Test("So does one that was only answered: its caller may restart before the first turn")
+    func endsAfterAnUnusedAnswer() throws {
+        for (wait, ended) in [(Self.responderSilence, false), (Self.responderSilence + 1, true)] {
+            let pair = try HandPair()
+            pair.hear(makeAssociation(request: true, sender: pair.peerId, target: pair.local, tag: 0x690))
+            let heard = pair.engine.now
+            Self.pass(pair, until: heard + 5000)
+            #expect(pair.connection.state == CYRINX_SESSION_CONNECTION_ESTABLISHING.rawValue)
+            Self.beacon(pair)
+            Self.pass(pair, until: heard + wait)
+            Self.beacon(pair)
+            #expect((pair.connection.state == Self.failed) == ended, "after \(wait)")
+            if ended {
+                #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
+            }
+        }
+    }
+
     @Test("A new device heard after the silence began ends a responder's connection, not a tick early")
     func endsAfterTheSilence() throws {
         for (wait, ended) in [(Self.responderSilence, false), (Self.responderSilence + 1, true)] {
@@ -93,6 +132,25 @@ struct CyrinxSessionRestartedPeerTests {
             #expect(pair.connection.state == Self.failed)
             #expect(pair.engine.now < heard + 90_000)
         }
+    }
+
+    @Test("After two restarts the host is told of the latest wire id, not of the first new one")
+    func theLatestOfTwoRestartsIsReported() throws {
+        let (pair, heard) = try Self.connected(initiator: true)
+        Self.pass(pair, until: heard + 5000)
+        Self.beacon(pair)  // 0x55
+        Self.pass(pair, until: heard + 10_000)
+        pair.note(pair.engine.receive(makeBeacon(sender: 0x56, nonce: 1, flags: 1)))
+        let cursor = pair.engine.subscribe().0.handle
+        Self.pass(pair, until: heard + 89_000)
+        #expect(pair.connection.state == Self.failed)
+        var reported: [UInt64] = []
+        while case (CYRINX_STATUS_OK, let commit?) = pair.engine.peek(cursor) {
+            reported += commit.changes.filter { $0.kind == CYRINX_SESSION_CHANGE_PEER_UPDATED.rawValue }
+                .map { $0.value & 0xFFFF_FFFF }
+            pair.engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+        }
+        #expect(reported == [0x56])
     }
 
     @Test("A disconnect under way ends as one, also when a new device was heard")

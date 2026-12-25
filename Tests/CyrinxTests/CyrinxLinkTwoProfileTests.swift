@@ -247,7 +247,7 @@ struct CyrinxLinkShippedPairTests {
         #expect(try beacons(secondRx: 14) == beacons(secondRx: 0))
     }
 
-    @Test("A late echo of an own frame is recognised by sender id, not taken for a peer or for damage")
+    @Test("A late echo of an own frame is recognised by its bytes, not taken for a peer or for damage")
     func lateOwnEcho() throws {
         for shipped in [ShippedLinkEndpoint.macChat, .androidChat] {
             let profiles = try shipped.profiles()
@@ -265,7 +265,7 @@ struct CyrinxLinkShippedPairTests {
                 end.service()
             }
             let s = end.snapshot()
-            #expect(s.self_frames_by_id >= 1, "\(profiles)")
+            #expect(s.self_frames_gated >= 1, "\(profiles)")
             #expect(s.frames_unparsed == 0 && s.fragments_damaged == 0, "\(profiles)")
             #expect(!end.events.contains { $0.kind == CYRINX_LINK_EVENT_PEER_FOUND }, "\(profiles)")
         }
