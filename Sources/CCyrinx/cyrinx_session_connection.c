@@ -873,10 +873,11 @@ static void doubt_peer(cyrinx_session_engine_t *session, const session_peer_t *o
  * the device that was heard may be answered first, by one that wants to connect to it. */
 static uint64_t poll_at(const cyrinx_session_engine_t *session) {
     const session_connection_t *conn = &session->conn;
-    if (conn->doubted_at == 0 || others_talk(session)) {
+    if (conn->doubted_at == 0) {
         return conn->next_poll_at;
     }
-    const uint64_t question = session_add_ticks(conn->doubted_at, session->turn_latency_ticks / 2u);
+    uint64_t question = session_add_ticks(conn->doubted_at, session->turn_latency_ticks / 2u);
+    question = session->others_until > question ? session->others_until : question;
     return question < conn->next_poll_at ? question : conn->next_poll_at;
 }
 
@@ -914,7 +915,7 @@ static uint64_t question_due(const cyrinx_session_engine_t *session) {
 /* Whether the peer has left enough questions unanswered, each for its time. */
 static bool questions_spent(const cyrinx_session_engine_t *session) {
     const session_connection_t *conn = &session->conn;
-    if (conn->questions < MAX_QUESTIONS || others_talk(session)) {
+    if (conn->doubted_at == 0 || conn->questions < MAX_QUESTIONS || others_talk(session)) {
         return false;
     }
     const uint64_t due = question_due(session);

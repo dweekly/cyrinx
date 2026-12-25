@@ -20,16 +20,22 @@ struct CyrinxSessionDoubtedPeerTests {
     }
 
     /// An idle conversation, and which node has the role.
-    private static func idle(initiator: Bool, seed: UInt64) throws -> (MessageLink, Int) {
-        let link = try MessageLink(seed: seed) { _, config in configure(&config) }
+    private static func idle(
+        initiator: Bool, seed: UInt64, poll: UInt64 = 30_000
+    ) throws -> (MessageLink, Int) {
+        let link = try MessageLink(seed: seed) { _, config in
+            configure(&config)
+            config.idle_poll_ticks = poll
+        }
         try #require(link.establish())
         let role = UInt32(initiator ? CYRINX_SESSION_ROLE_INITIATOR : CYRINX_SESSION_ROLE_RESPONDER)
         let node = link.nodes[0].snapshot().connection.role == role ? 0 : 1
-        try #require(
-            link.run(until: link.air.now + 60_000) {
-                guard let last = link.air.frames.last else { return false }
-                return wireType(last.bytes) == 6 && last.end + 1_000 < link.air.now  // a return
-            })
+        func returned() -> Bool {
+            guard let last = link.air.frames.last else { return false }
+            return wireType(last.bytes) == 6 && last.end + 1_000 < link.air.now
+        }
+        link.run(until: link.air.now + 60_000, returned)
+        try #require(returned())
         return (link, node)
     }
 
@@ -102,7 +108,7 @@ struct CyrinxSessionDoubtedPeerTests {
     /// The one that was heard first is answered, so it is not the peer.
     @Test("Two others that connect to each other end the doubt", arguments: [true, false])
     func twoOthersConnect(initiator: Bool) throws {
-        let (link, node) = try Self.idle(initiator: initiator, seed: 1)
+        let (link, node) = try Self.idle(initiator: initiator, seed: 1, poll: 12_000)
         link.air.dropFrame = { sender, _, _ in sender != node }
         let from = link.air.now
         Self.beacons(link, to: node)
@@ -112,8 +118,11 @@ struct CyrinxSessionDoubtedPeerTests {
         link.air.schedule(at: from + 500, node: node, event: .deliver([], epoch: epoch, airtime: 1_000))
         link.air.schedule(
             at: from + 1_400, node: node, event: .deliver(request, epoch: epoch, airtime: 1_100))
-        link.run(until: from + 20_000)
+        link.run(until: from + 8_000)
         #expect(Self.questions(link, node, since: from).isEmpty)
+        // Its ordinary turns that go unanswered do not end the connection sooner either.
+        link.run(until: from + 100_000) { link.nodes[node].snapshot().connection.state != Self.active }
+        #expect(link.air.now - from > 50_000, "33,500 for an initiator that still doubted")
     }
 
     /// The timer must not be set again and again for a question that has to wait: the air would report it.

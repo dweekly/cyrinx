@@ -507,8 +507,8 @@ zero). Connection ids are unique within an epoch.
   A question that was not played does not count, and anything heard from the peer starts the
   count again. While it listens to a sound it sends no question; noise puts off the end by one
   answer time at most. When two others are heard to connect to each other, the doubt ends until
-  a device is heard again, and while two others talk it asks nothing: their messages would cover
-  the answers. Normally a stranger costs one exchange. With the live link's settings the next
+  a device is heard again, and while two others talk only the ordinary turns go on: their
+  messages would cover the answers. Normally a stranger costs one exchange. With the live link's settings the next
   message after a restart was confirmed after 37 to 39 seconds on average instead of
   about 60 (simulated). A live peer that cannot be heard for that long while a
   stranger appears is given up sooner too.
