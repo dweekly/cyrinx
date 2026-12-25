@@ -369,3 +369,83 @@ struct EventQueueTests {
         #expect(await first.value == .stopped)
     }
 }
+
+extension SoundMessenger {
+    /// Queues one message after another without a pause, until one is refused.
+    fileprivate func sendUntilRefused(on connection: Connection) -> (accepted: Int, refusal: (any Error)?) {
+        for number in 0..<100 {
+            do { try send(Data([UInt8(number)]), on: connection) } catch { return (number, error) }
+        }
+        return (100, nil)
+    }
+}
+
+/// What the messenger makes of events that its link sends only when something went wrong.
+@Suite("SoundMessenger: refused messages and lost events")
+struct MessengerRecordTests {
+    private let queue = EventQueue()
+
+    /// A record with messages under the command numbers 1, 2 and so on, and a link that was never started.
+    private func record(sending ids: [SoundMessenger.SendID]) throws -> (MessengerRecord, MessengerLink) {
+        var record = MessengerRecord(queue: queue, maxUnread: 16)
+        for (index, id) in ids.enumerated() { record.sends[UInt64(index) + 1] = .init(id: id) }
+        record.startCommand = 100
+        return (record, try MessengerLink(configuration: .init(), channels: 1))
+    }
+
+    private func events() async -> [SoundMessenger.Event] {
+        var all: [SoundMessenger.Event] = []
+        while let event = await queue.next() { all.append(event) }
+        return all
+    }
+
+    @Test("A message that the link refuses ends undelivered, once, and the others go on")
+    func refusedSend() async throws {
+        let ids = [SoundMessenger.SendID(), SoundMessenger.SendID()]
+        var (record, link) = try record(sending: ids)
+        let refused = MessengerLink.Event.refused(command: 1, reason: CYRINX_LINK_REASON_NOT_CONNECTED)
+        #expect(record.handle(refused, link) == nil)
+        #expect(record.handle(refused, link) == nil)
+        #expect(!record.isSending(ids[0]) && record.isSending(ids[1]))
+        record.end(nil, link)
+        let first = SoundMessenger.Event.sent(ids[0], .notDelivered(.connectionEnded))
+        #expect(await events() == [first, .sent(ids[1], .cancelled), .stopped])
+    }
+
+    @Test("A link that refuses to start ends the messenger")
+    func refusedStart() throws {
+        var (record, link) = try record(sending: [])
+        let failure = record.handle(.refused(command: 100, reason: CYRINX_LINK_REASON_LIFECYCLE), link)
+        #expect(failure == .link("it refused to start"))
+    }
+
+    @Test("After lost events a message is unconfirmed: it may have been played", arguments: [true, false])
+    func lostEvents(lost: Bool) async throws {
+        let id = SoundMessenger.SendID()
+        var (record, link) = try record(sending: [id])
+        var failure: SoundMessenger.Failure? = .link("something else")
+        if lost { failure = record.handle(.eventsLost, link) }
+        let reported = try #require(failure)
+        record.end(reported, link)
+        let outcome: SoundMessenger.Outcome = lost ? .unconfirmed : .notDelivered(.connectionEnded)
+        #expect(await events() == [.sent(id, outcome), .failed(reported), .stopped])
+    }
+
+    @Test("An eighth message on its way is refused, and the seven before it arrive", .timeLimit(.minutes(10)))
+    func tooManyWaiting() async throws {
+        let (a, b) = SoundMessenger.pair()
+        let (atA, atB) = (Reader(a), Reader(b))
+        try await a.start()
+        try await b.start()
+        let toB = try await atA.connection()
+        let (accepted, refusal) = await a.sendUntilRefused(on: toB)
+        #expect(accepted == SoundMessenger.maxWaiting)
+        #expect(refusal as? SoundMessenger.SendError == .tooManyWaiting)
+        for number in 0..<accepted {
+            #expect(try await atB.message() == Data([UInt8(number)]))
+            #expect(try await atA.outcome() == .delivered)
+        }
+        await a.stop(goodbyeWithin: 0)
+        await b.stop(goodbyeWithin: 0)
+    }
+}

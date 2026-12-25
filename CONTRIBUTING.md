@@ -1,7 +1,7 @@
 # Contributing to Cyrinx
 
-Thanks for your interest. Cyrinx is a research prototype exploring
-data-over-sound for close-range desktop-to-phone links; see
+Thanks for your interest. Cyrinx is a research prototype that sends data
+between nearby devices with sound; see
 [README.md](README.md) for scope and measured results, and
 [ROADMAP.md](ROADMAP.md) for the active post-2.0 engineering priorities.
 
@@ -14,14 +14,16 @@ data-over-sound for close-range desktop-to-phone links; see
   ends — please don't make us rediscover them.
 - **Ship the spike.** Standalone validators (e.g. `scratch/fft/`) stay in the
   repo as reproducible diagnostics rather than being deleted after they pay off.
-- **Cross-implementation parity.** The DSP has Python, Swift, Kotlin, and (in
-  progress) portable-C implementations. Changes to one should be checked against
-  the golden vectors so the others stay in agreement.
+- **Cross-implementation parity.** The portable C in `Sources/CCyrinx` is the
+  modem that apps use; Swift and Kotlin call it. The Python modem is the
+  reference that the golden vectors come from. Older Swift and Kotlin versions
+  remain for research and for the test apps. Check a change to one against the [golden vectors](Tests/Fixtures/golden/README.md)
+  (saved input with a known right answer) so that the others stay in agreement.
 
 ## Development
 
 ```bash
-swift test            # Swift + C unit tests
+swift test            # Swift + C unit tests (on Linux: ./scripts/test-package.sh)
 ./scripts/check.sh    # format-check + lint + tests (the full gate)
 ```
 
