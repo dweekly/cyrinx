@@ -1375,14 +1375,15 @@ static bool announce_equal(const session_announce_t *a, const session_announce_t
            memcmp(a->digest, b->digest, 4) == 0;
 }
 
-static void receive_announce(cyrinx_session_engine_t *session, const session_announce_t *announce) {
+/* Whether it was accepted, new or repeated: then its data may follow. */
+static bool receive_announce(cyrinx_session_engine_t *session, const session_announce_t *announce) {
     session_messages_t *msg = &session->msg;
     bool first = session_connection_confirmable(session) &&
                  announce->association == session->conn.association &&
                  (announce->message_id & MESSAGE_FROM_INITIATOR) != 0;
     if (!first && !from_peer(session, announce->association, announce->message_id)) {
         msg->messages_rejected++; /* another association, or our own heard back */
-        return;
+        return false;
     }
     /* Liveness is credited only for an announcement accepted or recognized as a repeat
      * (#220): a rejected one says nothing about the peer. */
@@ -1390,34 +1391,36 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
         /* Announced again (a later turn): it must say exactly the same. */
         if (!announce_equal(announce, &msg->rx)) {
             msg->messages_rejected++;
-            return;
+            return false;
         }
         session_connection_heard(session);
+        bool tries = false;
         if (msg->rx_repeats < session->max_rounds) {
             /* Its sender still tries. Not without end: a sender that never gets a
              * block through runs out of rounds, and this must not outlast it. */
             msg->rx_repeats++;
             msg->rx_last_at = session->now;
+            tries = true;
         }
         if (msg->rx.reliable) {
             msg->ack_due = true; /* the sender asks where we are */
         }
-        return;
+        return tries;
     }
     if (announce->reliable && msg->done_valid && announce->message_id == msg->done_message &&
         memcmp(announce->digest, msg->done_digest, 4) == 0) {
         session_connection_heard(session);
         msg->ack_due = true; /* it ended here: repeat the receipt, never deliver again */
-        return;
+        return false;
     }
     if (msg->rx_seen && message_stale(announce->message_id, msg->rx_last_message)) {
         msg->messages_rejected++; /* an earlier message's announcement */
-        return;
+        return false;
     }
     uint32_t segments = (announce->length + announce->segment_bytes - 1u) / announce->segment_bytes;
     if (announce->length > session->max_message_bytes || segments > SESSION_MAX_SEGMENTS) {
         msg->messages_rejected++;
-        return;
+        return false;
     }
     session_connection_confirm(session);
     session_connection_heard(session);
@@ -1436,6 +1439,7 @@ static void receive_announce(cyrinx_session_engine_t *session, const session_ann
     msg->rx_repeats = 0;
     msg->done_valid = false; /* its sender moved on: never answer a later reuse of that id */
     msg->ack_due = msg->ack_due || announce->reliable;
+    return true;
 }
 
 /* A reliable message ended here: remember it for repeated receipts. */
@@ -1578,7 +1582,7 @@ static void rx_progressed(cyrinx_session_engine_t *session);
 static void receive_text(cyrinx_session_engine_t *session, const session_announce_t *announce,
                          const uint8_t *data) {
     session_messages_t *msg = &session->msg;
-    receive_announce(session, announce);
+    (void)receive_announce(session, announce); /* what it announces is right here */
     if (!msg->rx_valid || !announce_equal(announce, &msg->rx)) {
         return; /* refused, or a repeat of one that ended here: its receipt is owed again */
     }
@@ -1598,8 +1602,7 @@ bool session_transfer_receive_control(cyrinx_session_engine_t *session, const ui
         return true;
     }
     if (session_announce_decode(data, length, (uint16_t)session->service_id, &announce)) {
-        receive_announce(session, &announce);
-        if (session->msg.rx_valid && announce.message_id == session->msg.rx.message_id) {
+        if (receive_announce(session, &announce)) {
             session_connection_announced(session);
         }
         return true;

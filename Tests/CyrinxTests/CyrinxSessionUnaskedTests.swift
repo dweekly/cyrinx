@@ -75,6 +75,28 @@ struct CyrinxSessionUnaskedTests {
         #expect(answer?.start ?? .max <= at + 8_000)
     }
 
+    /// The same, as announcements of another pair's message that happens to have the same number.
+    @Test("Nor do another pair's announcements")
+    func strangersAnnounceNothing() throws {
+        let quiet = try quiet(seed: 33)
+        let (link, node) = (quiet.link, quiet.responder)
+        link.air.dropFrame = { from, _, bulk in from == node && bulk }
+        let at = link.air.now
+        link.send(node, [UInt8](repeating: 9, count: 2_000), reliable: true)
+        link.run(until: at + 2_000) { false }
+        var other = try #require(link.air.frames.first { $0.start >= at }).bytes
+        try #require(wireType(other) == 7)
+        other[1] ^= 0x5A  // the association
+        let epoch = link.nodes[1 - node].snapshot().epoch
+        for later in stride(from: UInt64(6_500), to: 40_000, by: 4_000) {
+            link.air.schedule(
+                at: at + later, node: 1 - node, event: .deliver(other.recrc(), epoch: epoch, airtime: 1_130))
+        }
+        link.run(until: at + 40_000) { link.air.frames.contains { $0.start > at && $0.sender != node } }
+        let answer = link.air.frames.first { $0.start > at && $0.sender != node }
+        #expect(answer?.start ?? .max <= at + 9_000)
+    }
+
     @Test("One turn without asking carries one message, also when that is cancelled")
     func aCancelledMessageEndsTheTurn() throws {
         let quiet = try quiet(seed: 32)
