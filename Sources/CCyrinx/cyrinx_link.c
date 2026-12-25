@@ -107,6 +107,9 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 /* Longest the control receiver takes to report a frame after its last sample: one correlation block,
  * the refinement window and the service interval. */
 #define CONTROL_REPORT_DELAY 24000u
+/* Samples the channel is held at a time while it is not known yet whether a chirp is only an echo: until it
+ * is located, at most two chirp lengths (0.26 s). */
+#define UNSURE_STEP 2400u
 /* The latest a device may play what it was handed and still have its own sound told from a peer's by
  * carrier sense: half a second. */
 #define MAX_PLAYOUT_DELAY 24000u
@@ -276,6 +279,7 @@ typedef struct bulk_rx {
     cyrinx_link_t *link; /* the owner, for the receiver's callback */
     cyrinx_stream_rx_t *rx;
     uint64_t frame_samples;
+    uint64_t least_samples; /* the shortest frame it reads, SHORT_PROFILE included */
     uint32_t profile_id;
     uint32_t payload_cap;
     uint32_t blocks;
@@ -1289,8 +1293,10 @@ static bool surely_in_heard_control(const cyrinx_link_t *link, uint64_t chirp) {
  * Between two phones such echoes were found up to 133 ms after the end, at most a sixth above the detection
  * threshold, where every frame that could be read was at almost four times it (docs/LIVE_LINK.md). One that
  * is ignored while it is being located may still prove to begin up to 189 ms after the end. The same goes
- * for one inside a bulk frame that has just been read, or right after it. */
-static bool echo_of_heard_frame(const cyrinx_link_t *link, uint64_t chirp) {
+ * for one inside a bulk frame that has just been read, or right after it, but such a frame is long, and
+ * another device may well have started meanwhile: until the chirp is located, *out_unsure tells to wait for
+ * that. */
+static bool echo_of_heard_frame(const cyrinx_link_t *link, uint64_t chirp, bool located, bool *out_unsure) {
     if (cyrinx_internal_control_rx_clear(link->crx)) {
         return false;
     }
@@ -1298,20 +1304,20 @@ static bool echo_of_heard_frame(const cyrinx_link_t *link, uint64_t chirp) {
         const interval_t *h = i < HEARD_CONTROL ? &link->heard[i] : &link->read_bulk;
         if (h->used && chirp >= h->first &&
             chirp + CYRINX_STREAM_RX_PEAK_SEARCH_LAGS < h->end + DEFAULT_SILENCE) {
-            return true;
+            *out_unsure = i == HEARD_CONTROL && !located;
+            return !*out_unsure;
         }
     }
     return false;
 }
 
-/* True when the peer sent a whole control frame inside the time the longest bulk frame from `start` would
- * have taken: it cannot send both at once, so the chirp was something else, such as our own frame before
- * it, still ringing in the room or late out of the speaker. Asked only while the receiver still waits for
- * the rest of a frame: a shorter one that ended before the control frame has been read by then. (A third
- * device's real bulk frame is given up too: it is not for us.) */
-static bool peer_spoke_since(const cyrinx_link_t *link, uint64_t start, uint64_t *out_end) {
+/* True when the peer sent a whole control frame inside the `frame` samples that a bulk frame from `start`
+ * would have taken: it cannot send both at once, so the chirp was something else, such as our own frame
+ * before it, still ringing in the room or late out of the speaker. (A third device's real bulk frame is given
+ * up too: it is not for us, but the channel may then read as free before it ends.) */
+static bool peer_spoke_since(const cyrinx_link_t *link, uint64_t start, uint64_t frame, uint64_t *out_end) {
     const interval_t *h = &link->peer_control;
-    if (!h->used || h->first <= start || h->end > start + link->rx_frame_samples) {
+    if (!h->used || h->first <= start || h->end > start + frame) {
         return false;
     }
     *out_end = h->end;
@@ -2118,10 +2124,14 @@ static bool known_chirp(const cyrinx_link_t *link, uint32_t r, uint64_t start) {
     return false;
 }
 
-/* Where to search on from when the bulk chirp at `chirp` is known not to be a bulk frame: it lies in a
- * control frame, received or our own, or the peer has sent one since. False when it may be one. */
-static bool false_chirp(const cyrinx_link_t *link, uint64_t chirp, uint64_t *out_resume) {
-    if (in_heard_control(link, chirp, out_resume) || peer_spoke_since(link, chirp, out_resume)) {
+/* Where to search on from when the bulk chirp that `bulk` found at `chirp` is known not to be a bulk frame:
+ * it lies in a control frame, received or our own, or the peer has sent one since. False when it may be one:
+ * it may not have been tried yet even as the shortest frame, which the peer can have sent before the control
+ * frame. */
+static bool false_chirp(const bulk_rx_t *bulk, uint64_t chirp, uint64_t *out_resume) {
+    const cyrinx_link_t *link = bulk->link;
+    if (in_heard_control(link, chirp, out_resume) ||
+        peer_spoke_since(link, chirp, bulk->least_samples, out_resume)) {
         return true;
     }
     if (!self_gated(link, chirp, chirp + 1u)) {
@@ -2144,7 +2154,7 @@ static bool on_cut_frame(void *context, uint64_t chirp, bool located, uint64_t *
     bulk_rx_t *bulk = context;
     cyrinx_link_t *link = bulk->link;
     uint64_t resume = 0;
-    if (false_chirp(link, chirp, &resume)) {
+    if (false_chirp(bulk, chirp, &resume)) {
         *out_resume = resume;
         return located;
     }
@@ -2182,11 +2192,13 @@ static bool dismiss_false_chirps(cyrinx_link_t *link, const bool *busy) {
     for (uint32_t r = 0; r < link->bulk_count && link->crx != NULL; r++) {
         uint64_t chirp = 0, resume = 0;
         if (!busy[r] && cyrinx_internal_stream_rx_located(link->bulk[r].rx, &chirp) &&
-            false_chirp(link, chirp, &resume)) {
+            false_chirp(&link->bulk[r], chirp, &resume)) {
             cyrinx_internal_stream_rx_dismiss(link->bulk[r].rx, resume);
             dismissed = true;
         }
-        const interval_t *h = &link->peer_control; /* the same as in peer_spoke_since */
+        /* As in peer_spoke_since, for chirps already tried as the shorter frames: only the longest is left.
+         */
+        const interval_t *h = &link->peer_control;
         if (!busy[r] && h->used &&
             cyrinx_internal_stream_rx_dismiss_waiting(link->bulk[r].rx, h->first, h->end)) {
             dismissed = true;
@@ -2270,7 +2282,8 @@ static void sense_carrier(cyrinx_link_t *link) {
         link->crx != NULL && cyrinx_internal_control_rx_candidate(link->crx, &control_chirp, &awaited);
     const uint64_t own_end = control ? own_control_end(link, control_chirp, awaited) : 0;
     /* Taken for a new sound, an echo would hold back the answer to the frame it follows. */
-    control = control && own_end == 0 && !echo_of_heard_frame(link, control_chirp);
+    bool unsure = false;
+    control = control && own_end == 0 && !echo_of_heard_frame(link, control_chirp, awaited != 0, &unsure);
     uint64_t first = control ? control_chirp : NO_END, last = control ? control_chirp : 0;
     for (uint32_t r = 0; r < link->bulk_count; r++) {
         uint64_t chirp = 0;
@@ -2288,6 +2301,7 @@ static void sense_carrier(cyrinx_link_t *link) {
             end = chirp + awaited_bulk > end ? chirp + awaited_bulk : end;
         }
     }
+    unsure = unsure && !bulk;
     uint32_t sensed = settled ? CARRIER_LONG : (bulk || control ? CARRIER_SHORT : CARRIER_NONE);
     if (sensed != CARRIER_NONE && (transmitter_busy(link) || self_gated(link, pos, pos + 1u))) {
         sensed = CARRIER_NONE; /* our own signal, or too close to it to tell */
@@ -2297,7 +2311,9 @@ static void sense_carrier(cyrinx_link_t *link) {
         if (link->pend_count > 0 && link->carrier == CARRIER_NONE) {
             link->stats.carrier_deferrals++; /* something was ready to go and now waits */
         }
-        air = samples_to_ticks(sensed == CARRIER_LONG ? link->rx_frame_samples : link->control_frame_samples);
+        air = samples_to_ticks(sensed == CARRIER_LONG ? link->rx_frame_samples
+                               : unsure               ? UNSURE_STEP
+                                                      : link->control_frame_samples);
         if (sensed == CARRIER_LONG && link->crx != NULL) {
             /* part of the frame has already gone by */
             air = ticks_until(link, end);
@@ -2305,7 +2321,8 @@ static void sense_carrier(cyrinx_link_t *link) {
         }
     } else if (sensed != CARRIER_NONE && link->crx != NULL && link->now >= link->busy_until &&
                link->now >= link->sensed_until) {
-        air = samples_to_ticks(CONTROL_REPORT_DELAY); /* still going on: the engine must know */
+        /* still going on: the engine must know */
+        air = samples_to_ticks(unsure ? UNSURE_STEP : CONTROL_REPORT_DELAY);
     }
     if (air > 0) {
         if (last - first <= CYRINX_STREAM_RX_PEAK_SEARCH_LAGS) {
@@ -2978,6 +2995,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
         bulk[r].payload_cap = (uint32_t)payload;
         bulk[r].blocks = (uint32_t)(payload / BLOCK_BYTES);
         rx_frame = bulk[r].frame_samples > rx_frame ? bulk[r].frame_samples : rx_frame;
+        bulk[r].least_samples = bulk[r].frame_samples;
         rx_least = bulk[r].frame_samples < rx_least ? bulk[r].frame_samples : rx_least;
         rx_payload = payload > rx_payload ? payload : rx_payload;
     }
@@ -2993,6 +3011,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
             return CYRINX_STATUS_ERR_INTERNAL;
         }
         rx_least = short_frame < rx_least ? short_frame : rx_least;
+        bulk[config->rx_profile_id == STURDY_PROFILE ? 0u : 1u].least_samples = short_frame;
     }
     uint64_t control_samples = 0;
     uint64_t control_max_samples = 0;
