@@ -202,6 +202,11 @@ frame"). One receiver reads both, with the same memory. When it finds the start 
 sound, the channel is held for the short one's length at first and then a little at a
 time, because the start does not say which of the two it is.
 
+**The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
+does, and listens for profile 14 uses that one towards such a peer for messages that fit in
+it (2,728 bytes), and for the rest of a message after its own sound brought little
+([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
+
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them
 have finished by then is handled in the order the frames ended. With two bulk receivers each is treated this way. A bulk chirp found inside a

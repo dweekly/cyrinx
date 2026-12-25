@@ -314,8 +314,10 @@ struct cyrinx_link {
     cyrinx_stream_rx_allocator_t rx_alloc;
 
     cyrinx_profile_v2_t tx_profile;
-    cyrinx_profile_v2_t short_profile; /* SHORT_PROFILE, when short_payload is not 0 */
-    uint32_t short_payload;            /* its frame's bytes; 0: not used by this link */
+    cyrinx_profile_v2_t short_profile;  /* SHORT_PROFILE, when short_payload is not 0 */
+    uint32_t short_payload;             /* its frame's bytes; 0: not used by this link */
+    cyrinx_profile_v2_t sturdy_profile; /* STURDY_PROFILE, when sturdy_payload is not 0 */
+    uint32_t sturdy_payload;            /* its frame's bytes; 0: no better than this link's own */
     uint64_t tx_frame_samples;
     uint64_t rx_frame_samples; /* the longest receive profile's */
     uint64_t rx_least_samples; /* the shortest one's, SHORT_PROFILE included */
@@ -1442,6 +1444,9 @@ static bool transmit(cyrinx_link_t *link, const pending_tx_t *item) {
         if (link->short_payload != 0 && item->profile_id == SHORT_PROFILE) {
             profile = &link->short_profile;
             payload = link->short_payload;
+        } else if (link->sturdy_payload != 0 && item->profile_id == STURDY_PROFILE) {
+            profile = &link->sturdy_profile;
+            payload = link->sturdy_payload;
         } else if (item->profile_id != link->cfg.tx_profile_id) {
             return false;
         }
@@ -3020,6 +3025,11 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     if (short_payload != 0) {
         link->short_profile = short_profile;
         link->short_payload = (uint32_t)short_payload;
+        const uint32_t r = config->rx_profile_id == STURDY_PROFILE ? 0u : 1u;
+        if (bulk[r].payload_cap < tx_payload) {
+            link->sturdy_profile = rx_profile[r];
+            link->sturdy_payload = bulk[r].payload_cap;
+        }
     }
     memcpy(link->bulk, bulk, sizeof(bulk));
     link->bulk_count = bulk_count;
@@ -3132,6 +3142,9 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     }
     if (short_payload != 0) {
         session_set_short_frame(link->engine, SHORT_PROFILE, BLOCK_BYTES, link->short_payload / BLOCK_BYTES);
+    }
+    if (link->sturdy_payload != 0) {
+        session_set_sturdy_frame(link->engine, STURDY_PROFILE, link->sturdy_payload / BLOCK_BYTES);
     }
 
     /* Transmitter. */

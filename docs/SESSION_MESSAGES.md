@@ -138,7 +138,29 @@ To a peer that said so, whatever profile the message was given for:
 In simulation, two phones with nothing lost, a text sent at a random moment was confirmed
 after 6.7 seconds and not 10.1 (300 bytes), 7.2 and not 11.2 (700 bytes) and 8.8 and not
 10.5 (1,400 bytes), on average. With one sound in ten lost, 700 bytes took 9.9 and not
-15.5 seconds (120 texts each). Not yet tried between real phones in a conversation.
+15.5 seconds (120 texts each). Between two still phones in a garage, 300 or 700 bytes were
+confirmed after 4.9 seconds from the initiator and 7.2 from the responder (medians, free channel).
+
+## The sturdy data frame
+
+A Mac sends profile 12: 42 blocks in 3.97 seconds, but in 16-QAM, which breaks more easily
+than profile 14's QPSK (11 blocks in 4.22 seconds) when one of the devices moves. Both have
+the same block size, and a peer that reads the short data frame listens for profile 14 too.
+So a host whose own frames carry more can offer profile 14 as well
+(`session_set_sturdy_frame`; the live link does), and to such a peer:
+
+- What is left of a message in this turn goes in one sturdy frame when it fits in one.
+- When an acknowledgement shows that fewer segments of the host's own frames arrived than as
+  many sturdy frames could have carried, the rest of the message goes in sturdy frames,
+  provided that the rounds left can carry it with one to spare. The next message starts with
+  the host's own again.
+
+Short frames come first where both would do. SIMULATED, two devices that both send profile
+12 and listen for both, one of them held in a hand (random rooms, `scratch/sim/conversation.py`):
+2,500 bytes were confirmed within two minutes in 44 of 50 rooms and not 25. With three photos of
+10,800 bytes in each of 40 other rooms, 82 of 120 and not 45 were; a conversation ended at its
+first failure. With both devices still, nothing got slower. Waiting for a second bad round
+before the change made photos slower. Not yet tried on real devices.
 
 ## Bundles
 
