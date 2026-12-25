@@ -79,10 +79,22 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
         }
     }
 
-    func pollEvent() -> LinkPortEvent? { events.isEmpty ? nil : events.removeFirst() }
+    func pollEvent() -> LinkPortEvent? {
+        guard !events.isEmpty else { return nil }
+        let event = events.removeFirst()
+        if event.kind == LinkConstants.eventConnection { lastConnection = event }
+        return event
+    }
 
-    func mailboxPeek() -> (transfer: UInt64, length: Int)? {
-        mailbox.first.map { ($0.transfer, $0.bytes.count) }
+    /// Everything in the mailbox came over the connection reported last, which may have ended.
+    private var lastConnection: LinkPortEvent?
+
+    func mailboxPeek() -> LinkMailboxEntry? {
+        mailbox.first.map {
+            .init(
+                transfer: $0.transfer, connection: lastConnection?.connection ?? 0,
+                peerWireId: lastConnection?.peerWireId ?? 0)
+        }
     }
 
     func claim(transfer: UInt64) -> [UInt8]? {
@@ -91,6 +103,8 @@ final class ScriptedLinkPort: LinkPort, @unchecked Sendable {
     }
 
     func lifecycle() -> UInt32 { lifecycleValue }
+    var problem: String?
+    func audioProblem() -> String? { problem }
     func shutdown() { shutDownCount += 1 }
 }
 
@@ -187,17 +201,20 @@ func allEvents(_ client: LiveChatTransportClient) async -> [ChatEvent.Kind] {
     return out
 }
 
-func makeClient(_ port: ScriptedLinkPort) -> LiveChatTransportClient {
+func makeClient(_ port: ScriptedLinkPort, goodbyeTimeout: Duration = .milliseconds(100))
+    -> LiveChatTransportClient {
     let counter = Counter()
     return LiveChatTransportClient(
-        port: port, pumpInterval: nil, stopTimeout: .milliseconds(200), goodbyeTimeout: .milliseconds(100),
+        port: port, pumpInterval: nil, stopTimeout: .milliseconds(200), goodbyeTimeout: goodbyeTimeout,
         nowWallClockMs: { 1234 },
         randomBytes: { count in [UInt8](repeating: counter.next(), count: count) })
 }
 
 /// Starts the client and scripts discovery and an active connection.
-func connected(_ port: ScriptedLinkPort) async throws -> LiveChatTransportClient {
-    let client = makeClient(port)
+func connected(_ port: ScriptedLinkPort, goodbyeTimeout: Duration = .milliseconds(100)) async throws
+    -> LiveChatTransportClient
+{
+    let client = makeClient(port, goodbyeTimeout: goodbyeTimeout)
     try await client.start()
     port.events += [
         Script.peerFound(), Script.connection(LinkConstants.connectionEstablishing),

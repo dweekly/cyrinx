@@ -56,6 +56,56 @@ struct BenchPathTests {
         #expect(passA && passB)
     }
 
+    @Test("the text, the card and the wait for both, with their times", .timeLimit(.minutes(3)))
+    func steps() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "bench-steps-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        let pair = try JoinedLinkPair(seed: 6, a: .phone, b: .phone)  // as an iPhone and an Android phone
+        let ports = [PacedPort(pair.a), PacedPort(pair.b)]
+        let clients = ports.map { LiveChatTransportClient(port: $0) }
+        let models = clients.map { ChatModel(transport: $0) }
+        for (client, model) in zip(clients, models) {
+            model.start()
+            try await client.start()
+        }
+        pair.startPaced(ports)
+        let paths = ["a.json", "b.json"].map { dir.appendingPathComponent($0).path }
+        var sending = LiveChatBenchDriver.Options(
+            sendText: "first", resultPath: paths[0], seconds: 120, lingerSeconds: 5)
+        sending.sendCard = true
+        sending.pauseSeconds = 0.5
+        sending.expect = 0
+        var waiting = LiveChatBenchDriver.Options(
+            sendText: nil, resultPath: paths[1], seconds: 120, lingerSeconds: 5)
+        waiting.expect = 2
+        let a = LiveChatBenchDriver(model: models[0], client: clients[0], options: sending, label: "a")
+        let b = LiveChatBenchDriver(model: models[1], client: clients[1], options: waiting, label: "b")
+        async let okA = a.run()
+        async let okB = b.run()
+        let (passA, passB) = await (okA, okB)
+        pair.stop()
+        #expect(passA && passB)
+        let results = try paths.map { path in
+            try #require(
+                try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path)))
+                    as? [String: Any])
+        }
+        for (result, direction) in zip(results, ["outgoing", "incoming"]) {
+            let timeline = try #require(result["timeline"] as? [[String: Any]])
+            #expect(timeline.map { $0["what"] as? String } == ["text", "card"])
+            #expect(timeline.allSatisfy { $0["direction"] as? String == direction })
+            #expect(timeline.allSatisfy { $0["state"] as? String == "delivered" && $0["ended_s"] is NSNumber })
+        }
+        let sent = try #require(results[0]["timeline"] as? [[String: Any]])
+        let textEnded = try #require(sent[0]["ended_s"] as? Double)
+        let cardAsked = try #require(sent[1]["asked_s"] as? Double)
+        #expect(cardAsked - textEnded >= 0.5)
+        let signals = try #require(results[0]["signals"] as? [String: Any])
+        let rows = try #require(signals["rows"] as? [[Double]])
+        #expect(rows.last?[1] ?? 0 >= 2)  // sounds: at least the text and the card
+    }
+
     @Test("a link that never starts fails fast with the reason")
     func neverStarted() {
         var d = LiveChatDiagnostics()

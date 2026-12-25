@@ -696,7 +696,7 @@ single cursor:
 | Peer observations | 8 (`CYRINX_SESSION_MAX_PEERS`) | The peer silent longest is evicted; new peers are admitted at most four per beacon interval |
 | Control message | 64 bytes (`CYRINX_SESSION_CONTROL_MAX`) | A longer `CONTROL_RECEIVED` is rejected |
 | Transmissions in flight | 1 | The next waits for `TX_DONE` |
-| Connections | 1 live at a time; an ended one is kept until the live cursor has acknowledged its outcome (or its lease ends) | `CONNECT` refused with `CONNECTION_BUSY`; inbound requests ignored (a retry opens them later) |
+| Connections | 1 live at a time; an ended one is kept until the live cursor has acknowledged its outcome (or its lease ends) | `CONNECT` refused with `CONNECTION_BUSY`; an inbound request is kept for up to `turn_latency_ticks` and answered after the acknowledgement; after that a retry opens it |
 | Remembered ended inbound attempts | 128, at most four live per sender, each for the association lifetime plus a latency bound | Sized so admission (one per `establish_retry_ticks`) cannot fill it; `cyrinx_session_create` refuses a configuration that breaks this (`establish_retry_ticks` below about 2,440), or whose idle poll and its return, or first grant after a retry's airtime and the hold-off and its return, cannot fit inside `link_timeout_ticks`, or whose `idle_poll_ticks` exceeds `CYRINX_SESSION_MAX_IDLE_POLL_TICKS` (30,000). Should it fill, the attempt is refused and counted in `retired_table_full` |
 | Generations per epoch | `UINT64_MAX` (or `generation_limit` in tests) | Shutdown-reserve sequence |
 

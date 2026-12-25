@@ -14,8 +14,8 @@ packages:
     path: ../CyrinxChatKit
   CyrinxChatApp:
     path: CyrinxChatApp
-  # The live transport (C3-31 pre-packaging integration, macOS only): the
-  # adapter over the C live link and the Mac audio. Apps/Chat/LIVE.md.
+  # The live transport (C3-31 pre-packaging integration): the
+  # adapter over the C live link and the device's audio. Apps/Chat/LIVE.md.
   CyrinxChatLive:
     path: CyrinxChatLive
 targets:
@@ -36,19 +36,15 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        # C3-29 design brief: "Include microphone permission text now, but
-        # keep physical audio disabled until C3-31." This sample imports no
-        # audio API anywhere (Apps/Chat/apple has zero AVFoundation/
-        # CoreAudio imports) -- reserved for the live Cyrinx SDK adapter
-        # landing in C3-31, matching Apps/HIL's own Info.plist convention.
-        # XcodeGen REGENERATES `iOS/Info.plist` from these `properties` on
-        # every `generate.sh` run (verified empirically), so this value
-        # must live here, not only in the checked-in plist file.
+        # The app can run the live acoustic link ("Chat by sound", or `-chat.simulated false`;
+        # Apps/Chat/LIVE.md). XcodeGen REGENERATES `iOS/Info.plist` from these `properties` on every
+        # `generate.sh` run (verified empirically), so they must live here, not only in the plist.
         NSMicrophoneUsageDescription: >-
-          Cyrinx Chat will need microphone access to send and receive
-          messages over the acoustic link once the live transport is
-          enabled. This build uses only a simulated transport and does not
-          access the microphone.
+          Cyrinx Chat listens through the microphone to receive messages
+          over sound when you chat by sound.
+        # Lets a computer fetch the bench's result files from the app's Documents, as Apps/HIL does.
+        # The app itself keeps nothing there.
+        UIFileSharingEnabled: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dweekly.cyrinx.chat.ios
@@ -59,6 +55,10 @@ targets:
         product: CyrinxChatKit
       - package: CyrinxChatApp
         product: CyrinxChatApp
+      - package: CyrinxChatLive
+        product: CyrinxChatLive
+      - package: CyrinxChatLive
+        product: CyrinxChatLiveLink
     scheme:
       testTargets:
         - CyrinxChatUITests-iOS
@@ -148,6 +148,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dweekly.cyrinx.chat.uitests.ios
         GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: V83C69HYSQ
     dependencies:
       - target: CyrinxChat-iOS
       - package: CyrinxChatKit

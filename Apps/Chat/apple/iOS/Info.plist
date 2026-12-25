@@ -21,7 +21,9 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Cyrinx Chat will need microphone access to send and receive messages over the acoustic link once the live transport is enabled. This build uses only a simulated transport and does not access the microphone.</string>
+	<string>Cyrinx Chat listens through the microphone to receive messages over sound when you chat by sound.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

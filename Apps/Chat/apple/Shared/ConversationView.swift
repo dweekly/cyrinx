@@ -21,6 +21,8 @@ struct ConversationView: View {
     /// Live mode hides the budget badge until the transport reports a budget (the live link
     /// reports none); the simulated scenarios always show it.
     var isLive = false
+    /// The session is over: nothing connects any more.
+    var isOver = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -96,7 +98,7 @@ struct ConversationView: View {
                 .padding(.bottom, 6)
             }
 
-            if isLive, !model.hasFailed, case .disconnected(let reason) = model.connection,
+            if isLive, !isOver, case .disconnected(let reason) = model.connection,
                 reason != "userInitiated", reason != "stopped"
             {
                 Text("Listening for a nearby device. It connects by itself.")
