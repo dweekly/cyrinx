@@ -156,13 +156,13 @@
     <h3>Why the two speeds are so far apart</h3>
     <p>
       In the benchmark’s format a 10 KB picture fits in one 3-second sound.
-      As a message, even in a simulation without echo or noise, it takes about 7
-      seconds from a Mac and 21 from a phone, once the devices have connected.
+      As a message, even in a simulation without echo or noise, it takes 7 to 8
+      seconds, once the devices have connected.
       There are two reasons:
     </p>
     <ul>
       <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns. A “your turn” or “got it” on its own is a sound of less than a second, and it can share a sound with a short text. On 25 December 2026, <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-quick-turns-2026-12-25.md">two phones lying still in a garage</a> typically confirmed a 40-byte text about 3 seconds after sending, 700 bytes in 4 to 5 seconds and 5,000 bytes in about 12, when nothing else was being sent. For the phone that did not open the connection, the two longer times come from a build of later that day; before, they were about 7 and 15 seconds. All 176 messages of that trial were confirmed.</li>
-      <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, the default formats leave at most about 21 kbps from the Mac and 5 kbps from a phone.</li>
+      <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, the default formats leave at most about 21 kbps from a Mac. A phone’s usual sound leaves 5 kbps, and a denser one, for when it hears the other device clearly, 22.</li>
     </ul>
     <p>
       Expect real rooms to be slower than that simulation, which also leaves out
@@ -670,9 +670,10 @@
     Two copies of your app find each other by sound and swap short messages,
     such as a contact card. Your app hears back when a message is confirmed. A
     small library, <code>SoundMessenger</code>, does this on a Mac and on Android.
-    It is new and was tested in simulation only. With real sound, the parts below
-    it linked a Mac with each of two Android phones on one desk, and the phones
-    with each other. The iPhone sound code has run only in Apple’s simulator, never on an iPhone.
+    It is new. With real sound it has run between two Android phones in one garage,
+    where <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/message-library-garage-2026-12-25.md">all 14 runs worked</a>.
+    On a Mac it has run in simulation only, though the parts below it have
+    linked a Mac with a phone. The iPhone sound code has run only in Apple’s simulator, never on an iPhone.
   </p>
 
   <div class="integration-grid">
@@ -718,10 +719,9 @@ for await event in messenger.events {
       <h3>Seconds, not instant, and audible</h3>
       <ul class="check-list">
         <li>
-          Two phones lying still in a garage connected and swapped a short
-          text each way, both confirmed, about 10.5 seconds after the second one
-          started (median of 6 starts). In separate conversations a text took
-          about 3 seconds.
+          Two phones in a garage, running an app made from our guide, had
+          swapped contact cards 8 to 17 seconds after the second tap
+          (6 runs). Once connected, a short text took about 3 seconds.
         </li>
         <li>
           A Mac and a phone were last timed with an older, slower control
@@ -729,10 +729,9 @@ for await event in messenger.events {
           has exchanged messages with the new one yet.
         </li>
         <li>
-          A message of 5,000 bytes, the size of a small picture, took about 12
-          seconds to be confirmed between those phones. In a simulation
-          without echo or noise, 10 KB takes about 7 seconds from a Mac and 21
-          from a phone.
+          A message of 5,000 bytes, the size of a small picture, took 8
+          seconds to be confirmed from one of those phones, and 13 to 27 from
+          the other. A fault behind the slowest ones is being looked into.
         </li>
       </ul>
       <h3>Know before you ship</h3>

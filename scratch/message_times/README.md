@@ -20,7 +20,12 @@ The arguments are the message's bytes, the sender (`mac` or `phone`), the number
 sound (`default`, or `frame` for the 4-second one used until 2026-12-24) and the delay each way in milliseconds.
 Each output line is one run.
 
-[`results-2026-12-25.csv`](results-2026-12-25.csv), at commit `68feeabc`, holds 30 runs for each size and sender with
+[`results-2026-12-25-dense.csv`](results-2026-12-25-dense.csv), at commit `6b4822c7`, is behind the table: 30 runs for
+each size and sender with a 250 ms delay. Phones there send long messages in a denser sound, which this perfect path
+always allows. 10,000 bytes took 7.9 seconds from a phone, not 20.8; nothing else changed. In 1,000 more runs
+of `90 phone 250` from the seeds named below, connecting took at most 12.6 seconds.
+
+[`results-2026-12-25.csv`](results-2026-12-25.csv), from earlier that day at commit `68feeabc`, holds 30 runs for each size and sender with
 a 250 ms delay. An earlier commit that day, `4174124e`, had the same message times, but connecting took 13 to 35
 seconds in 13 of the 180 runs. At `68feeabc` the longest took 12.7, and none of 1,000 more runs with other seeds
 ([`connecting-2026-12-25.csv`](connecting-2026-12-25.csv): `90 phone 250` from seeds 100000, 200000, 300000 and

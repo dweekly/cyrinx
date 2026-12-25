@@ -24,13 +24,15 @@ trial on 2026-12-25 were [confirmed, and none was sent twice](docs/research/gara
 free channel a 40-byte text took about 3 seconds from sending to confirmed, 700 bytes 4 to 5 seconds and 5,000 bytes
 about 12. In separate runs, a text each way was confirmed about 10.5 seconds after the second app started (median
 of 6 starts). When both phones sent at once it took longer.
-The phones ran the live link, the layer below `SoundMessenger`. No Mac has exchanged messages with the short control
+The phones ran the live link, the layer below `SoundMessenger`. The library itself then ran with real sound for the first
+time: [in all 14 runs](docs/research/message-library-garage-2026-12-25.md) between the same phones, every message
+arrived once and was confirmed. 5,000 bytes took 8 seconds from one phone and 13 to 27 from the other. No Mac has exchanged messages with the short control
 sound yet. Update both devices together: one that uses the old default, a longer control sound, cannot connect to one
 that uses the new.
 The [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) also sent a text, a contact card and a
 picture between those phones in each of 14 runs. All 42 were confirmed: ten pictures of about 5 kilobytes in
 13 to 15 seconds each, and two of 21 kilobytes in 43. Whether the phones were moved was not recorded.
-In simulation, a message of 10,000 bytes takes about 7 seconds from a Mac to a phone and 21 the other way, once connected.
+In a simulation without echo or noise, a message of 10,000 bytes takes 7 to 8 seconds either way, once connected.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 
 **Why so much slower than the benchmark?** The benchmark was one way. Messages need answers, so the
@@ -132,7 +134,7 @@ Newer code on `main`, all experimental and not in 2.0:
   older Kotlin decoder, `BulkDemod.kt`, for one fixed format;
   [which one is used where](Apps/HIL/android/README.md).)
 - [`SoundMessenger`](docs/MESSAGING.md): a small library for apps, in Swift and Kotlin, that finds a device,
-  connects and sends messages. Tested in simulation only.
+  connects and sends messages. Tried with real sound between two Android phones, and in simulation.
 - [The live link](docs/LIVE_LINK.md): the C code below it, which does the finding, the turns and the receipts.
 
 Messages are **not encrypted or authenticated**. The optional encryption code is experimental and

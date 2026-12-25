@@ -135,8 +135,9 @@ This is what Cyrinx is being built for, so we would expect it to come first.
 | Not ranked | Quiet | It *claims* 7 kbps and has Android code for connections. *Simulated:* 5,000 bytes were read whole in 3 of 24 rooms. Its resending was not tested |
 
 The Cyrinx times come from [a trial of the link](research/garage-quick-turns-2026-12-25.md) that the sample chat app
-also uses. The app itself sent 14 pictures of 5 to 21 kilobytes, all confirmed. The `SoundMessenger` library for other apps has run only in
-simulation.
+also uses. The app itself sent 14 pictures of 5 to 21 kilobytes, all confirmed. The `SoundMessenger` library for
+other apps [ran between the same phones](research/message-library-garage-2026-12-25.md): all messages of 14 runs were
+confirmed, with 5,000 bytes in 8 to 27 s.
 
 ## The same test for every package
 

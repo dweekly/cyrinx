@@ -24,8 +24,10 @@ confirmed one 40-byte text each way in 6 of 6 starts at about half volume, in a
 median of 12.4 seconds from the start of the second phone's link
 ([study](research/garage-short-sounds-2026-12-24.md)). No Mac has exchanged
 messages live with it yet. An experimental library, `SoundMessenger`, lets other apps
-send messages on a Mac and on Android ([MESSAGING.md](MESSAGING.md)), so far
-tested only in simulation. The chat apps use the same
+send messages on a Mac and on Android ([MESSAGING.md](MESSAGING.md)). On
+2026-12-25 it ran between two Android phones with real sound
+([14 runs](research/message-library-garage-2026-12-25.md)); on a Mac it has run in
+simulation only. The chat apps use the same
 link. On 2026-12-25 the Android one sent a text, a contact card and a small
 picture between those two phones in each of six runs, and all 18 messages
 were confirmed ([times](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)).
@@ -121,7 +123,7 @@ in an open pull request is not counted, whatever tests it passes.
 | C3-20b, C3-21 | **NOT STARTED** | The live link uses the sound formats its caller names. Earlier research tools on `main` measure the path and pick a speed (`scratch/hw20k/adaptive.py`, `cyrinx_sounder.c`), and the original transport adapts its rate, but none of that is part of the new link. |
 | C3-21a | **SPIKE STOPPED, NOTHING INTEGRATED** | The offline predictor of July 2026 ordered links well, but in offline replay it twice said a path would meet the 98% recovery target when it did not (0 of 50 and 43 of 50 blocks) ([write-up](spikes/rank-5a-capacity-predictor-20260718.md)). |
 | C3-22 | **MERGED, MERGE GATE OPEN** | Sending again only the missing pieces, with receipts, merged in PR #172, with the later fixes listed under C3-17. Receipts have crossed the air for short texts ([cold-start study](research/cold-start-matrix-2026-12-02.md)). The device that leads ends the connection after taking its turn back 127 times in a row without the other handing it back, even if it heard other messages meanwhile, a limit accepted for 3.0 on 2026-12-24 ([details](SESSION_ENGINE.md)). Still open: the item's own test list has not been checked off. |
-| C3-24, C3-25 | **EARLY VERSION MERGED** | There is no stable Swift or Kotlin interface for messages. `SoundMessenger`, an experimental library for a Mac and for Android, merged in PR #315 ([MESSAGING.md](MESSAGING.md)) and is tested only in simulation. It has not been checked against these items' own requirements. |
+| C3-24, C3-25 | **EARLY VERSION MERGED** | There is no stable Swift or Kotlin interface for messages. `SoundMessenger`, an experimental library for a Mac and for Android, merged in PR #315 ([MESSAGING.md](MESSAGING.md)) and has run with real sound between two Android phones, on a Mac only in simulation. It has not been checked against these items' own requirements. |
 | C3-26 | **PARTIAL, MERGE GATE OPEN** | A diagnostic record format, a recorder whose record calls make no allocation in the tests' instrumented check, and record kinds for versions, gaps, notes, profiles, batch results, transmitter events and snapshots, session steps and commits, control messages and routes merged in PRs #155 and #164 (`cyrinx_diag`, `cyrinx_diag_kinds`, [DIAGNOSTICS.md](DIAGNOSTICS.md)), experimental, pinned to `main@6261af6`. Records keep a length and SHA-256 of a payload, never its bytes. The support-bundle writer and reader and the JSON export merged in PRs #167 and #180. Still open: the offline replay command, bindings, a full recorder dropping its newest record where [ADR 0002](adr/0002-executor-and-thread-ownership.md) asks it to drop the oldest, and any component that feeds the recorder; nothing does yet, including the live link. It formally depends on C3-23, which is not finished. |
 | C3-27 | **NOT MERGED** | No packaged artifacts exist. |
 | C3-28 | **MERGED** | Cross-platform chat contract, envelope, deterministic simulator, and golden traces merged in PR #70. |
