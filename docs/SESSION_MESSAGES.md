@@ -175,6 +175,27 @@ Short frames come first where both would do. SIMULATED, two devices that both se
 first failure. With both devices still, nothing got slower. Waiting for a second bad round
 before the change made photos slower. Not yet tried on real devices.
 
+## The announcement and the turn inside the last block
+
+A message's last segment seldom fills its block. The rest used to be filler. A sender now puts
+its announcement there when one frame carries the whole message, and the grant or return when
+nothing else is left to send. So the message needs no control frame of its own before or after
+the data. SIMULATED, two still phones with nothing lost: 700 bytes were confirmed after 2.6 seconds
+and not 4.2 (initiator) or 3.4 (responder), 2,500 bytes after 5.5 and not 7.0 or 6.3, and
+10,800 bytes in a dense frame after 5.7 and not 7.3 or 6.5. Not yet tried on real devices.
+
+- Only to a peer that said that it reads the dense data frame (it reads these blocks too), and only
+  if there is room: 18 bytes for one of the two, 35 for both. Otherwise the control frames go as before.
+- Only in a message's first round, and again after a frame that the peer said it could not read.
+  Every other repeat has its own announcement, which asks what is missing.
+- The receiver takes them as if each had come alone, the announcement before the message and the
+  turn after it.
+- If such a frame is lost, its announcement is lost with it. When the listener heard the frame but
+  could read nothing of it, it says so once no other has followed: a responder returns the turn that it
+  had before, with the pending flag, and an initiator lends its turn or takes back the one it had
+  lent. The sender then repeats the whole message without asking first what arrived. When nothing was
+  heard at all, the waits for an unanswered turn apply.
+
 ## Bundles
 
 A turn that carries a receipt, a short text and the change of turn is three
@@ -235,6 +256,14 @@ per-block CRC covers it, so it has no CRC of its own):
 | 4 | message id, u16, never 0 |
 | 6 | segment index, u16 |
 | 8 | the segment: `segment bytes` long, or the remainder for the last; filler after it |
+
+Last data block: type 13 instead of 9, and at the block's end, in place of filler:
+
+| Offset from the end | Field |
+|---:|---|
+| 1 | how many bytes the messages before it take, with their lengths, u8 |
+| 1 + that | length of the first message, u8, then the message: type 7, or 4 or 6, with its version |
+| ... | the second one, behind its length: type 4 or 6, after a type 7 |
 
 Short text, 11 to 248 bytes, capability, text or long-text class:
 
