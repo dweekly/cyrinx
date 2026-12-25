@@ -247,7 +247,24 @@ confirmed within two minutes). Not yet measured with real phones over the live l
 **The sturdy data sound.** A link that sends a denser data sound than profile 14, as a Mac
 does, and listens for profile 14 uses that one towards such a peer for messages that fit in
 it (2,728 bytes), and for the rest of a message after its own sound brought little
-([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame").
+([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The sturdy data frame"). A longer message goes in
+the sturdy sound from the start if the link hears the peer poorly: one of the peer's last four control
+sounds (or of the two or three heard so far) measures less than 14 dB, or less than 10 dB
+if they lie within 0.6 dB of each other. Only the compact control sound is measured; with
+another one the link begins in its own data sound.
+
+SIMULATED, 488 messages of 5,000 and 10,800 bytes in 64 random rooms, phones lying still,
+held or carried at 3 cm/s, all begun in profile 12. "Broke" means that a message's sounds of
+profile 12 brought less than as many of profile 14 can hold. In the 40 rooms the limits were
+chosen on, 34 of the 201 messages broke that the rule leaves in profile 12, and 94 of the 109
+others; in the 24 other rooms, 31 of 113 and 58 of 65.
+
+SIMULATED, whole conversations in another 24 rooms, from sending to the receipt, without this
+rule and with it: 10,800 bytes 23.1 and 20.7 s on average, 23 of 72 sooner by more than a
+second and one later; 5,000 bytes 12.0 and 11.6 s, 9 sooner and 6 later, because one sound of
+profile 12 holds that much and two of 14 are needed. One conversation of 72 stalled in each
+run, not in the same room; its messages count as 120 s here. No real device has been tried
+with it.
 
 While a control receiver runs, it and the bulk receivers share the microphone, so the
 link reconciles them. The control receiver runs first, and what all of them
