@@ -10,13 +10,16 @@ the link's real progress: queued, then transmitting while its frames play,
 then delivered only when the other side's receipt confirms
 it holds exactly those bytes, or failed with a reason.
 
-One chat message each way has crossed the air, between the Mac chat client and
+Two Android phones have exchanged texts, contact cards and small pictures with the
+present app ([measured times](#two-phones-in-a-garage-2026-12-25)). The Mac app has not
+been run over the air since the link got its present protocol.
+
+Before that, one chat message each way crossed the air between the Mac chat client and
 each of two Android phones, on one desk on 2026-12-01. Two earlier runs failed
 because Android stopped the chat app while the phone was locked. That was an
 earlier version of this code on a branch, before the link used its present
 protocol, and the Mac side ran without its window
-([record](../../docs/LAUNCH_PUSH_2026-11-30.md)). No run of the current chat apps
-over the air is recorded. The link under them has been run: see
+([record](../../docs/LAUNCH_PUSH_2026-11-30.md)). For the link under the apps, see
 [the cold-start study](../../docs/research/cold-start-matrix-2026-12-02.md).
 The tests here use no sound: a scripted fake link, and two real C links joined
 in one process.
@@ -126,7 +129,9 @@ A picture goes only to the device that was connected when you began to choose it
 another one is connected by then, the picture waits and asks.
 
 Times below are SIMULATED (engine as at commit 00a761bc, default settings), with two links joined in memory,
-mild echo and no loss. They count from the connection to the receipt. No picture has crossed the air yet.
+mild echo and no loss. They count from the connection to the receipt. For small pictures between two real phones, see
+[below](#two-phones-in-a-garage-2026-12-25). No larger picture, and none to or from a Mac, has
+crossed the air yet.
 
 | Picture | Phone to phone | Mac to phone |
 |---|---|---|
@@ -198,6 +203,35 @@ directory) and `chat.live.seconds`. On Android the bench can also send
 after the other with `chat.live.pause` milliseconds between them (default 0),
 and waits for `chat.live.expect` things to arrive (default 1). Its result then
 lists when each was asked for, seen and ended, and a picture's size.
+
+## Two phones in a garage (2026-12-25)
+
+A Pixel 7a and a Moto G lying still in a quiet garage, the app as at commit 35f9bbfe, started by
+the bench above. In each of six runs, three each way, one phone sent a text, a made-up contact card
+and a small picture, each as soon as the one before was confirmed. All 18 arrived and were
+confirmed, with no message lost or damaged. Seconds from sending to seen on the other phone, and to
+confirmed on the sending one:
+
+| Run | From | Connection opened by | Sender connected after | Text, 71 bytes | Card, 114 bytes | Small picture |
+|---|---|---|---:|---:|---:|---:|
+| 4 | Moto G | sender | 7.5 | 1.9 / 3.2 | 1.7 / 3.0 | 10.5 / 13.0 |
+| 5 | Pixel 7a | sender | 6.1 | 1.8 / 3.3 | 2.1 / 3.5 | 10.5 / 12.7 |
+| 6 | Moto G | sender | 7.1 | 1.7 / 3.2 | 2.1 / 3.4 | 10.4 / 12.7 |
+| 1 | Pixel 7a | receiver | 5.4 | 1.9 / 3.4 | 4.1 / 5.4 | 15.4 / 17.9 |
+| 2 | Moto G | receiver | 6.1 | 1.8 / 3.1 | 8.5 / 10.0 | 15.2 / 17.6 |
+| 3 | Pixel 7a | receiver | 14.5 | 1.9 / 3.1 | 4.2 / 5.6 | 15.9 / 18.2 |
+
+"Seen" compares the clocks of two phones, which were matched to within 0.07 s. The app did not
+record the picture's size; the size it was asked for allows at most 5,361 bytes.
+
+The device that opened the connection can send at once. The other one has to ask for a turn, and that
+is probably why its card and picture took longer here; the asking itself was not timed. SIMULATED, a
+message of 114 bytes sent right after a receipt arrives after 1.4 s from the device that opened the
+connection and 3.7 s from the other one, and one of 5,456 bytes after 9.7 and 14.0 s. The 8.5 s in
+run 2 may be a request for a turn that was lost and repeated, but nothing in the record shows it.
+
+This is one placement, with phones that did not move and nobody talking. It says nothing about a
+noisy room or a phone in the hand.
 
 ## What should change elsewhere
 
