@@ -817,19 +817,18 @@ void session_connection_peer_taken(cyrinx_session_engine_t *session, uint32_t wi
     }
 }
 
-/* A device this endpoint could connect to, other than the connection's own peer. */
-static bool other_candidate(const cyrinx_session_engine_t *session, const session_peer_t *other) {
-    return other->wire_id != session->conn.peer_wire_id &&
-           (other->flags & SESSION_BEACON_FLAG_ACCEPTING) != 0 && other->security == 0 &&
+/* A device this endpoint could connect to. */
+static bool candidate(const session_peer_t *other) {
+    return (other->flags & SESSION_BEACON_FLAG_ACCEPTING) != 0 && other->security == 0 &&
            version_compatible(other);
 }
 
-/* Whether the connected peer may have restarted as `other`: it went silent before `other` was first heard,
- * and has been silent for two of the longest beacon intervals and for longer than a turn, its answer and the
- * poll after it take. The initiator chooses when to poll and does not say, so a responder allows for the
- * longest wait there is. An initiator must also have had two turns go unanswered, so that its own long turn
- * is not taken for the peer's silence, and must hold the turn: while the peer may, its answer can still come.
- */
+/* Whether the connected peer may have restarted as `other`, or, when `other` is that peer, have ended the
+ * connection without our hearing it: it went silent before `other` was first heard, and has been silent for
+ * two of the longest beacon intervals and for longer than a turn, its answer and the poll after it take. The
+ * initiator chooses when to poll and does not say, so a responder allows for the longest wait there is. An
+ * initiator must also have had two turns go unanswered, so that its own long turn is not taken for the peer's
+ * silence, and must hold the turn: while the peer may, its answer can still come. */
 static bool peer_restarted(const cyrinx_session_engine_t *session, const session_peer_t *other) {
     const session_connection_t *conn = &session->conn;
     bool initiator = conn->role == CYRINX_SESSION_ROLE_INITIATOR;
@@ -840,8 +839,9 @@ static bool peer_restarted(const cyrinx_session_engine_t *session, const session
                            : session->control_airtime_ticks; /* of the first frame after the poll's wait */
     uint64_t turn = session->turn_lease_ticks + 2u * session->turn_latency_ticks + airtime + idle_poll;
     silence = turn > silence ? turn : silence;
-    return other->first_heard > conn->last_heard &&
-           session->now > session_add_ticks(conn->last_heard, silence) &&
+    /* A device in a connection sends no beacons: one of the peer's own says that it ended this one. */
+    uint64_t back = other->wire_id == conn->peer_wire_id ? other->last_heard : other->first_heard;
+    return back > conn->last_heard && session->now > session_add_ticks(conn->last_heard, silence) &&
            (!initiator || (conn->unanswered >= 2 && conn->turn == CYRINX_SESSION_TURN_LOCAL));
 }
 
@@ -853,6 +853,13 @@ static bool watches_restart(const session_connection_t *conn) {
             conn->role == CYRINX_SESSION_ROLE_RESPONDER);
 }
 
+/* Ends the connection for a restarted peer, with the reason its own time limit would give. */
+static void end_restarted(cyrinx_session_engine_t *session) {
+    bool active = session->conn.state == CYRINX_SESSION_CONNECTION_ACTIVE;
+    set_state(session, CYRINX_SESSION_CONNECTION_FAILED,
+              active ? CYRINX_SESSION_REASON_LINK_TIMEOUT : CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
+}
+
 /* The peer restarted, as one of the devices heard: end the connection and return that one. */
 static session_peer_t *turn_to_restarted(cyrinx_session_engine_t *session) {
     if (!watches_restart(&session->conn)) {
@@ -860,8 +867,8 @@ static session_peer_t *turn_to_restarted(cyrinx_session_engine_t *session) {
     }
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
         session_peer_t *other = &session->peers[i];
-        if (other->used && other_candidate(session, other) && peer_restarted(session, other)) {
-            set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
+        if (other->used && candidate(other) && peer_restarted(session, other)) {
+            end_restarted(session);
             return other;
         }
     }
@@ -870,14 +877,14 @@ static session_peer_t *turn_to_restarted(cyrinx_session_engine_t *session) {
 
 bool session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other) {
     const session_connection_t *conn = &session->conn;
-    if (!session_connection_live(session) || session->tx_token != 0 || !other_candidate(session, other)) {
+    if (!session_connection_live(session) || session->tx_token != 0 || !candidate(other)) {
         return false;
     }
     if (watches_restart(conn) && peer_restarted(session, other)) {
-        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_LINK_TIMEOUT);
+        end_restarted(session);
         return true;
     }
-    if (!target_silent(session)) {
+    if (other->wire_id == conn->peer_wire_id || !target_silent(session)) {
         return false;
     }
     set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);

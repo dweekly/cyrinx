@@ -470,15 +470,19 @@ zero). Connection ids are unique within an epoch.
   announcement does not prove the responder active.
 - **A connected peer that restarted.** A device that dies without a `CLOSE`
   comes back under a new wire id, and waiting for the old one until
-  `link_timeout_ticks` keeps it out. The same goes for a requester that restarts
-  after it was answered and before its first grant. So the connection fails sooner, with the
-  same reason (`LINK_TIMEOUT`), on the beacon of another peer when all of this
-  holds: that peer accepts connections and shares our version and security; it
-  was first heard after the connected peer was last heard (the last 8 devices
-  to leave the peer table are remembered for this); and the connected
-  peer has been silent for two of the longest beacon intervals and for one
-  `turn_lease_ticks`, two `turn_latency_ticks`, one `control_airtime_ticks` (or
-  `text_airtime_ticks`, when longer) and one idle poll together. The idle poll is an initiator's own
+  `link_timeout_ticks` keeps it out. The same goes for a requester that
+  restarts after it was answered and before its first grant, and for a peer
+  that ended the connection when its `CLOSE` was lost, or gave up its request
+  when the answer was: it beacons again under its own wire id, which a
+  connected device does not do. So the connection fails sooner, with the
+  reason its time limit would give, on such a beacon when all of this holds:
+  its sender accepts connections and shares our version and security; the
+  connected peer was last heard in the connection before that (for a new wire
+  id, before its first beacon; the last 8 devices to leave the peer table are
+  remembered for this); and the connected peer has been silent for two of the
+  longest beacon intervals and for one `turn_lease_ticks`, two
+  `turn_latency_ticks`, one `control_airtime_ticks` (or `text_airtime_ticks`,
+  when longer) and one idle poll together. The idle poll is an initiator's own
   `idle_poll_ticks`; a responder is not told its peer's and allows for the
   longest, 30,000. An initiator must also have reclaimed two turns since the
   last return, and hold the turn: a device heard while the peer may still be

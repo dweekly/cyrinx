@@ -45,6 +45,27 @@ struct CyrinxSessionRestartedPeerTests {
         pair.engine.now = max(pair.engine.now, tick)
     }
 
+    @Test("So does the peer's own beacon: in a connection it would send none")
+    func endsWhenThePeerBeaconsAgain() throws {
+        for (wait, ended) in [(Self.responderSilence, false), (Self.responderSilence + 1, true)] {
+            let (pair, heard) = try Self.connected(initiator: false)
+            func beacon() {
+                pair.note(pair.engine.receive(makeBeacon(sender: pair.peerId, nonce: 7, flags: 1)))
+            }
+            Self.pass(pair, until: heard + 5000)
+            beacon()
+            Self.pass(pair, until: heard + wait)
+            beacon()
+            #expect(pair.connection.state == (ended ? Self.failed : Self.active), "after \(wait)")
+        }
+        // An initiator goes by its unanswered turns too.
+        let (pair, heard) = try Self.connected(initiator: true)
+        Self.pass(pair, until: heard + 5000)
+        pair.note(pair.engine.receive(makeBeacon(sender: pair.peerId, nonce: 7, flags: 1)))
+        Self.pass(pair, until: heard + Self.initiatorSilence + 30_000)
+        #expect(pair.connection.state == Self.failed)
+    }
+
     @Test("So does one that was only answered: its caller may restart before the first turn")
     func endsAfterAnUnusedAnswer() throws {
         for (wait, ended) in [(Self.responderSilence, false), (Self.responderSilence + 1, true)] {
@@ -57,6 +78,9 @@ struct CyrinxSessionRestartedPeerTests {
             Self.pass(pair, until: heard + wait)
             Self.beacon(pair)
             #expect((pair.connection.state == Self.failed) == ended, "after \(wait)")
+            if ended {
+                #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
+            }
         }
     }
 
