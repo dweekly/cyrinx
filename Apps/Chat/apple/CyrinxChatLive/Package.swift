@@ -17,40 +17,20 @@
 // CyrinxChatKit (the C3-28 contract package) stays free of any SDK dependency.
 import PackageDescription
 
-let package = Package(
-    name: "CyrinxChatLive",
-    platforms: [
-        .macOS(.v14),
-        .iOS(.v17),
-    ],
-    products: [
-        .library(name: "CyrinxChatLive", targets: ["CyrinxChatLive"]),
-        .library(name: "CyrinxChatLiveLink", targets: ["CyrinxChatLiveLink"]),
-        .executable(name: "chat-live-peer", targets: ["ChatLivePeer"]),
-    ],
-    dependencies: [
-        .package(path: "../../CyrinxChatKit"),
-        .package(path: "../CyrinxChatApp"),
-        .package(path: "../../../.."),
-    ],
-    targets: [
-        .target(
-            name: "CyrinxChatLive",
-            dependencies: [
-                .product(name: "CyrinxChatKit", package: "CyrinxChatKit"),
-                .product(name: "CyrinxChatApp", package: "CyrinxChatApp"),
-            ],
-            path: "Sources/CyrinxChatLive"
-        ),
-        .target(
-            name: "CyrinxChatLiveLink",
-            dependencies: [
-                "CyrinxChatLive",
-                .product(name: "Cyrinx", package: RootPackage.identity),
-                .product(name: "CCyrinx", package: RootPackage.identity),
-            ],
-            path: "Sources/CyrinxChatLiveLink"
-        ),
+// The tests also run on Linux. It has no CryptoKit, and the root package's Cyrinx library, which the
+// devices' sound needs, does not build there; the C link does.
+#if os(Linux)
+    let platformPackages: [Package.Dependency] = [.package(path: "../LinuxStandIns")]
+    let hashing: [Target.Dependency] = [.product(name: "CryptoKit", package: "LinuxStandIns")]
+    let sound: [Target.Dependency] = []
+    let peerProducts: [Product] = []
+    let peerTargets: [Target] = []
+#else
+    let platformPackages: [Package.Dependency] = []
+    let hashing: [Target.Dependency] = []
+    let sound: [Target.Dependency] = [.product(name: "Cyrinx", package: RootPackage.identity)]
+    let peerProducts: [Product] = [.executable(name: "chat-live-peer", targets: ["ChatLivePeer"])]
+    let peerTargets: [Target] = [
         .executableTarget(
             name: "ChatLivePeer",
             dependencies: [
@@ -61,13 +41,48 @@ let package = Package(
             ],
             path: "Sources/ChatLivePeer"
         ),
+    ]
+#endif
+
+let package = Package(
+    name: "CyrinxChatLive",
+    platforms: [
+        .macOS(.v14),
+        .iOS(.v17),
+    ],
+    products: [
+        .library(name: "CyrinxChatLive", targets: ["CyrinxChatLive"]),
+        .library(name: "CyrinxChatLiveLink", targets: ["CyrinxChatLiveLink"]),
+    ] + peerProducts,
+    dependencies: [
+        .package(path: "../../CyrinxChatKit"),
+        .package(path: "../CyrinxChatApp"),
+        .package(path: "../../../.."),
+    ] + platformPackages,
+    targets: [
+        .target(
+            name: "CyrinxChatLive",
+            dependencies: [
+                .product(name: "CyrinxChatKit", package: "CyrinxChatKit"),
+                .product(name: "CyrinxChatApp", package: "CyrinxChatApp"),
+            ] + hashing,
+            path: "Sources/CyrinxChatLive"
+        ),
+        .target(
+            name: "CyrinxChatLiveLink",
+            dependencies: [
+                "CyrinxChatLive",
+                .product(name: "CCyrinx", package: RootPackage.identity),
+            ] + sound,
+            path: "Sources/CyrinxChatLiveLink"
+        ),
         .testTarget(
             name: "CyrinxChatLiveTests",
             dependencies: [
                 "CyrinxChatLive",
                 .product(name: "CyrinxChatKit", package: "CyrinxChatKit"),
                 .product(name: "CyrinxChatApp", package: "CyrinxChatApp"),
-            ],
+            ] + hashing,
             path: "Tests/CyrinxChatLiveTests"
         ),
         .testTarget(
@@ -78,10 +93,10 @@ let package = Package(
                 .product(name: "CyrinxChatKit", package: "CyrinxChatKit"),
                 .product(name: "CyrinxChatApp", package: "CyrinxChatApp"),
                 .product(name: "CCyrinx", package: RootPackage.identity),
-            ],
+            ] + hashing,
             path: "Tests/CyrinxChatLiveLinkTests"
         ),
-    ]
+    ] + peerTargets
 )
 
 /// SwiftPM names a path dependency after its directory, so the repository root's identity is the

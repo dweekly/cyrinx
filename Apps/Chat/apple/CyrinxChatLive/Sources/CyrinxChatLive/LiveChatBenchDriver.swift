@@ -163,7 +163,7 @@ public final class LiveChatBenchDriver {
 
     private func say(_ line: String) {
         print("chat bench [\(label)] t=\(Int(Date().timeIntervalSince(started)))s " + line)
-        fflush(stdout)
+        fflush(nil)
     }
 
     public static func healthLine(_ d: LiveChatDiagnostics) -> String {
