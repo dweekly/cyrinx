@@ -47,11 +47,12 @@ extension SoundMessenger {
 
     /// How a message you sent ended.
     public enum Outcome: Sendable, Equatable {
-        /// The other device confirmed that it holds the whole message, unchanged. That does not say that its
-        /// app has read it, and a confirmation can be faked.
+        /// The other device confirmed that it accepted the whole message after checking it for errors. That
+        /// does not say that its app has read it, and a confirmation can be faked.
         case delivered
-        /// The other device does not have the whole message, and its app gets none of it. You can send it
-        /// again.
+        /// Delivery failed, as far as this device can tell, and normally the other app gets nothing. That
+        /// rests on what the other device sent back, which can be faked. If getting a message twice would
+        /// matter, put an identifier in it.
         case notDelivered(Reason)
         /// Nobody can tell. **It may have arrived, so sending it again can deliver it twice.**
         case unconfirmed
@@ -62,10 +63,10 @@ extension SoundMessenger {
     /// Why a messenger ended by itself. The texts are for a log, not for the person. To go on, make a new
     /// messenger.
     public enum Failure: Error, Sendable, Equatable {
-        /// The microphone or speaker stopped working, for example because it was unplugged or its sample rate
-        /// was changed, or no sound has run for five seconds.
+        /// The microphone or speaker stopped working, for example because it was unplugged, its sample rate
+        /// was changed, or the system stopped running it. A quiet room is not a failure.
         case soundStopped(String)
-        /// `events` was not read for a long time: more than 1,024 were waiting.
+        /// More than 1,024 events were waiting to be read.
         case eventsNotRead
         /// The C library failed or refused to start.
         case link(String)
@@ -76,15 +77,18 @@ extension SoundMessenger {
     public enum Event: Sendable, Equatable {
         /// A device was heard. You may show it in a list, or ignore this: the messenger connects by itself.
         case peerFound(Peer)
-        /// That device has not been heard for about 90 seconds, or too many others were heard since.
+        /// That device has not been heard for about 90 seconds, too many others were heard since, or the
+        /// messenger is stopping. A connection with it can still be open: only `disconnected` tells you that
+        /// one ended.
         case peerLost(Peer)
         /// Now you can send. There is one connection at a time.
         case connected(Connection)
-        /// The connection ended: the other device said goodbye, or nothing was heard from it for about two
-        /// and a half minutes. The messenger goes on looking for a device, which may be a different one.
+        /// The connection ended: a device said goodbye, or nothing was heard for two and a half minutes,
+        /// sometimes less. The messenger goes on looking for a device, which may be a different one, unless
+        /// it is stopping.
         case disconnected(Connection)
-        /// A whole message arrived, exactly as it was sent. Never trust what it says without a check. It can
-        /// come shortly after its connection ended.
+        /// A whole message arrived and passed the error checks. Anyone could have sent it, so check what it
+        /// says before you use it. It can come shortly after its connection ended.
         case received(Data, from: Connection)
         /// Comes exactly once for every message that `send` accepted.
         case sent(SendID, Outcome)
@@ -123,8 +127,9 @@ extension SoundMessenger {
 
     /// Why `send` refused a message. Nothing of it was sent. `localizedDescription` says it in English.
     public enum SendError: Error, Sendable, Equatable, LocalizedError {
-        /// That connection has ended, or the messenger is stopping. Nothing was sent, also not to a device
-        /// that has connected since. Wait for the next `connected`.
+        /// That connection has ended, the messenger is not running, or the connection is another messenger's.
+        /// Nothing was sent, also not to a device that has connected since. While the messenger runs, wait
+        /// for the next `connected`.
         case notConnected
         /// A message needs at least one byte.
         case empty
@@ -178,10 +183,12 @@ extension SoundMessenger.Configuration.Device {
 extension SoundMessenger.Outcome {
     /// Why a message was not delivered.
     public enum Reason: Sendable, Equatable {
-        /// The connection ended before the whole message was across. Send it again on the next one.
+        /// The connection ended before delivery was complete. The next connection may be with somebody else,
+        /// so make sure of that before you send this again.
         case connectionEnded
-        /// The other device refused it. It may have too many messages waiting to be read, it may accept only
-        /// shorter ones, or it gave up on putting this one together. Which one it was is not known here.
+        /// The other device refused it. It may have too many messages waiting to be read, or it could not
+        /// finish or verify this one. Which it was is not known here. A message longer than the other device
+        /// accepts is not refused but ignored, and can end as `unconfirmed`.
         case refused
         /// Parts of it were still missing when the retries ran out.
         case incomplete

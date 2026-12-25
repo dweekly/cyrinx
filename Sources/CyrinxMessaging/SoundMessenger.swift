@@ -21,22 +21,24 @@ import Foundation
 ///   Nothing is encrypted. Check what arrives, and ask the person before you save or open it.
 /// - **So far it has only been run in simulation.** The parts below it have carried messages between two
 ///   Android phones with real sound.
-/// - People hear it. It plays at the volume the person has set and never changes that, so nothing connects
-///   while the Mac is muted.
-/// - It takes time. SIMULATED, without echo or noise: connecting took 4 to 13 seconds in most runs and 35 in
-///   the slowest. Between two phones, a text of up to 238 bytes then arrives in 1 to 2 seconds on average,
-///   250 bytes in 5 to 8, and a picture of 5,400 bytes in 10 to 12. The confirmation comes after that. A real
-///   room can be slower: show people that your app is still trying.
-/// - It connects to any device in earshot that runs Cyrinx, one at a time, and that device may be running a
-///   different app. Begin your messages with a mark of your own, and ignore those without it.
+/// - People hear it. It plays at the volume the person has set and never changes or checks that. The two
+///   devices have to hear each other, so if nothing connects, look at the volume first.
+/// - It takes time. SIMULATED: a Mac and a phone needed 4 to 13 seconds to connect in most runs, and 35 in
+///   the slowest. Once two phones were connected, 100 bytes arrived in 1 to 2 seconds on average, 250 bytes
+///   in 5 to 8 and 5,400 bytes in 10 to 12. The confirmation comes after that. A real room can be slower:
+///   show people that your app is still trying.
+/// - It connects by itself to a device in earshot that runs a compatible Cyrinx, one at a time. That may be a
+///   stranger's, or run a different app. Begin your messages with a mark of your own, and ignore those
+///   without it.
 /// - It needs macOS 13. Live sound on an iPhone does not exist yet: `start` throws there.
 /// - Add `NSMicrophoneUsageDescription` to your Info.plist, and tick Xcode's Audio Input box: the entitlement
-///   `com.apple.security.device.microphone` for the App Sandbox, `com.apple.security.device.audio-input` for the
-///   Hardened Runtime.
+///   `com.apple.security.device.microphone` for the App Sandbox, `com.apple.security.device.audio-input` for
+///   the Hardened Runtime.
 ///
-/// Read `events` for as long as the messenger runs. Received messages wait for you, but only 30: after
-/// that the other device is told that this one is full. If about a thousand other events pile up, the
-/// messenger fails with `Failure.eventsNotRead`. What had arrived by the end can still be read afterwards.
+/// Read `events` for as long as the messenger runs. Received messages wait for you, but only 30: after that,
+/// further ones are refused, and the other device may learn that but not why. If about a thousand other
+/// events pile up, the messenger fails with `Failure.eventsNotRead`. What had arrived by the end can still be
+/// read afterwards.
 ///
 /// Call `stop` when you are done. Letting go of the last reference stops the sound at once, and the other
 /// device may then never learn that its last message arrived. On a Mac the messenger goes on in the
@@ -120,8 +122,8 @@ public actor SoundMessenger {
     /// use sound. It uses the microphone and speaker that are the Mac's default at that moment.
     ///
     /// Throws `StartError`, or `CancellationError` if the calling task was cancelled. After anything but
-    /// `StartError.alreadyStarted` you may try again. If you call `stop` while the person is being asked, it
-    /// returns without an error and nothing runs.
+    /// `StartError.alreadyStarted` you may try again. If you call `stop` while the person is being asked, the
+    /// sound never opens; this then returns without an error, or throws if the person refused.
     public func start() async throws {
         guard phase == .idle else { throw StartError.alreadyStarted }
         guard (1...MessengerLink.largestMessage).contains(configuration.maxMessageBytes) else {
@@ -191,13 +193,14 @@ public actor SoundMessenger {
         if let link { record.queueCancels(link) }
     }
 
-    /// Says goodbye, stops the sound and ends `events`. Returns when that is done.
+    /// Says goodbye, stops the sound and ends `events`. Returns when that is done. Also ends a messenger that
+    /// was never started.
     ///
     /// While connected, it first tries to tell the other device, and to deliver a receipt this device still
     /// owes. That needs a turn to speak and so can take a while: at most `seconds` of sound, up to 600, and
     /// then up to 10 seconds more for the last sound to play out. With 0 the goodbye is skipped, and the
-    /// other device notices only after about two and a half minutes of silence. Messages of your own that are
-    /// not finished are given up, and each still gets its `sent` event.
+    /// other device can take up to two and a half minutes to notice. Messages of your own that are not
+    /// finished are given up, and each still gets its `sent` event.
     public func stop(goodbyeWithin seconds: Double = 30) async {
         switch phase {
         case .stopped: return

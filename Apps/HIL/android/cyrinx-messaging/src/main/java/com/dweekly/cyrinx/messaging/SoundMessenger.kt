@@ -39,23 +39,23 @@ import kotlinx.coroutines.withContext
  *   Nothing is encrypted. Check what arrives, and ask the person before you save or open it.
  * - **So far it has only been run in simulation.** The parts below it have carried messages between two
  *   Android phones with real sound.
- * - People hear it. It plays at the media volume the person has set and never changes that, so nothing
- *   connects while that is at zero.
- * - It takes time. SIMULATED, without echo or noise: connecting took 4 to 13 seconds in most runs and 35 in
- *   the slowest. Between two phones, a text of up to 238 bytes then arrives in 1 to 2 seconds on average,
- *   250 bytes in 5 to 8, and a picture of 5,400 bytes in 10 to 12. The confirmation comes after that. A real
- *   room can be slower: show people that your app is still trying.
- * - It connects to any device in earshot that runs Cyrinx, one at a time, and that device may be running a
- *   different app. Begin your messages with a mark of your own, and ignore those without it.
+ * - People hear it. It plays at the media volume the person has set and never changes or checks that. The two
+ *   devices have to hear each other, so if nothing connects, look at the volume first.
+ * - It takes time. SIMULATED: a Mac and a phone needed 4 to 13 seconds to connect in most runs, and 35 in the
+ *   slowest. Once two phones were connected, 100 bytes arrived in 1 to 2 seconds on average, 250 bytes in 5 to 8
+ *   and 5,400 bytes in 10 to 12. The confirmation comes after that. A real room can be slower: show people that
+ *   your app is still trying.
+ * - It connects by itself to a device in earshot that runs a compatible Cyrinx, one at a time. That may be a
+ *   stranger's, or run a different app. Begin your messages with a mark of your own, and ignore those without it.
  * - It needs Android 9. Ask the person for `RECORD_AUDIO` before [start]; the library adds it to your
  *   manifest.
  * - Android takes the microphone away from an app that has left the screen, so call [stop] then.
  *
- * Collect [events] for as long as the messenger runs. Received messages wait for you, but only 24:
- * after that the other device is told that this one is full. If about a thousand other events pile up,
- * the messenger fails with [Failure.EventsNotRead]. What had arrived by the end can still be read
- * afterwards. **Call [stop] when you are done.** Nothing else ends
- * it: a messenger that you let go of keeps the microphone and speaker.
+ * Collect [events] for as long as the messenger runs. Received messages wait for you, but only 24: after that,
+ * further ones are refused, and the other device may learn that but not why. If about a thousand other events pile
+ * up, the messenger fails with [Failure.EventsNotRead]. What had arrived by the end can still be read afterwards.
+ * **Call [stop] when you are done.** Nothing else ends it: a messenger that you let go of keeps the microphone and
+ * speaker.
  *
  * A messenger runs once. After [stop], or after it failed, make a new one. You can call it from any
  * thread; it does its work on a background one.
@@ -120,12 +120,16 @@ public class SoundMessenger internal constructor(
     /** How a message you sent ended. */
     public sealed interface Outcome {
         /**
-         * The other device confirmed that it holds the whole message, unchanged. That does not say that its
-         * app has read it, and a confirmation can be faked.
+         * The other device confirmed that it accepted the whole message after checking it for errors. That does
+         * not say that its app has read it, and a confirmation can be faked.
          */
         public data object Delivered : Outcome
 
-        /** The other device does not have the whole message, and its app gets none of it. You can send it again. */
+        /**
+         * Delivery failed, as far as this device can tell, and normally the other app gets nothing. That
+         * rests on what the other device sent back, which can be faked. If getting a message twice would
+         * matter, put an identifier in it.
+         */
         public data class NotDelivered(val reason: Reason) : Outcome
 
         /** Nobody can tell. **It may have arrived, so sending it again can deliver it twice.** */
@@ -137,12 +141,16 @@ public class SoundMessenger internal constructor(
 
     /** Why a message was not delivered. */
     public sealed interface Reason {
-        /** The connection ended before the whole message was across. Send it again on the next one. */
+        /**
+         * The connection ended before delivery was complete. The next connection may be with somebody else,
+         * so make sure of that before you send this again.
+         */
         public data object ConnectionEnded : Reason
 
         /**
-         * The other device refused it. It may have too many messages waiting to be read, it may accept only
-         * shorter ones, or it gave up on putting this one together. Which one it was is not known here.
+         * The other device refused it. It may have too many messages waiting to be read, or it could not finish or
+         * verify this one. Which it was is not known here. A message longer than the other device accepts is not
+         * refused but ignored, and can end as [Outcome.Unconfirmed].
          */
         public data object Refused : Reason
 
@@ -158,10 +166,13 @@ public class SoundMessenger internal constructor(
      * person. To go on, make a new messenger.
      */
     public sealed interface Failure {
-        /** The microphone or speaker stopped working, or no sound has run for five seconds. */
+        /**
+         * The microphone or speaker stopped working, the system stopped running it, or it did not close well.
+         * A quiet room is not a failure.
+         */
         public data class SoundStopped(val why: String) : Failure
 
-        /** [events] was not read for a long time: more than 1,024 were waiting. */
+        /** More than 1,024 events were waiting to be read. */
         public data object EventsNotRead : Failure
 
         /** The C library failed or refused to start. */
@@ -176,21 +187,25 @@ public class SoundMessenger internal constructor(
         /** A device was heard. You may show it in a list, or ignore this: the messenger connects by itself. */
         public data class PeerFound(val peer: Peer) : Event
 
-        /** That device has not been heard for about 90 seconds, or too many others were heard since. */
+        /**
+         * That device has not been heard for about 90 seconds, too many others were heard since, or the
+         * messenger is stopping. A connection with it can still be open: only [Disconnected] tells you that
+         * one ended.
+         */
         public data class PeerLost(val peer: Peer) : Event
 
         /** Now you can send. There is one connection at a time. */
         public data class Connected(val connection: Connection) : Event
 
         /**
-         * The connection ended: the other device said goodbye, or nothing was heard from it for about two and a
-         * half minutes. The messenger goes on looking for a device, which may be a different one.
+         * The connection ended: a device said goodbye, or nothing was heard for two and a half minutes, sometimes
+         * less. The messenger goes on looking for a device, which may be a different one, unless it is stopping.
          */
         public data class Disconnected(val connection: Connection) : Event
 
         /**
-         * A whole message arrived, exactly as it was sent. Never trust what it says without a check. It can come
-         * shortly after its connection ended.
+         * A whole message arrived and passed the error checks. Anyone could have sent it, so check what it says
+         * before you use it. It can come shortly after its connection ended.
          */
         public class Received internal constructor(public val message: ByteArray, public val from: Connection) : Event {
             override fun toString(): String = "Received(${message.size} bytes, from=$from)"
@@ -230,8 +245,9 @@ public class SoundMessenger internal constructor(
     public class SendException internal constructor(public val reason: Reason, message: String) : Exception(message) {
         public enum class Reason {
             /**
-             * That connection has ended, or the messenger is stopping. Nothing was sent, also not to a device
-             * that has connected since. Wait for the next [Event.Connected].
+             * That connection has ended, the messenger is not running, or the connection is another messenger's.
+             * Nothing was sent, also not to a device that has connected since. While the messenger runs, wait for
+             * the next [Event.Connected].
              */
             NOT_CONNECTED,
 
@@ -306,7 +322,8 @@ public class SoundMessenger internal constructor(
      * Ask the person for `RECORD_AUDIO` first.
      *
      * Throws [StartException]; after any reason but [StartException.Reason.ALREADY_STARTED] you may try again. If
-     * the calling coroutine is cancelled meanwhile, the messenger stops.
+     * the calling coroutine is cancelled meanwhile, the messenger stops for good. If you call [stop] meanwhile,
+     * the sound is opened first and then closed, and this returns without an error.
      */
     public suspend fun start() {
         mutex.withLock {
@@ -399,14 +416,14 @@ public class SoundMessenger internal constructor(
     }
 
     /**
-     * Says goodbye, stops the sound and ends [events]. Returns when that is done. If the calling coroutine
-     * is cancelled, the stopping goes on without it.
+     * Says goodbye, stops the sound and ends [events]. Returns when that is done. Also ends a messenger that was
+     * never started. If the calling coroutine is cancelled, the stopping goes on without it.
      *
-     * While connected, it first tries to tell the other device, and to deliver a receipt this device still
-     * owes. That needs a turn to speak and so can take a while: at most [goodbyeWithinSeconds] of sound, up to
-     * 600, and then up to 10 seconds more for the last sound to play out. With 0 the goodbye is skipped, and the
-     * other device notices only after about two and a half minutes of silence. Messages of your own that are not
-     * finished are given up, and each still gets its [Event.Sent].
+     * While connected, it first tries to tell the other device, and to deliver a receipt this device still owes.
+     * That needs a turn to speak and so can take a while: at most [goodbyeWithinSeconds] of sound, up to 600, and
+     * then up to 10 seconds more for the last sound to play out. With 0 the goodbye is skipped, and the other
+     * device can take up to two and a half minutes to notice. Messages of your own that are not finished are given
+     * up, and each still gets its [Event.Sent].
      */
     public suspend fun stop(goodbyeWithinSeconds: Int = 30) {
         withContext(NonCancellable) {
