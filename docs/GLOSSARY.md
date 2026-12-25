@@ -88,6 +88,8 @@ and replies reduce it.
 | 14 | Apart on a desk; what a phone sends by default | 2 | 171 ms | 2,816 bytes | 5.3 kbps |
 | 15 | Apart on a desk, for a phone sending | 4 | 171 ms | 5,888 bytes | 11.2 kbps |
 | 16 | Apart on a desk, over a good path; not used by default | 4 | 85 ms | 12,032 bytes | 21.5 kbps |
+| 17 | Apart on a desk, short, for small messages; nothing uses it yet | 2 | 85 ms | 768 bytes | 4.4 kbps |
+| 18 | Apart on a desk, over a good path, short; nothing uses it yet | 4 | 85 ms | 3,072 bytes | 14.8 kbps |
 
 "By default" means for data sent by `SoundMessenger`, the chat apps and the live-link tools, which listen for both 12 and 14. Greetings, receipts and texts of up to 238 bytes use the control sound instead. The C library makes the caller choose.
 Exact values are in [cyrinx_profiles_v2.json](../Tests/Fixtures/profiles/cyrinx_profiles_v2.json).
