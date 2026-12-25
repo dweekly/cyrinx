@@ -1226,6 +1226,7 @@ void session_connection_unread(cyrinx_session_engine_t *session) {
         }
     } else if (conn->turn != CYRINX_SESSION_TURN_LOCAL && conn->speak_ups < MAX_SPEAK_UPS) {
         conn->unread = true;
+        conn->unread_at = session->now;
         conn->floor_from = due;
         conn->puts = 0;
     }
@@ -1287,8 +1288,8 @@ void session_connection_sound(cyrinx_session_engine_t *session) {
     if (moment == &conn->reclaim_at && quiet > conn->reclaim_by) {
         quiet = conn->reclaim_by;
     }
-    if (moment == NULL || quiet <= *moment) {
-        return;
+    if (moment == NULL || quiet <= *moment || (conn->unread && session->now == conn->unread_at)) {
+        return; /* or it is what could not be read */
     }
     const uint32_t kept = sizeof(conn->put_off) / sizeof(conn->put_off[0]);
     if (conn->puts == kept) {
