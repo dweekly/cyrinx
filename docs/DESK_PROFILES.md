@@ -45,7 +45,8 @@ Profiles 17 and 18 are the same kind of sound made short, for small messages and
 lost pieces again. In simulated rooms a frame of profile 17 arrived whole about as often as one of
 profile 14, and more often with a phone held in the hand, but it carries 3 blocks and not 11 (table
 below): 744 bytes in 1.4 seconds. Profile 18 is profile 16 with 4 symbols instead of 15: 12 blocks (2,976 bytes) in 1.7
-seconds. Nothing uses them yet either.
+seconds. The live link sends the last few blocks of a message in profile 17 to a device that listens
+for profile 14 ([SESSION_MESSAGES.md](SESSION_MESSAGES.md), "The short data frame"); nothing uses 18 yet.
 
 ## The profiles
 

@@ -142,8 +142,13 @@ typedef struct {
     uint32_t shape;   /* the one to try next */
     uint32_t unread;  /* 1 + the `follow` shape to try again if the sound ended with it, or 0 */
     int quiet;        /* not reported when no block is valid: it starts inside a frame that was reported,
-                       * or a readable frame started inside its longest span */
+                       * or a readable frame started inside its longest span (SRX_QUIET) */
 } srx_located;
+
+/* The same, but nothing of that frame could be read: it may have been a false chirp, and this one the start
+ * of a real sound. That still counts as one that may be arriving (srx_awaits_longer). */
+#define SRX_QUIET_UNSURE 2
+#define SRX_QUIET 1
 
 struct cyrinx_stream_rx {
     /* ---- immutable after create ---- */
@@ -220,6 +225,7 @@ struct cyrinx_stream_rx {
     uint64_t last_frame_end;
     uint64_t last_uncut; /* samples from its start in which its sender cannot have begun another, or 0 */
     double last_heard;   /* how loud the first microphone received its chirp */
+    int last_readable;   /* a block of it was valid */
     cyrinx_internal_stream_rx_cut_fn on_cut;
     void *on_cut_context;
     uint64_t suppressed_candidates;
@@ -545,6 +551,7 @@ static void srx_reset_state(cyrinx_stream_rx_t *rx) {
     rx->last_frame_start = 0;
     rx->last_frame_end = 0;
     rx->last_uncut = 0;
+    rx->last_readable = 0;
     rx->suppressed_candidates = 0;
     rx->suppressed_duplicates = 0;
     rx->reacquiring = 0;
@@ -1024,7 +1031,7 @@ static void srx_give_up(cyrinx_stream_rx_t *rx, srx_located *frame) {
  * way, and the scan has long gone on behind it. */
 static void srx_cut_off(cyrinx_stream_rx_t *rx, srx_located *frame) {
     uint64_t unused = 0;
-    if (rx->on_cut != NULL && !frame->quiet) {
+    if (rx->on_cut != NULL && frame->quiet != SRX_QUIET) {
         (void)rx->on_cut(rx->on_cut_context, frame->peak, true, &unused);
     }
     srx_give_up(rx, frame);
@@ -1241,6 +1248,11 @@ static int srx_inside_last(const cyrinx_stream_rx_t *rx, uint64_t peak) {
     return rx->has_last_frame && peak >= rx->last_frame_start && peak + SRX_LEAD < rx->last_frame_end;
 }
 
+/* What `quiet` becomes for a chirp inside that frame. */
+static int srx_quieter(const cyrinx_stream_rx_t *rx, int quiet) {
+    return quiet == SRX_QUIET || rx->last_readable ? SRX_QUIET : SRX_QUIET_UNSURE;
+}
+
 /* Whether a chirp can only be an echo of the frame delivered last: there is one microphone, that frame was
  * whole, its sender cannot have stopped before this chirp, and this one comes no later than an echo can and
  * is no louder. Another sender's frame that begins there has the first one on top of its training symbols and
@@ -1259,7 +1271,7 @@ static void srx_pass_over_found(cyrinx_stream_rx_t *rx) {
 /* The frame rx->last_* was just reported, with `valid` valid blocks. What that says about the others. */
 static void srx_mark_others(cyrinx_stream_rx_t *rx, uint32_t valid) {
     if (rx->state == CYRINX_STREAM_RX_STATE_FRAME_PENDING && srx_inside_last(rx, rx->found.peak)) {
-        rx->found.quiet = 1;
+        rx->found.quiet = srx_quieter(rx, rx->found.quiet);
         if (srx_only_echo(rx, &rx->found)) {
             srx_pass_over_found(rx);
         }
@@ -1268,7 +1280,7 @@ static void srx_mark_others(cyrinx_stream_rx_t *rx, uint32_t valid) {
     for (uint32_t i = rx->waiting_count; i-- > 0;) {
         srx_located *frame = &rx->waiting[i];
         if (srx_inside_last(rx, frame->peak)) {
-            frame->quiet = 1;
+            frame->quiet = srx_quieter(rx, frame->quiet);
             if (srx_only_echo(rx, frame) || (rx->last_uncut > 0 && frame->peak - start < SRX_TRAINING)) {
                 /* This is its echo, and has nothing to add. After a frame that was read in part it can: the
                  * other microphone may hold a cleaner copy that starts there. */
@@ -1278,7 +1290,7 @@ static void srx_mark_others(cyrinx_stream_rx_t *rx, uint32_t valid) {
                    start - frame->peak < rx->shapes[rx->shape_count - 1].frame_samples) {
             /* Whatever this chirp began, a readable frame followed inside its longest span. It is still
              * tried, but to report it as lost after what followed it would only mislead. */
-            frame->quiet = 1;
+            frame->quiet = SRX_QUIET;
         }
     }
 }
@@ -1509,6 +1521,7 @@ static cyrinx_abi_status_t srx_decode_frame(cyrinx_stream_rx_t *rx, const srx_lo
         rx->last_uncut = shape->certain < SRX_ECHO_SPAN ? shape->certain : SRX_ECHO_SPAN;
     }
     rx->last_heard = frame->heard[0];
+    rx->last_readable = valid != 0;
     rx->last_shape = index;
     memcpy(rx->last_payload, payload, (size_t)shape->payload_bytes);
     memcpy(rx->last_validity, validity, shape->n_blocks);
@@ -1547,7 +1560,9 @@ static cyrinx_abi_status_t srx_decode_found(cyrinx_stream_rx_t *rx, uint64_t end
             rx->suppressed_candidates += 1;
         } else {
             rx->found.shape = 1;
-            rx->found.quiet = rx->found.quiet || srx_inside_last(rx, rx->found.peak);
+            if (srx_inside_last(rx, rx->found.peak)) {
+                rx->found.quiet = srx_quieter(rx, rx->found.quiet);
+            }
             rx->found.unread = rx->shapes[0].follow && !rx->found.quiet ? 1 : 0;
             srx_list(rx, &rx->found);
         }
@@ -1763,6 +1778,7 @@ void cyrinx_internal_stream_rx_read_elsewhere(cyrinx_stream_rx_t *rx, uint64_t s
     rx->last_frame_start = start;
     rx->last_frame_end = end;
     rx->last_uncut = 0;
+    rx->last_readable = 1;
     rx->last_shape = rx->shape_count - 1; /* read by another receiver: its length is not one of these */
     memset(rx->last_validity, 0, rx->block_stride); /* nothing of it was delivered here: no duplicates */
     srx_mark_others(rx, 1);
@@ -1980,11 +1996,11 @@ cyrinx_abi_status_t cyrinx_stream_rx_drain(cyrinx_stream_rx_t *rx, cyrinx_stream
     return CYRINX_STATUS_OK;
 }
 
-/* The earliest frame that is listed and not quiet: the sound may still be arriving. */
+/* The earliest frame that is listed and not known to be part of another: the sound may still be arriving. */
 static int srx_awaits_longer(const cyrinx_stream_rx_t *rx, uint64_t *out_start) {
     int found = 0;
     for (uint32_t i = 0; i < rx->waiting_count; ++i) {
-        if (!rx->waiting[i].quiet && (!found || rx->waiting[i].peak < *out_start)) {
+        if (rx->waiting[i].quiet != SRX_QUIET && (!found || rx->waiting[i].peak < *out_start)) {
             *out_start = rx->waiting[i].peak;
             found = 1;
         }

@@ -157,7 +157,11 @@ the longest profile, and only when that length is in: until then the receiver
 cannot know that nothing longer was coming. If a readable frame that began
 inside that span has been reported by then, the unreadable one is not reported
 at all. One that began so late in the span that it is still coming in does not
-prevent the report. Events come in the order in which frames are settled, so of
+prevent the report. Nor does an unreadable frame hide what begins inside its
+span: the live link's carrier sensing still counts such a chirp as a sound that
+is coming in, also when a gap in the recording ends the attempt to read it. A
+chirp inside a frame that was read counts only if something in it can be read.
+Events come in the order in which frames are settled, so of
 two that overlap the later one can come first.
 
 A frame that waits for a longer length does not stop the search. It goes on a
