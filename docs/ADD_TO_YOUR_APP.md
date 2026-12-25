@@ -303,30 +303,28 @@ was not measured. Nobody has tried the short control sound in another room or wi
 messages with a Mac using it. An earlier version of the sound was played between a Mac and phones, and the recordings
 were decoded afterwards.
 
-Before those speedups, the sample chat app, which also runs on the live link, was tried in six runs between the
-same two phones in a garage, at full volume. The distance, the background noise and whether the
-phones were moved were not recorded. In each, one phone sent a text, a made-up contact card and a
-small picture, each as soon as the one before was confirmed. Each phone was the sender three times. All 18 messages
-were confirmed ([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
+The sample chat app, which also runs on the live link, was tried the same day in 14 runs between the same two phones
+in a garage, at full volume. The distance, the background noise and whether the phones were moved were not recorded.
+In each run one phone sent a text, a made-up contact card and a picture, each once the one before was confirmed,
+or 3 seconds after that in four of the runs. In those four the picture took 14.5 to 14.8 seconds from sending to
+confirmed, and in the other six with the same picture 12.6 to 12.9. All 42 messages were confirmed
+([every run](../Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)):
 
 | Measured, in seconds, lowest to highest | From sending to seen on the other phone | From sending to confirmed |
 |---|---|---|
-| A text of about 70 bytes, 6 runs | 1.7 to 1.9 | 3.1 to 3.4 |
-| A contact card of 114 bytes, 6 runs | 1.7 to 8.5 | 3.0 to 10.0 |
-| A picture of at most 5,361 bytes, from the phone that opened the connection, 3 runs | 10.4 to 10.5 | 12.7 to 13.0 |
-| The same from the other phone, 3 runs | 15.2 to 15.9 | 17.6 to 18.2 |
+| A text of about 70 bytes, 14 runs | 1.7 to 3.9 | 3.0 to 5.9 |
+| A contact card of 114 bytes, 14 runs | 1.6 to 1.9 | 3.0 to 3.2 |
+| A picture of 5,078 bytes, 10 runs | 10.2 to 10.5 | 12.6 to 14.8 |
+| A picture of 8,461 bytes, 2 runs | 16.1 to 16.3 | 18.5 to 19.0 |
+| A picture of 21,318 bytes, 2 runs | 40.5 to 40.6 | 42.8 to 43.0 |
 
-A picture counts as confirmed when the other app says that it has checked and opened it. The pictures' real sizes
-were not recorded, only the limit they had to fit. The sizes of the text and the card include the 34 bytes that the
-chat app adds to each message; a picture needs 95 more than its own size. "Seen" compares two phones' clocks, matched
-to within 0.08 seconds.
+A picture counts as confirmed when the other app says that it has checked and opened it. The sizes of the text and
+the card include the 34 bytes that the chat app adds to each message. A picture needs 95 more than its own size for
+each part it is sent in; the largest one here went in two parts.
+"Seen" compares two phones' clocks, matched to within 0.06 seconds. Nobody has tried this with phones in the hand, in
+a noisy room, or with a Mac.
 
-Cards and pictures took longer whenever the other phone had opened the connection. The reason was not
-measured; it is probably that that phone hands out the turns. Since then a phone sends at once when the channel is
-quiet, whichever opened the connection. The app has not been timed again. Nobody has tried this with phones in the hand, in a noisy
-room, with a larger picture, or with a Mac.
-
-Larger messages, and a Mac at one end, have only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
+With the short control sound, a Mac at one end has only been timed in simulation, with nothing in the way: no echo and no noise, and a quarter
 of a second of delay in each direction. Expect real rooms to be slower. These are 30 simulated runs for each
 figure, on 2026-12-25, with the formats that the library uses. They stop at the link's receipt, so they leave out
 the chat app's own check of a picture

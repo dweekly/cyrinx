@@ -82,6 +82,11 @@ bool cyrinx_internal_stream_rx_located(const cyrinx_stream_rx_t *rx, uint64_t *o
  * until the false one's whole length had been received. The audio since then is still held. */
 void cyrinx_internal_stream_rx_dismiss(cyrinx_stream_rx_t *rx, uint64_t resume);
 
+/* Worker. With several profiles: give up the frames that were not readable at a shorter length and still
+ * wait for a longer one, if their chirp starts before `until` and the longest would last at least to
+ * `reaches`. The caller knows of something else in that time. True when there was one. */
+bool cyrinx_internal_stream_rx_dismiss_waiting(cyrinx_stream_rx_t *rx, uint64_t until, uint64_t reaches);
+
 /* Called in process(), before a gap makes the receiver give up the frame whose chirp starts at `start`;
  * `located` is as in cyrinx_internal_stream_rx_located. Returning true says that it is no frame: the
  * receiver dismisses it and searches the audio before the gap on from *out_resume. With several profiles it
