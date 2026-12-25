@@ -317,6 +317,17 @@ zero). Connection ids are unique within an epoch.
   that the two can speak at the same moment, which grants alone rule out: both
   frames may be lost, and the message goes again under the usual rules. What
   counts as delivered, confirmed or repeated does not change.
+- **Listening first.** Where this endpoint speaks up, it starts nothing on a
+  connection while the host reports sound that cannot be read yet, for the airtime
+  the host gives with it. The frame would have to wait for a quiet channel anyway,
+  and one put together before the peer's text has been read leaves out the receipt,
+  which then costs another turn. Whether or not a frame comes of it, the timer looks
+  again when that airtime is over, so in its own turn a false alarm holds a message back no longer
+  than the sound, though a short turn may then have no room left for it. Nothing is
+  planned meanwhile, so no round is spent and no message id given out. Any frame that
+  is read ends the wait, even one that has nothing to do with the sound reported; the
+  receipt may then go a turn later. Sound reported again and again keeps the
+  endpoint silent as long as it lasts; the link timeout still applies.
 - **A lost grant or return.** Where this endpoint speaks up, an initiator also
   notices sooner that a turn it lent will not come back. A responder answers as
   soon as it has read the grant and the channel is quiet, so after `turn_latency_ticks` without a sound the
@@ -337,6 +348,9 @@ zero). Connection ids are unique within an epoch.
     missing waits until that limit or the return of the turn taken back. Before, the
     responder may still be sending those parts, and the list would seem to prove them
     lost.
+    Once the list has gone out with a turn, that turn is taken back early like any
+    other. If the responder answers it later than that wait and a part is lost in
+    the same turn, the list for it comes a round later.
   - A turn lent after an unanswered one is never shorter than that one.
   - A responder lent a turn it is still using goes on with its plan.
 

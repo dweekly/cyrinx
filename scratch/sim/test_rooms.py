@@ -9,7 +9,7 @@ import channel
 from channel import LEAD, SPEED, SR
 from core import core
 from rooms import (DEVICES, HELD_MEASURED, HELD_SPEED, NOISES, PHONE, SOUNDINGS, Response, Room, _images,
-                   band_power, device_filter, direct_to_reverberant_db, noise, render, speaker_error, track)
+                   band_power, device_filter, direct_to_reverberant_db, noise, render, source_track, speaker_error, track)
 from study import MOTIONS, room_for
 
 ROOM = Room((5.0, 4.0, 2.6), 0.35, (1.2, 1.5, 0.8), (2.0, 1.9, 0.8), seed=3)
@@ -27,6 +27,7 @@ class DirectOnly(Response):
         self.spots, self.gains = np.array([room.source]), np.ones(1)
         self.reach = np.linalg.norm(self.spots - np.array(room.mic), axis=1)
         self.late, self.ways, self.late_gains = np.array([0.01]), np.zeros((1, 3)), np.zeros(1)
+        self.mirror, self.leaves = np.ones((1, 3)), np.zeros((1, 3))
 
 
 @pytest.mark.parametrize("motion, speed, ppm", [("still", 0.0, 0.0), ("still", 0.0, 60.0), ("line", 0.1, 0.0),
@@ -43,8 +44,37 @@ def test_the_direct_sound_matches_the_two_path_channel(motion, speed, ppm):
     assert band_error_db(got, want) < -45
 
 
+def test_the_direct_sound_follows_both_ends():
+    room = replace(ROOM, motion="hand", speed=0.03, both=True, snr_db=300.0)
+    wave = core().encode(12, 1)[0][:SR].astype(float)
+    got = render(wave, room, DirectOnly(room)).astype(float)
+    sent = np.arange(len(got)) - LEAD
+    ends = np.array(room.source) + source_track(room, sent / SR) - np.array(room.mic) - track(room, sent / SR)
+    flight = np.linalg.norm(ends, axis=1) / SPEED * SR
+    want = channel.sample_at(channel.oversampled(wave), sent - flight) / flight
+    assert band_error_db(got, want) < -45
+
+
+def test_reflections_follow_the_speaker_as_if_it_had_been_there():
+    shift = np.array([0.02, -0.03, 0.01])
+    moved = replace(ROOM, source=tuple(np.array(ROOM.source) + shift))
+    here, there = Response(ROOM), Response(moved)
+    images = {tuple(np.round(s, 6)) for s in here.spots + here.mirror * shift}
+    shared = images & {tuple(np.round(s, 6)) for s in there.spots}
+    assert len(shared) > 0.9 * len(images)  # those near the edge of the early part may differ
+
+
+def test_the_two_ends_move_apart_from_each_other_and_only_if_asked():
+    t = np.linspace(0, 2, 400)
+    held = replace(ROOM, motion="held", speed=HELD_SPEED)
+    assert not source_track(held, t).any()
+    source, mic = source_track(replace(held, both=True), t), track(replace(held, both=True), t)
+    np.testing.assert_array_equal(mic, track(held, t))
+    assert source.any() and not np.allclose(source, mic)
+
+
 def test_first_reflection_is_where_the_mirror_puts_it():
-    spots, gains, _ = _images(ROOM)
+    spots, gains, _, _ = _images(ROOM)
     order = np.argsort(np.linalg.norm(spots - np.array(ROOM.mic), axis=1))
     assert spots[order[0]] == pytest.approx(ROOM.source)
     assert gains[order[0]] == pytest.approx(1 / np.linalg.norm(np.array(ROOM.source) - np.array(ROOM.mic)))

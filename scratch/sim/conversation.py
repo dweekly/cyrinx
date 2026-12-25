@@ -13,6 +13,7 @@ changing noise.
 import argparse
 import ctypes as C
 import gzip
+import hashlib
 import json
 import os
 import tempfile
@@ -24,7 +25,7 @@ import numpy as np
 
 import rooms
 from channel import SR, oversampled, sample_at
-from core import Core, at_commit, build
+from core import CORE, HERE, Core, at_commit, build
 from study import EVIDENCE, room_for
 
 STEP = 960             # samples between services of a link: 20 ms
@@ -151,13 +152,15 @@ def _p(a):
 class Path:
     """Sound on its way from a speaker to one microphone, worked out a stretch at a time."""
 
-    def __init__(self, room, place=None):
+    def __init__(self, room, place=(0.0, 0.0, 0.0), back=False):
+        """To the microphone `place` metres from the second phone's first or, if `back`, from the first phone's.
+        Sound takes the same way back, so one response serves both directions."""
         self.room, self.response = room, rooms.Response(room)
-        self.place = np.zeros(3) if place is None else place
+        self.places = (np.zeros(3), np.array(place)) if back else (np.array(place), np.zeros(3))
         self.length = self.response.length
         self.still = None
         if room.motion == "still":
-            self.still = self.response.at(self.place)
+            self.still = self.response.at(*self.places)
 
     def heard(self, played, start, count):
         """Samples start .. start + count at the microphone; sample 0 of `played` left the speaker at time 0."""
@@ -167,19 +170,20 @@ class Path:
             return np.zeros(count)
         if self.still is not None:
             return rooms._filter(window, self.still, self.length - 1, count)
-        fine = rooms.track(self.room, (start + np.arange(0, count + 1, 48)) / SR)
-        moved = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(fine, axis=0), axis=1))])
+        moved = rooms.path_length(self.room, (start + np.arange(0, count + 1, 48)) / SR)
         knots = max(1, int(np.ceil(moved[-1] / rooms.STEP)))
         edges = np.unique(np.rint(np.interp(np.linspace(0, moved[-1], knots + 1), moved,
                                             np.arange(len(moved)) * 48.0)).astype(int))
         edges[0], edges[-1] = 0, count
         out = np.zeros(count)
-        spots = rooms.track(self.room, (start + edges) / SR)
-        for j, (at, spot) in enumerate(zip(edges, spots, strict=True)):  # crossfade between knots, as rooms does
+        times = (start + edges) / SR
+        spots = zip(edges, rooms.track(self.room, times), rooms.source_track(self.room, times), strict=True)
+        for j, (at, spot, source) in enumerate(spots):  # crossfade between knots, as rooms does
             a, b = edges[max(j - 1, 0)], edges[min(j + 1, len(edges) - 1)]
             fade = np.concatenate([(np.arange(a, at) - a) / max(at - a, 1),
                                    1 - (np.arange(at, b) - at) / max(b - at, 1)])
-            out[a:b] += fade * rooms._filter(window, self.response.at(spot + self.place), self.length - 1 + a, b - a)
+            h = self.response.at(spot + self.places[0], source + self.places[1])
+            out[a:b] += fade * rooms._filter(window, h, self.length - 1 + a, b - a)
         return out
 
 
@@ -196,8 +200,7 @@ class Air:
         self.played = np.zeros((2, int(seconds * SR) + 2 * CHUNK))
         way = rooms._rng(room, 34).normal(size=3)
         self.places = [np.zeros(3), rooms.PHONE * way / np.linalg.norm(way)][:room.mics]
-        # Sound takes the same way back, so one response serves both directions.
-        self.between = [Path(room, place) for place in self.places]
+        self.between = [[Path(room, place, back) for place in self.places] for back in (True, False)]
         down = np.array([0.0, 0.0, OWN])
         self.own = []
         for spot in (room.source, room.mic):
@@ -207,9 +210,10 @@ class Air:
         # What a data frame sounds like at the other phone sets the noise, and at the phone itself the scale.
         still = replace(room, motion="still", ppm=0.0)
         far = Path(still).heard(reference, 0, len(reference))
-        first = int(self.between[0].response.arrivals(np.zeros(3))[0].min())
+        first = int(self.between[1][0].response.arrivals(np.zeros(3))[0].min())
         level = np.sqrt(rooms.band_power(far[first:])) * 10 ** (-room.snr_db / 20)
-        self.scale = [LOUDEST / np.max(np.abs(own[0].heard(reference, 0, len(reference)))) for own in self.own]
+        self.scale = [LOUDEST / max(np.max(np.abs(path.heard(reference, 0, len(reference)))) for path in own)
+                      for own in self.own]
         self.noise = [np.stack([level * rooms.noise(room.noise, NOISE, _noise_rng(room, end, mic))
                                 for mic in range(room.mics)], axis=1) for end in (0, 1)]
 
@@ -226,7 +230,7 @@ class Air:
                 raise RuntimeError("the clocks have drifted too far apart for this chunk size")
             column = []
             for mic in range(self.room.mics):
-                far = self.between[mic].heard(self.played[1 - end], a, count)
+                far = self.between[end][mic].heard(self.played[1 - end], a, count)
                 if self.room.ppm and far.any():
                     far = sample_at(oversampled(far), at - a)
                 else:
@@ -239,18 +243,20 @@ class Air:
 
 
 class Decoding:
-    """When a phone is busy, if every data frame it hears takes it `seconds` to decode."""
+    """When a phone is busy, if every data frame it hears takes it `seconds` to decode. It starts with the step in
+    which the frame's last sound arrives, or one earlier, so that the link has not read the frame before."""
 
     def __init__(self, seconds):
         self.seconds, self.sounding, self.frames, self.until = seconds, 0, [], 0.0
 
     def busy(self, now, far):
-        """At `now`, with `far` the step the other phone just handed over."""
+        """In the step that ends at `now`, with `far` what the other phone handed over in the step before."""
         if np.any(far):
             self.sounding += len(far)
         else:
-            if self.sounding >= DATA_SOUND * SR:
-                self.frames.append(now + PLAYBACK / SR)  # when its end is heard
+            if self.sounding >= DATA_SOUND * SR and self.seconds:
+                # `far` is a step old, and the last sound was in the step before it
+                self.frames.append(now + (PLAYBACK - 3 * STEP) / SR)
             self.sounding = 0
         while self.frames and now >= self.frames[0]:
             self.until = max(self.until, self.frames.pop(0)) + self.seconds
@@ -363,7 +369,8 @@ def _steps(heard):
 
 HOLDS = {"still": ("still", 0.0, 1), "held": ("held", rooms.HELD_SPEED, 1),
          "held, 2 mics": ("held", rooms.HELD_SPEED, 2), "moved 3 cm/s": ("hand", 0.03, 1),
-         "moved 10 cm/s": ("hand", 0.1, 1)}
+         "moved 10 cm/s": ("hand", 0.1, 1),
+         "both held": ("held", rooms.HELD_SPEED, 1)}
 CORES = []
 
 
@@ -372,24 +379,40 @@ def open_core(path):
 
 
 def one(job):
-    seed, hold, sound, texts, sizes, pause, decode = job
+    seed, hold, made_by = job
+    sound, texts, sizes, pause, decode = (made_by[k] for k in ("sound", "texts", "sizes", "pause", "decode"))
     motion, speed, mics = HOLDS[hold]
-    room = replace(room_for(seed), motion=motion, speed=speed, mics=mics)
+    room = replace(room_for(seed), motion=motion, speed=speed, mics=mics, both=hold.startswith("both"))
     settings = {} if sound == 14 else dict(tx_profile_id=sound, rx_profile_id=sound)
     result, _ = converse(CORES[0], room, seed, texts, sizes, pause, settings, decode)
-    return dict(evidence_class=EVIDENCE, seed=seed, hold=hold, sound=sound, decode=decode, room=room.describe(),
+    return dict(evidence_class=EVIDENCE, seed=seed, hold=hold, made_by=made_by, room=room.describe(),
                 direct_to_reverberant_db=rooms.direct_to_reverberant_db(room), **result)
+
+
+def code_version(source):
+    """What the rows depend on: the C core's sources and the simulator's, as a short hash."""
+    digest = hashlib.sha256()
+    for path in [*sorted(p for p in source.rglob("*") if p.suffix in (".c", ".h")),
+                 *(HERE / name for name in ("channel.py", "conversation.py", "rooms.py", "study.py"))]:
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:16]
 
 
 def run(args):
     done = set()
-    if args.rows.exists():
-        done = {(r["seed"], r["hold"]) for r in map(json.loads, args.rows.read_text().splitlines())}
-    jobs = [(seed, hold, args.sound, args.texts, args.sizes, args.pause, args.decode)
-            for seed in range(*args.rooms) for hold in args.holds if (seed, hold) not in done]
+    made_by = dict(core=args.commit or "checkout", sound=args.sound, texts=args.texts, sizes=list(args.sizes),
+                   pause=list(args.pause), decode=args.decode)
     with tempfile.TemporaryDirectory(prefix="cyrinx-conversation-") as folder:
-        source = [at_commit(args.commit, folder)] if args.commit else []
-        path = str(build(File(folder) / "core", True, *source))
+        source = at_commit(args.commit, folder) if args.commit else CORE
+        made_by["code"] = code_version(source)
+        path = str(build(File(folder) / "core", True, source))
+        if args.rows.exists():
+            before = [json.loads(line) for line in args.rows.read_text().splitlines()]
+            if any(r["made_by"] != made_by for r in before):
+                raise SystemExit(f"{args.rows} was made by other code or settings; use a new file")
+            done = {(r["seed"], r["hold"]) for r in before}
+        jobs = [(seed, hold, made_by)
+                for seed in range(*args.rooms) for hold in args.holds if (seed, hold) not in done]
         with ProcessPoolExecutor(args.workers, initializer=open_core, initargs=(path,)) as pool, \
                 args.rows.open("a") as out:
             for result in as_completed([pool.submit(one, job) for job in jobs]):

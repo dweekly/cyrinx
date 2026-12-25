@@ -1,5 +1,6 @@
 import CCyrinx
 import Foundation
+import Testing
 
 /// Seeded fault settings for `VirtualAir`, in parts per thousand.
 struct AirFaults {
@@ -147,11 +148,6 @@ final class VirtualAir {
         random = TestRandom(state: seed ^ 0xA5A5_5A5A)
     }
 
-    /// Schedule START (and an immediate successful bearer open) for a node.
-    func start(_ node: Int, at tick: UInt64) {
-        schedule(at: tick, node: node, event: .input(SessionEngine.emptyInput(CYRINX_SESSION_INPUT_START)))
-    }
-
     func schedule(at tick: UInt64, node: Int, event: Event, first: Bool? = nil) {
         order += 1
         let rank = first.map { $0 ? 0 : UInt64.max } ?? order
@@ -160,8 +156,11 @@ final class VirtualAir {
 
     /// Process every event up to and including `tick`.
     func run(until tick: UInt64) {
+        var atOnce = 0
         while let index = nextIndex(), queue[index].at <= tick {
             let item = queue.remove(at: index)
+            atOnce = item.at == now ? atOnce + 1 : 0
+            guard atOnce < 10_000 else { return standsStill() }
             now = item.at
             nodes[item.node].now = max(nodes[item.node].now, clock(item.node).local(item.at))
             handle(item.node, item.event)
@@ -338,6 +337,17 @@ final class VirtualAir {
 }
 
 extension VirtualAir {
+    /// Schedule START (and an immediate successful bearer open) for a node.
+    func start(_ node: Int, at tick: UInt64) {
+        schedule(at: tick, node: node, event: .input(SessionEngine.emptyInput(CYRINX_SESSION_INPUT_START)))
+    }
+
+    /// Ends the run of an engine that keeps setting its timer for a moment already due.
+    fileprivate func standsStill() {
+        Issue.record("time stands still at \(now): a timer is set again for a moment already due")
+        queue.removeAll()
+    }
+
     fileprivate func nextIndex() -> Int? {
         queue.indices.min { (queue[$0].at, queue[$0].order) < (queue[$1].at, queue[$1].order) }
     }
@@ -356,7 +366,8 @@ extension VirtualAir {
             !frames.contains(where: { $0.sender == node && $0.start <= now && now < $0.end })
         else { return }
         let epoch = nodes[node].snapshot().epoch
-        execute(node, nodes[node].receive([], airtime: frame.end - now, epoch: epoch))
+        // A host learns the length only by reading the frame: it reports a little more.
+        execute(node, nodes[node].receive([], airtime: frame.end - now + 100, epoch: epoch))
     }
 
     fileprivate func cancelTimer(_ node: Int) {

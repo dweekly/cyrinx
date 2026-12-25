@@ -423,6 +423,9 @@ static void plan_informed(session_messages_t *msg, uint32_t segments, uint64_t *
 
 static void ensure_plan(cyrinx_session_engine_t *session) {
     session_messages_t *msg = &session->msg;
+    if (session->sensed_until != 0) {
+        return; /* listening: planned when that is over (session_transfer_replan) */
+    }
     if (session->tx_token != 0) {
         /* A frame still on the air (a cancelled message's, say) uses the
          * turn until its TX_DONE, which plans again with what is left. */
@@ -549,6 +552,10 @@ static void ensure_plan(cyrinx_session_engine_t *session) {
         }
         return;
     }
+}
+
+void session_transfer_replan(cyrinx_session_engine_t *session) {
+    ensure_plan(session);
 }
 
 /* The turn in use was lent anew: its plan stands, and what came with the grant is

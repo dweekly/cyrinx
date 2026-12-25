@@ -251,6 +251,7 @@ struct cyrinx_session_engine {
     uint64_t next_beacon_at;
     uint64_t busy_until;   /* listen before talk: the channel was heard busy until here */
     uint64_t peer_heard;   /* see session_peer_heard */
+    uint64_t sensed_until; /* a sound is coming in that the host cannot read yet, until about here */
     uint64_t heard_in_tx;  /* the same, for what was heard since our last frame was handed over */
     uint32_t greeted_by;   /* the sender of the last frame heard, if that was the beacon of a peer who knew
                               nobody; else 0 */
@@ -478,6 +479,10 @@ bool session_transfer_pending(const cyrinx_session_engine_t *session);
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
 /* Something was heard on the channel, read or not (channel_heard). */
 void session_connection_sound(cyrinx_session_engine_t *session);
+/* `airtime` of sound still coming in that cannot be read yet, or 0: a frame was read. */
+void session_connection_sensed(cyrinx_session_engine_t *session, uint32_t airtime);
+/* What was heard has been read, or is over: plan what waited for that. */
+void session_transfer_replan(cyrinx_session_engine_t *session);
 /* Send the planned short text and nothing else; false when there is none. */
 bool session_transfer_transmit_text(cyrinx_session_engine_t *session, uint64_t budget);
 /* Whether the oldest message waiting to be sent goes as a short text, with a

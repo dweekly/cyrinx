@@ -149,7 +149,7 @@ data class ChatUiState(
             when {
                 !liveTransport -> "Searching for nearby peers…"
                 liveEnded -> "This session has ended. Go back to start a new one."
-                else -> "Listening for a nearby device. It connects by itself, which can take a minute or two."
+                else -> "Listening for a nearby device. It connects by itself, usually within half a minute."
             }
 
     private companion object {
