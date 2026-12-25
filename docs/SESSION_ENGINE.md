@@ -108,11 +108,16 @@ asks for at most one transmission at a time.
   then one back within 35 seconds, show that the two are connected. (One side
   alone does not: a device that restarted hears its old peer go on offering
   turns to its old wire id.) Neither can answer a beacon, and a beacon may cover
-  one of their messages. So for 35 seconds after each such answer the wait between beacons is four
-  times as long, but no longer than a third of `peer_expiry_ticks`. It never
-  stops: a fourth endpoint may be looking for this one. A `CLOSE` ends this. An
+  one of their messages. So for 35 seconds after each such answer, a wait for the
+  next beacon that starts then is four times as long as drawn, but at most a third
+  of `peer_expiry_ticks`, unless what was drawn is longer. With the live link's
+  compact sound that is 8 to 30 seconds instead of 2 to 8. Beacons never stop: a
+  fourth endpoint may be looking for this one. A `CLOSE` between the two ends this
+  from the next beacon on. Only one such pair is remembered. An
   endpoint that was asking the sender of that answer for a connection
-  stops (`ASSOCIATION_TIMEOUT`); the host learns of the sender again from its next
+  sends no further request. A request already sent can still be accepted
+  within its usual time; then, or at once if none was sent, the attempt fails
+  (`ASSOCIATION_TIMEOUT`), and the host learns of the sender again from its next
   beacon.
 - **Peers.** A beacon with this endpoint's service id from another wire id
   adds a peer (`PEER_FOUND`). Later beacons refresh its liveness silently and
@@ -323,7 +328,8 @@ zero). Connection ids are unique within an epoch.
   round left, it repeats the return with the pending flag, which the initiator
   takes as a request for a turn. Heard sound that does not decode puts this off by one answer time (the
   sound's airtime, `turn_latency_ticks` and `control_airtime_ticks`), unless it turns
-  out to be the beacon or the turn message of a third endpoint; a frame
+  out to be the beacon or the turn message of a third endpoint, read within
+  `lbt_guard_ticks` of its end (sound reported before that message began still counts); a frame
   from the initiator ends it until the next idle return. Without an answer it
   tries once more after the same time, then waits for a grant. The price is
   that the two can speak at the same moment, which grants alone rule out: both

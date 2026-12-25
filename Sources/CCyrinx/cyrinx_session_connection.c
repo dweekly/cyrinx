@@ -762,11 +762,17 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
 }
 
 void session_connection_peer_taken(cyrinx_session_engine_t *session, uint32_t wire_id) {
-    const session_connection_t *conn = &session->conn;
-    if (conn->state == CYRINX_SESSION_CONNECTION_ESTABLISHING && conn->requesting &&
-        conn->peer_wire_id == wire_id) {
-        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
+    session_connection_t *conn = &session->conn;
+    if (conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || !conn->requesting ||
+        conn->peer_wire_id != wire_id) {
+        return;
     }
+    if (conn->attempts == 0) {
+        set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT);
+        return;
+    }
+    conn->last_request = true;
+    conn->next_request_at = conn->reply_by; /* set at its end if it is still on the air */
 }
 
 /* A device this endpoint could connect to, other than the connection's own peer. */
@@ -1096,16 +1102,43 @@ static void pump_initiator(cyrinx_session_engine_t *session) {
 /* Sound was heard, read or not. It may be the peer's: leave room for the rest of
  * its turn. For a responder, the peer's own frame, once read, then closes the
  * channel until the next return. */
-void session_connection_sound(cyrinx_session_engine_t *session, bool another) {
+void session_connection_sound(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     uint64_t quiet = session_add_ticks(session->busy_until, session_answer_ticks(session));
-    if (conn->floor_from != 0) {
-        conn->floor_before = another ? conn->floor_from : conn->floor_before;
-        conn->floor_from = quiet > conn->floor_from ? quiet : conn->floor_from;
+    if (conn->floor_from != 0 && quiet > conn->floor_from) {
+        const uint32_t kept = sizeof(conn->floor_put_off) / sizeof(conn->floor_put_off[0]);
+        if (conn->floor_puts == kept) {
+            memmove(&conn->floor_put_off[0], &conn->floor_put_off[1],
+                    (kept - 1u) * sizeof(conn->floor_put_off[0]));
+            conn->floor_puts--;
+        }
+        conn->floor_put_off[conn->floor_puts].at = session->now;
+        conn->floor_put_off[conn->floor_puts++].before = conn->floor_from;
+        conn->floor_from = quiet;
     }
     if (speaks_up(session) && conn->turn == CYRINX_SESSION_TURN_REMOTE && conn->reclaim_at != UINT64_MAX &&
         quiet > conn->reclaim_at) {
         conn->reclaim_at = quiet < conn->reclaim_by ? quiet : conn->reclaim_by;
+    }
+}
+
+/* Nobody follows a stranger's message with an answer to us, so what was reported
+ * while it lasted does not put off speaking up; what was reported before does, as
+ * it was another sound. It may have been read up to lbt_guard_ticks after its end;
+ * read later still, it counts as an unread sound. */
+void session_connection_stranger(cyrinx_session_engine_t *session, uint32_t sender, uint32_t airtime) {
+    session_connection_t *conn = &session->conn;
+    if (conn->floor_from == 0 || sender == conn->peer_wire_id) {
+        return;
+    }
+    uint64_t lasted = (uint64_t)airtime + session->lbt_guard_ticks;
+    uint32_t i = 0;
+    while (i < conn->floor_puts && session->now - conn->floor_put_off[i].at > lasted) {
+        i++;
+    }
+    if (i < conn->floor_puts) {
+        conn->floor_from = conn->floor_put_off[i].before;
+        conn->floor_puts = i;
     }
 }
 
@@ -1133,7 +1166,7 @@ static bool floor_open(const cyrinx_session_engine_t *session) {
  * sound. What was heard before our frame is over. */
 static uint64_t floor_after(cyrinx_session_engine_t *session, uint64_t wait) {
     uint64_t from = session_add_ticks(session->now, wait);
-    session->conn.floor_before = from;
+    session->conn.floor_puts = 0;
     uint64_t quiet = session->heard_in_tx > session->now
                          ? session_add_ticks(session->heard_in_tx, session_answer_ticks(session))
                          : 0u;
@@ -1301,7 +1334,7 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
         conn->next_request_at =
             session_add_ticks(session_add_ticks(session->now, session->establish_retry_ticks),
                               session_jitter(session, backoff(session)));
-        if (conn->attempts >= session->establish_attempts ||
+        if (conn->last_request || conn->attempts >= session->establish_attempts ||
             session_add_ticks(conn->next_request_at,
                               session->control_airtime_ticks + session->turn_latency_ticks) >
                 session_add_ticks(conn->asked_at, SESSION_ASSOCIATION_LIFETIME_TICKS)) {

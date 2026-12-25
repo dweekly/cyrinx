@@ -183,8 +183,12 @@ typedef struct session_connection {
     uint64_t peer_lease_ticks;  /* responder: the initiator's longest lease, from its request */
     uint64_t end_generation;    /* the commit that published its terminal state, 0 while live */
     uint64_t floor_from;        /* responder: may speak without a grant from here on; 0 when it may not */
-    uint64_t floor_before;      /* the same, before the latest sound put it off */
-    bool spoke_up;              /* responder: this turn was taken that way */
+    struct {
+        uint64_t at;       /* a sound was reported here */
+        uint64_t before;   /* and floor_from was this until then */
+    } floor_put_off[4];    /* since floor_from was set, oldest first (session_connection_stranger) */
+    uint32_t floor_puts;   /* entries used */
+    bool spoke_up;         /* responder: this turn was taken that way */
     uint64_t reclaim_by;   /* initiator: the latest reclaim_at can be put off to, when the lease is over */
     uint64_t partial_from; /* initiator: took a turn back early: until here the peer may still be using it */
     uint8_t speak_ups;     /* responder: times it did since it last heard the peer */
@@ -483,12 +487,14 @@ bool session_transfer_queued(const cyrinx_session_engine_t *session);
 bool session_transfer_pending(const cyrinx_session_engine_t *session);
 /* The responder's wait for an answer to a frame that has just ended. */
 uint64_t session_answer_ticks(const cyrinx_session_engine_t *session);
-/* Something was heard on the channel, read or not (channel_heard); `another`
- * when it is not still the sound heard before. */
-void session_connection_sound(cyrinx_session_engine_t *session, bool another);
-/* `wire_id` was heard giving a turn to somebody else, so it is connected: an
- * attempt to connect to it ends here. The host learns of it again from its
- * next beacon, which it sends once it is free. */
+/* Something was heard on the channel, read or not (channel_heard). */
+void session_connection_sound(cyrinx_session_engine_t *session);
+/* The message of `airtime` just read came from neither the peer nor us. */
+void session_connection_stranger(cyrinx_session_engine_t *session, uint32_t sender, uint32_t airtime);
+/* `wire_id` was heard giving a turn to somebody else, so it is connected: ask it
+ * no more. The attempt ends at once, or, as it may have accepted a request that is
+ * already sent, when that can no longer be answered. The host learns of it again
+ * from its next beacon, which it sends once it is free. */
 void session_connection_peer_taken(cyrinx_session_engine_t *session, uint32_t wire_id);
 /* `airtime` of sound still coming in that cannot be read yet, or 0: a frame was read. */
 void session_connection_sensed(cyrinx_session_engine_t *session, uint32_t airtime);

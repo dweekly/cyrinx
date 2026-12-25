@@ -563,7 +563,6 @@ static void run_connection_timer(cyrinx_session_engine_t *session) {
 static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
     session->result->disposition = CYRINX_SESSION_DISPOSITION_NO_CHANGE;
     uint64_t busy = airtime > session->lbt_guard_ticks ? airtime : session->lbt_guard_ticks;
-    bool another = session->now > session->busy_until; /* not still the last sound */
     uint64_t until = session_add_ticks(
         session->now, busy < CYRINX_SESSION_MAX_DURATION_TICKS ? busy : CYRINX_SESSION_MAX_DURATION_TICKS);
     session->busy_until = until > session->busy_until ? until : session->busy_until;
@@ -571,7 +570,7 @@ static void channel_heard(cyrinx_session_engine_t *session, uint32_t airtime) {
         session->heard_in_tx = until;
     }
     session->greeted_by = 0;
-    session_connection_sound(session, another);
+    session_connection_sound(session);
     expire_peers(session);            /* an overdue peer is lost before it can be refreshed */
     run_connection_timer(session);    /* so is an overdue connection */
     session_transfer_expire(session); /* and an overdue reassembly; completion waits for the timer */
@@ -591,27 +590,22 @@ static uint64_t beacon_after(cyrinx_session_engine_t *session, uint64_t last) {
     return session_add_ticks(last, wait);
 }
 
-/* A message whose sender is neither our peer nor us: nobody will follow it
- * with an answer to us, so it does not put off speaking up. */
-static void heard_other(cyrinx_session_engine_t *session, uint32_t sender) {
-    if (session->conn.floor_from != 0 && sender != session->conn.peer_wire_id) {
-        session->conn.floor_from = session->conn.floor_before;
-    }
-}
-
 /* A turn message between two others. They are connected once each was heard to
  * send the other one: a device that restarted under a new wire id also hears its
  * old peer offer turns to the old one, and must go on trying to reach it. */
-static void overhear(cyrinx_session_engine_t *session, const uint8_t *data, size_t length) {
+static void overhear(cyrinx_session_engine_t *session, const uint8_t *data, size_t length, uint32_t airtime) {
     session_turn_t turn;
     if (!session_turn_decode(data, length, (uint16_t)session->service_id, &turn) ||
         turn.sender == session->local_wire_id || turn.target == session->local_wire_id) {
         return;
     }
-    heard_other(session, turn.sender);
+    session_connection_stranger(session, turn.sender, airtime);
     if (turn.type == SESSION_WIRE_CLOSE) {
-        session->others_until = 0;
-        session->others_target = 0;
+        if ((turn.sender == session->others_sender && turn.target == session->others_target) ||
+            (turn.sender == session->others_target && turn.target == session->others_sender)) {
+            session->others_until = 0;
+            session->others_target = 0;
+        }
         return;
     }
     bool answer = turn.sender == session->others_target && turn.target == session->others_sender &&
@@ -632,21 +626,23 @@ static void overhear(cyrinx_session_engine_t *session, const uint8_t *data, size
 }
 
 /* A message for the connection or its transfers, alone or in a bundle. */
-static bool receive_message(cyrinx_session_engine_t *session, const uint8_t *data, size_t length) {
-    overhear(session, data, length);
+static bool receive_message(cyrinx_session_engine_t *session, const uint8_t *data, size_t length,
+                            uint32_t airtime) {
+    overhear(session, data, length, airtime);
     return session_connection_receive(session, data, length) ||
            session_transfer_receive_control(session, data, length);
 }
 
-static bool receive_messages(cyrinx_session_engine_t *session, const uint8_t *data, size_t length) {
+static bool receive_messages(cyrinx_session_engine_t *session, const uint8_t *data, size_t length,
+                             uint32_t airtime) {
     session_part_t parts[SESSION_BUNDLE_PARTS];
     uint32_t count = session_bundle_decode(data, length, parts);
     if (count == 0) {
-        return receive_message(session, data, length);
+        return receive_message(session, data, length, airtime);
     }
     /* In order, as if each had come alone: the turn changes last. */
     for (uint32_t i = 0; i < count; i++) {
-        if (!receive_message(session, parts[i].data, parts[i].length)) {
+        if (!receive_message(session, parts[i].data, parts[i].length, airtime)) {
             return false;
         }
     }
@@ -669,7 +665,7 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     if (input->data_len == 0) {
         /* an empty frame: channel activity only */
     } else if (!session_beacon_decode((const uint8_t *)input->data, (size_t)input->data_len, &beacon)) {
-        if (!receive_messages(session, (const uint8_t *)input->data, (size_t)input->data_len)) {
+        if (!receive_messages(session, (const uint8_t *)input->data, (size_t)input->data_len, input->arg0)) {
             session->control_rejected++;
         }
     } else if (beacon.service != (uint16_t)session->service_id) {
@@ -680,7 +676,7 @@ static cyrinx_abi_status_t handle_control_received(cyrinx_session_engine_t *sess
     } else if (beacon.sender == session->local_wire_id) {
         handle_collision(session);
     } else {
-        heard_other(session, beacon.sender);
+        session_connection_stranger(session, beacon.sender, input->arg0);
         observe_beacon(session, &beacon);
         session->greeted_by = (beacon.flags & SESSION_BEACON_FLAG_SEEKING) != 0 ? beacon.sender : 0;
         session->greeting_crossed = session->now < session->sought_until;
