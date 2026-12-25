@@ -58,21 +58,21 @@ anyone can run.
 
 ## What it could be used for, and what to use instead
 
-These are ideas, except the last. Nobody has shown the others working with Cyrinx. The ranks are our judgment, mostly
-from a test in which each package's real program sent messages through the same 24 **simulated** rooms.
+These are ideas, except the last. Nobody has shown the others working with Cyrinx. The ranks are our judgment. We ran
+Cyrinx and five other packages through the same 24 **simulated** rooms; no sound was played.
 [COMPARISON.md](docs/COMPARISON.md) gives the reasons, the numbers and what the test cannot show.
 
 | Use | First choice | Where Cyrinx stands |
 |---|---|---|
-| Put a scene, date or place inside every recording in a room | [ggwave](https://github.com/ggerganov/ggwave), which survives heavier compression | Second. About eight times shorter for 140 bytes, but unreadable after a 16 kbit/s speech setting |
-| Send a code through each microphone to label a mixing desk | ggwave, ready to use | Second. Faster, with more to build |
+| Put a scene, date or place inside every recording in a room | [ggwave](https://github.com/ggerganov/ggwave), when you cannot choose the compression | Third then, behind [aicodix modem](https://github.com/aicodix/modem): not readable after a 16 kbit/s speech setting. A good candidate at 64 kbit/s or better, where 140 bytes took 1.15 s of sound and ggwave's took 9.26 |
+| Send a code through each microphone to label a mixing desk | ggwave or Cyrinx | Shared first. Shorter sounds, but ggwave has more examples to start from |
 | Teach a class networking that it can hear | Cyrinx | Connecting, taking turns and receipts are built in |
-| Keep a synthesizer's settings inside a recording | Cyrinx, if the recording is kept at 128 kbit/s or better | First, on thin evidence. Unreadable after MP3 at 64 kbit/s |
-| Send text through an old lift's intercom or a walkie-talkie | [Rattlegram](https://github.com/aicodix/rattlegram) or [aicodix modem](https://github.com/aicodix/modem), made for narrow voice channels | Not suitable |
+| Keep a synthesizer's settings inside a recording | Cyrinx, provisionally | Up to about 2,800 bytes in a recording kept at 128 kbit/s. Larger ones did worse, and none survived MP3 at 64 |
+| Send text through an old lift's intercom or a walkie-talkie | None tested. [Rattlegram](https://github.com/aicodix/rattlegram) and aicodix modem are designed for narrow voice channels | Not suitable. Do not rely on any of these in an emergency |
 | Swap messages and small pictures between two devices | Cyrinx | First. Measured between two still phones in a garage |
 
 For sound that people should not hear, for a web page, or for a small chip, use ggwave. Cyrinx has no
-version for browsers or small chips, and its only near-inaudible mode is an old, slow one.
+version for browsers or small chips, and its messaging is audible.
 
 ## Choose where to start
 

@@ -1,8 +1,10 @@
 # Cyrinx and other open source packages
 
+## In plain English
+
 Several free packages already send data by sound. This page says which one we would reach for in each of six
 uses, and where Cyrinx is the wrong choice. It was written by the Cyrinx project, so check the reasons, not only
-the ranks.
+the ranks. Signal terms and the numbered Cyrinx profiles are in the [glossary](GLOSSARY.md).
 
 ## How to read the evidence
 
@@ -22,29 +24,36 @@ between two still phones in a garage.
   software.
 - **A few bytes to anyone in earshot, on phones, in browsers or on small chips:** use ggwave. It runs in far
   more places and has examples for most of them.
-- **A walkie-talkie or another narrow voice channel:** use Rattlegram or aicodix modem. Cyrinx does not fit there.
-- **Sound that people should not hear:** not Cyrinx, whose only near-inaudible mode is [an old, slow
-  one](LEGACY_TRANSPORT.md). ggwave, Quiet and SoniTalk have near-inaudible modes, and one of
-  ggwave's was read at up to 20 m
+- **A walkie-talkie or another narrow voice channel:** look at Rattlegram or aicodix modem, which are designed for it.
+  We tested no radio or telephone. Cyrinx does not fit there.
+- **Sound that people should not hear:** not Cyrinx. Its messaging is audible. It has only [an old, slow
+  near-inaudible interface](LEGACY_TRANSPORT.md) and [a one-way experiment](ULTRASONIC_BAND.md) that apps cannot use.
+  ggwave, Quiet and SoniTalk offer near-inaudible modes, and ggwave's was read at up to 20 m
   [by independent testers](#what-independent-testers-found).
 
 ## Ranked by use
 
 Each rank is our judgment from the evidence beside it. "Rooms" are the 24 simulated ones
-[described below](#the-same-test-for-every-package).
+[described below](#the-same-test-for-every-package). "MP3 at 64" means a recording compressed to 64 kbit/s; it is not
+the speed of the data. "The speech setting" is Opus at 16 kbit/s, which is heavy compression. "Sound" is how long one
+burst lasts, without any connecting or confirming.
 
 ### 1. Put a label inside a recording
 
 A phone plays a short burst, and every recorder in the room keeps the scene, date or place inside its own file.
 
+If you cannot choose how the recording is compressed:
+
 | Rank | Package | Why |
 |---|---|---|
-| 1 | ggwave | The sturdiest when you cannot choose how the recording is compressed. *Simulated:* 16 bytes were read in 24 of 24 rooms after MP3 at 64 kbit/s, and in 19 after a 16 kbit/s speech setting |
-| 2 | Cyrinx | Much shorter: 140 bytes in 1.15 s, where ggwave needs 9.26 s. *Simulated:* 24 of 24 after MP3 at 64, but **0 of 24** after the speech setting. There is no ready-made labelling tool yet |
-| 3 | aicodix modem | 128 bytes in 1.09 s. *Simulated:* 22 of 24 after MP3 at 64, and 11 after the speech setting |
+| 1 | ggwave | The sturdiest. *Simulated:* 140 bytes, 9.26 s of sound, read in 24 of 24 rooms after MP3 at 64 and in 20 after the speech setting |
+| 2 | aicodix modem | *Simulated:* 128 bytes, 1.09 s, 22 of 24 after MP3 at 64 and 11 after the speech setting |
+| 3 | Cyrinx | *Simulated:* 140 bytes, 1.15 s, 24 of 24 after MP3 at 64, but **0 of 24** after the speech setting |
 
-If you control the recorder and keep 64 kbit/s or better, Cyrinx comes first on speed. Nobody has tried any of them
-under speech or music, or with a real recorder.
+If the recording is kept at 64 kbit/s or better, all three are candidates, and Cyrinx and aicodix need far less sound.
+For a 16-byte label Cyrinx took 0.64 s and ggwave 1.83 s, both read in 24 of 24 rooms after MP3 at 64.
+
+Cyrinx has no ready-made labelling tool. Nobody has tried any of them under speech or music, or with a real recorder.
 
 ### 2. Label the channels of a mixing desk
 
@@ -52,11 +61,11 @@ A phone plays a different code into each microphone, and the desk names its chan
 
 | Rank | Package | Why |
 |---|---|---|
-| 1 | ggwave | A few bytes are enough, and it is ready to use. *Simulated:* 16 bytes in 1.83 s, read in 24 of 24 rooms |
-| 2 | Cyrinx | *Simulated:* 16 bytes in 0.64 s, also 24 of 24. Faster, but there is more to build |
+| 1, shared | ggwave | *Simulated:* 16 bytes in 1.83 s, read in 24 of 24 rooms. Its page lists examples for phones, browsers and small chips to start from |
+| 1, shared | Cyrinx | *Simulated:* 16 bytes in 0.64 s, also 24 of 24. Quicker for each microphone, but with less to start from |
 | 3 | aicodix modem | Not tried below 128 bytes, where it was read in 22 of 24 |
 
-No package here has been tried with a mixing desk, or with several microphones hearing the same code.
+Neither has a tool for this. None has been tried with a mixing desk, or with several microphones hearing the same code.
 
 ### 3. Teach networking that a class can hear
 
@@ -64,39 +73,40 @@ Students listen to two devices connect, take turns and confirm, then try to jam 
 
 | Rank | Package | Why |
 |---|---|---|
-| 1 | Cyrinx | Finding a device, taking turns and receipts are built in. *Measured* between two still Android phones in a garage |
+| 1 | Cyrinx | Finding a device, taking turns and receipts are built in. That link was *measured* between two still Android phones in a garage; the lesson itself is only proposed |
 | 2 | Quiet | It *claims* to carry ordinary TCP and UDP, which suits a networking class well. *Simulated:* its packets were often lost once there was a room: 8 of 24 at 16 bytes with its 7 kbps mode, 13 with its slower one |
 | 3 | ggwave | Dependable one-way messages, but your students would have to write the replies and receipts. For an advanced class, that may be the point |
 
 [Chirp](https://github.com/solst-ice/chirp) may be the easiest in a classroom, because it runs in a web page and
 shows the tones. We found no licence in its repository, so it is not ranked as open source, and we have not
-tested it. Several pairs of devices in one room have not been tried with Cyrinx.
+tested it. Nobody has tried a lesson, jamming, replaying, or several pairs in one room with Cyrinx.
 
 ### 4. Keep a synthesizer's settings inside the recording of a performance
 
-A burst before the music holds the whole patch, perhaps several kilobytes. Playing it back restores the sound.
+A burst before the music holds all the settings of a sound, perhaps a few kilobytes. Playing it back restores them.
 
 | Rank | Package | Why |
 |---|---|---|
-| 1 | Cyrinx | *Simulated,* with no room: its desk formats, 768 to 12,032 bytes at a time, were all read after MP3 at 192 kbit/s. In rooms, 2,816 bytes were read in 23 of 24 after MP3 at 128. **At MP3 64 none were** |
+| 1, provisionally | Cyrinx | For settings of up to about 2,800 bytes in a good recording. *Simulated:* 2,816 bytes were read in 23 of 24 rooms after MP3 at 128 kbit/s. Larger pieces did worse: 5,376 bytes in 15, 12,032 bytes in 6. **At MP3 64 none were read** |
 | 2 | aicodix modem | Smaller pieces but sturdier: *simulated,* 1,024 bytes were read in 11 of 24 rooms, and still in 11 after MP3 at 64 |
 | 3 | Quiet | It *claims* 64 kbps by cable, which would suit this. We have not tested that mode |
 
-This is the weakest ranking here. Nobody has tried any of them over a cable or on tape. amodem was also made for
-cables, and *claims* up to 80 kbps.
+This is the weakest ranking here. Nobody has restored a synthesizer this way with any of them, and none was tried over a
+cable or on tape. We did not test the others at MP3 128. amodem was also made for cables, and *claims* up to 80 kbps.
 
-### 5. Send text through an old lift's intercom
+### 5. Send text through an old lift's intercom or a walkie-talkie
 
 A deaf passenger holds a phone to the intercom and swaps texts with the operator.
 
-| Rank | Package | Why |
-|---|---|---|
-| 1 | Rattlegram or aicodix modem | Made for narrow voice channels: 1.6 or 2.4 kHz wide. *Simulated:* aicodix modem's sturdiest size was read in 11 of 24 rooms after the 16 kbit/s speech setting |
-| 2 | ggwave | *Simulated:* 19 of 24 after the same setting. But that setting passes higher tones than an old telephone line does, and the ggwave modes we tried reach above 6 kHz. It has lower ones that we did not try |
-| 3 | minimodem | Its tones come from telephone modems, but it has no error correction or checksum, so it can show garbled text |
-| Not suitable | Cyrinx | **0 of 24** after the speech setting. Its signals are far wider than a voice line |
+**There is no ranking here, because no intercom, telephone or radio was tested. Do not rely on any of these in an
+emergency.** These are candidates, from how they are designed:
 
-No telephone, intercom or radio has been tried. Do not rely on any of these in an emergency.
+| Package | Why it might suit |
+|---|---|
+| Rattlegram and aicodix modem | Made for narrow voice channels, 1.6 and 2.4 kHz wide. We did not run Rattlegram. *Simulated:* aicodix modem's sturdiest size was read in 11 of 24 rooms after the speech setting |
+| ggwave | *Simulated:* 19 of 24 with 16 bytes after the speech setting. But that setting passes higher tones than an old telephone line does, and the ggwave modes that we tried reach above 6 kHz. It has lower ones that we did not try |
+| minimodem | Its tones come from telephone modems, but it has no error correction or checksum, so it can show garbled text |
+| Cyrinx | **Not a candidate.** 0 of 24 after the speech setting. Its signals are far wider than a voice line |
 
 ### 6. Swap messages and small pictures between two devices
 
@@ -104,16 +114,20 @@ This is what Cyrinx is being built for, so we would expect it to come first.
 
 | Rank | Package | Why |
 |---|---|---|
-| 1 | Cyrinx | *Measured* between two still phones in a garage: 18 of 18 messages confirmed, each picture of at most 5,361 bytes in 13 to 18 s. *Simulated:* 5,376 bytes one way were read in 22 of 24 rooms. Not shown with a moving device |
-| 2 | ggwave | Fine for short texts. A picture of 5,000 bytes would take about five minutes at the 16 bytes a second it *claims* |
-| 3 | Quiet | It *claims* 7 kbps, and Android code for connections. *Simulated:* 5,000 bytes were read whole in 3 of 24 rooms, without its resending |
+| 1 | Cyrinx | It is the only one here for which we have evidence. *Measured* between two still phones in a garage: 18 of 18 messages confirmed, each picture of at most 5,361 bytes in 13 to 18 s. *Simulated:* 5,376 bytes one way were read in 22 of 24 rooms. Not shown with a moving device |
+| Not ranked | ggwave | Good for short texts. A picture must be cut into messages of at most 140 bytes, and your app must find and resend the missing ones. At the 16 bytes a second it *claims*, 5,000 bytes are over five minutes of sound |
+| Not ranked | Quiet | It *claims* 7 kbps and has Android code for connections. *Simulated:* 5,000 bytes were read whole in 3 of 24 rooms. Its resending was not tested |
+
+The Cyrinx figures come from the sample chat app. The `SoundMessenger` library for other apps has run only in
+simulation.
 
 ## The same test for every package
 
-**Simulated, no sound played.** The real programs sent one message through each of 24 made-up rooms, with the
-microphone still and 0.23 to 2.8 m away. The numbers are messages read whole, out of 24.
+**Simulated, no sound played.** We ran Cyrinx and five other packages. Each real program sent one message through each
+of 24 made-up rooms, with the microphone still and 0.23 to 2.8 m away. The numbers are messages read whole, out of 24.
+They come from [this record](research/open-source-modems-2026-12-25.md). Rattlegram, Chirp and SoniTalk were not run.
 
-| Package and setting | Bytes | Sound | No compression | MP3 64 | Opus 16, speech |
+| Package and setting | Bytes | Sound | No compression | After MP3 at 64 kbit/s | After Opus at 16 kbit/s, speech |
 |---|---:|---:|---:|---:|---:|
 | Cyrinx, short control sound | 16 | 0.64 s | 24 | 24 | 0 |
 | ggwave, fast | 16 | 1.83 s | 24 | 24 | 19 |
@@ -140,9 +154,10 @@ Read it with these in mind:
 - **The others ran as they come.** Quiet and minimodem can be tuned, and might do better.
 - **The widths differ.** aicodix keeps to 2.4 kHz. Cyrinx's large formats spread over more than 16 kHz, which makes
   5,000 bytes in 4 s far easier.
-- **Differences of one to three rooms mean nothing.**
-- **Wrong messages count too.** minimodem has no checksum, so it hands over garbled text. In a longer test ggwave gave
-  out 3 wrong messages in 1,352 tries. No Cyrinx message came out wrong.
+- **There are too few rooms** to tell packages apart by one to three of them.
+- **Wrong messages are not in the table.** minimodem has no checksum, so it hands over garbled text. In
+  [a separate test](research/audio-compression-2026-12-25.md) ggwave gave out 3 wrong messages in 1,352 tries. No Cyrinx
+  message came out wrong.
 
 [Every setting, version and result](research/open-source-modems-2026-12-25.md) ·
 [more kinds of compression](research/audio-compression-2026-12-25.md)
@@ -152,21 +167,26 @@ Read it with these in mind:
 The best outside evidence is about ggwave. [Putz and others](https://arxiv.org/abs/2602.02249) tested eight ways of
 sending data by sound between phones in 2026, two of them ggwave's. They did not test Cyrinx or the other packages here.
 
-- Its near-inaudible mode worked up to 20 m, and with café, station and market noise playing.
-- Its audible mode worked only up to 1 m in the distance test, and ambient noise made it unusable.
+- Its near-inaudible mode worked up to 20 m, and with café, station and market noise playing (sections 6.3 and 6.5).
+- Its audible mode worked only up to 1 m in the distance test, and ambient noise made it unusable (the same sections).
 
 **That is a warning about our own table.** In our simulated rooms the audible mode was read nearly every time, at up
 to 2.8 m. So real places can be harder than our rooms, for Cyrinx too.
 
-With real sound we have compared Cyrinx only with ggwave and minimodem, in June and July 2026, and only with a phone
-touching the laptop. On a MacBook and an iPhone, Cyrinx 1.0 moved 36.47 kbps and ggwave's fastest mode 0.267, but one
-sent large frames and the other a single 32-byte message. The recordings are not public. minimodem worked at 300 baud
-there and failed at 600 and above. With a Pixel 7a its 1200 baud got 99.8% of the text right, while 600 and 2400
+With real sound we have compared Cyrinx only with ggwave and minimodem, in the summer of 2026.
+
+**With the phone touching the laptop:** on a MacBook and an iPhone, Cyrinx 1.0 moved 36.47 kbps and ggwave's fastest
+mode 0.267, but one sent large frames and the other a single 32-byte message. The recordings are not public.
+minimodem worked at 300 baud there and failed at 600 and above. With a Pixel 7a its 1200 baud got 99.8% of the text right, while 600 and 2400
 still failed. The [Cyrinx 1.0 paper](whitepaper/cyrinx-acoustic-link.pdf) has the details.
+
+**With the phone on the desk beside the laptop, ggwave won.** It worked at 89, 133 and 267 bits a second, and the
+fast Cyrinx formats tried there recovered nothing ([entry 13](NEGATIVE_FINDINGS.md)). Cyrinx's newer desk formats and
+its short control sound were made after that. They have not been tried side by side with ggwave with real sound.
 
 ## The packages
 
-Read from each project's own pages on 2026-12-25.
+Speeds, platforms and licences of the others are as each project's own pages give them, read on 2026-12-25.
 
 | Package | What it is for | Speed it claims | Runs on | Licence |
 |---|---|---|---|---|
@@ -178,8 +198,8 @@ Read from each project's own pages on 2026-12-25.
 | [amodem](https://github.com/romanz/amodem) | A file between two computers, by headset or cable, with a volume adjustment first | 1 to 80 kbps; the fastest needs the best sound, and the page describes a cable | Python command line | MIT |
 | [Chirp by solst-ice](https://github.com/solst-ice/chirp) | Text and small files between two web pages, with optional encryption | 65 to 320 bits a second | Any recent browser | None found in the repository |
 | [SoniTalk](https://github.com/fhstp/SoniTalk) | Short near-inaudible messages that ask the user's permission first | None on its page | Android | LGPL 3 |
-| **Cyrinx** | Messages of bytes to kilobytes, with receipts, between two nearby devices. Research software | See [what is measured](RESULTS.md) | C, Swift for the Mac, Kotlin for Android. The iPhone path has not been tried with real sound. No browser and no small chips | Apache 2.0 |
+| **Cyrinx** | Messages of bytes to kilobytes, with receipts, between two nearby devices. Research software | See [what is measured](RESULTS.md) | C, Swift for the Mac, Kotlin for Android. The new two-way link has not been tried on a real iPhone. No browser and no small chips | Apache 2.0 |
 
 [PairSonic](https://github.com/seemoo-lab/pairsonic) swaps contact details between Android phones using ggwave. It
-is an app, so it is not ranked. Chirp and SoniTalk are listed from their pages only; we have not run them.
+is ggwave in another app, so it is not listed separately. We have not run Rattlegram, Chirp or SoniTalk.
 
