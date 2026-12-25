@@ -59,13 +59,16 @@ anyone can run.
 
 ## What it could be used for, and what to use instead
 
-These are ideas, except the last. Nobody has shown the others working with Cyrinx. The ranks are our judgment. We ran
-Cyrinx and five other packages through the same 24 **simulated** rooms; no sound was played.
+These are ideas, except the last. Nobody has shown the others working with Cyrinx. The ranks are our judgment, from two
+tests of our own: Cyrinx and five other packages in the same 24 **simulated** rooms, and Cyrinx, ggwave and aicodix modem
+in **real sound** between two still phones in one garage. Cyrinx's largest message there, 5,376 bytes in one sound,
+arrived whole in only 14 of 32 tries. The packages met different passages of speech and music there, and the recordings
+were compressed on a computer, not by a phone's own recorder.
 [COMPARISON.md](docs/COMPARISON.md) gives the reasons, the numbers and what the test cannot show.
 
 | Use | First choice | Where Cyrinx stands |
 |---|---|---|
-| Put a scene, date or place inside every recording in a room | [ggwave](https://github.com/ggerganov/ggwave), when you cannot choose the compression | Third then, behind [aicodix modem](https://github.com/aicodix/modem): not readable after a 16 kbit/s speech setting. A good candidate at 64 kbit/s or better, where 140 bytes took 1.15 s of sound and ggwave's took 9.26 |
+| Put a scene, date or place inside every recording in a room | [ggwave](https://github.com/ggerganov/ggwave) when you cannot choose the compression; provisionally Cyrinx for short labels when the recording is kept at 64 kbit/s or better | Third in the first case, behind [aicodix modem](https://github.com/aicodix/modem): not readable after a 16 kbit/s speech setting. In the second, 16 bytes took 0.64 s of sound and ggwave's 1.83, and in one garage it was read more often under speech or music |
 | Send a code through each microphone to label a mixing desk | ggwave or Cyrinx | Shared first. Shorter sounds, but ggwave has more examples to start from |
 | Teach a class networking that it can hear | Cyrinx | Connecting, taking turns and receipts are built in |
 | Keep a synthesizer's settings inside a recording | Cyrinx, provisionally | Up to about 2,800 bytes in a recording kept at 128 kbit/s. Larger ones did worse, and none survived MP3 at 64 |
@@ -83,7 +86,7 @@ version for browsers or small chips, and its messaging is audible.
 | Encode and decode bytes in a Swift app | [Using the library](#using-the-library-swiftpm), then [BATCH_PHY.md](docs/BATCH_PHY.md) |
 | Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
 | Try two devices talking to each other | [LIVE_LINK.md](docs/LIVE_LINK.md) and its silent `--dry-run` |
-| See a sample app | [The chat sample](Apps/Chat/README.md) for Mac, iOS (simulated only) and Android |
+| See a sample app | [The chat sample](Apps/Chat/README.md) for Mac, iOS (tried in Apple's simulator only) and Android |
 | Try the Android chat app without building it | [How to install the test build](Apps/Chat/LIVE.md#running-it). The download needs a GitHub sign-in. The app has a silent demo. To chat by sound, the other device can be a second Android phone with a build of the same age, or a Mac running this repository's chat app. An experiment: the test build itself has only been tried on an emulator without sound |
 | Understand how the signal works | [ACOUSTIC_BULK_PHY.md](docs/ACOUSTIC_BULK_PHY.md) and the [glossary](docs/GLOSSARY.md) |
 | Repeat a measurement | [BENCH.md](docs/BENCH.md) |
@@ -161,7 +164,7 @@ code with Apple's Accelerate library instead.
 | `Sources/CCyrinx` | The C core: codec, streaming, sessions and messages. The one implementation meant to ship |
 | `Sources/Cyrinx` | Swift API and Mac audio |
 | `Sources/CyrinxMessaging` | `SoundMessenger`, the messaging library for apps, in Swift. The Kotlin one is in `Apps/HIL/android/cyrinx-messaging` |
-| `Apps/Chat` | Sample chat apps for Mac, iPhone and Android: texts, contact cards and small pictures. The iPhone app has only a simulated chat. Two Android phones have exchanged all three with real sound; a Mac has not sent or received a picture that way |
+| `Apps/Chat` | Sample chat apps for Mac, iPhone and Android: texts, contact cards and small pictures. The iPhone app has the code for live sound, but it has run only in Apple's simulator, never on an iPhone. Two Android phones have exchanged all three with real sound; a Mac has not sent or received a picture that way |
 | `Apps/HIL` | Test apps for real devices ("hardware in the loop"), and the Android audio library |
 | `Examples` | Command-line programs |
 | `Tests` | Automated tests and their reference data |

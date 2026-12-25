@@ -487,9 +487,9 @@ page](LIVE_LINK.md#bearer-mapping-and-airtime) explains the two sounds and how t
 A `SoundMessenger` message can have up to 32,768 bytes. For more, raise `maxMessageBytes` on both devices, to
 at most 65,536.
 
-The sample chat apps can send small pictures; the iPhone app has only a simulated chat. They shrink each
-picture to one of three sizes and check what arrives before showing it. From a phone the sizes are at most
-5,361, 10,817 or 32,451 bytes, and the largest goes in up to three parts. A Mac's data sounds hold more, so from there
+The sample chat apps can send small pictures; the iPhone one has run only in Apple's simulator, never on an
+iPhone. They shrink each picture to one of three sizes and check what arrives before showing it. From a phone the
+sizes are at most 5,361, 10,817 or 32,451 bytes, and the largest goes in up to three parts. A Mac's data sounds hold more, so from there
 they are at most 10,321, 20,737 or 31,153 bytes, each in one part. A picture
 that fills the smallest size needs one 4-second data sound from a Mac and two from a phone. The
 [picture format](../Apps/Chat/ENVELOPE.md#12-picture-part-body-kind-0x03) and
@@ -504,9 +504,9 @@ again what was lost. Start with [Using the library](../README.md#using-the-libra
 on a desk use [`BatchPHY`](BATCH_PHY.md#desk-profiles) from `main`.
 
 `SoundMessenger` compiles for an iPhone, but `start` throws `notSupportedHere`. Code that plays, records and
-connects on an iPhone is on `main`, below the library, and has never run on one. Connections and receipts were
-tested with generated sound; in the iOS simulator the audio code ran with nobody at the other end. So treat it
-as something to try, not to ship. Even `LiveLinkAudioIO.plan` takes over your app's audio settings and can
+connects on an iPhone is on `main`, below the library, and has never run on one. In Apple's simulator, two
+copies of the chat app connected and confirmed texts through [a silent virtual sound
+device](../Apps/Chat/LIVE.md), with no air in between. So treat it as something to try, not to ship. Even `LiveLinkAudioIO.plan` takes over your app's audio settings and can
 stop other apps' sound: [what it changes and what your app must do](APPLE_AUDIO.md#ios).
 
 ## C, on any other system
