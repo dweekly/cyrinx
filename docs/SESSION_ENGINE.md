@@ -160,7 +160,7 @@ they do not stop spoofing.
 | Slowing our beacons, or ending our attempt to connect, with invented turn messages between two others | The wait between beacons is drawn anew, up to four times as long but not past a third of the peer expiry, unless the ordinary wait is longer; the host may ask again | Finding a peer takes up to four times as long, and an attempt whose target's wire id the sender knows can be ended |
 | Holding off our beacons with constant traffic | At most three consecutive listen-before-talk deferrals | Our beacon may be sent into a busy channel and be lost |
 | Ending our attempt to connect with an invented beacon | Only once two requests have gone unanswered and the peer asked has been silent for two of the longest beacon intervals, whether or not it is still in the peer table | An attempt whose peer is there but out of earshot for that long ends early, and may be followed by one to the invented id |
-| Ending a connection with an invented beacon | Only once the peer has been silent for longer than a turn and two beacon intervals take, and only by an id first heard after that silence began | Someone who can also drown out the peer for that long ends the connection sooner than the link timeout would |
+| Ending a connection with an invented beacon | Only once the peer has been silent for longer than a turn and two beacon intervals take, and only by an id first heard after that silence began, or by the peer's own id | Someone who can also drown out the peer for that long ends the connection sooner than the link timeout would |
 | Faking a peer's capabilities or security offer | None; observations are evidence only, and no connection exists yet | Everything the beacon claims |
 
 ### Beacon wire format
@@ -223,8 +223,9 @@ zero). Connection ids are unique within an epoch.
   (`PEER_UPDATED`), so the host can turn to it. A device that restarts comes
   back under a new wire id, so this is how the other side stops calling the
   old one. A request from another device, addressed to this endpoint, does the
-  same: a device that is itself asking sends no beacons. Unless the host has yet to
-  acknowledge the end, that request is then answered at once; otherwise its next retry
+  same: a device that is itself asking sends no beacons. That request is then
+  answered at once, or, when the host has yet to acknowledge the end, right after it
+  does, if that takes no longer than `turn_latency_ticks`; after that its next retry
   is. The last request must be older than `establish_retry_ticks` and
   than two control messages with their latency. That covers an acceptance sent
   at once by a peer whose control messages are no longer than this endpoint's,
@@ -487,7 +488,7 @@ zero). Connection ids are unique within an epoch.
   longest, 30,000. An initiator must also have reclaimed two turns since the
   last return, and hold the turn: a device heard while the peer may still be
   answering is acted on when that turn is reclaimed. The same commit reports the new peer
-  (`PEER_UPDATED`), so the host can turn to it. This is a rule of thumb, not a
+  (`PEER_UPDATED`; of several the one heard last), so the host can turn to it. This is a rule of thumb, not a
   proof: a peer whose control messages last longer than ours, or one that waits
   for a busy channel, can be silent for longer. Nothing says that it is the
   same device: a stranger that arrives while the peer cannot be heard for that

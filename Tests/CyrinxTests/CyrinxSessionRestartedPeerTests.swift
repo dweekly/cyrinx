@@ -134,6 +134,25 @@ struct CyrinxSessionRestartedPeerTests {
         }
     }
 
+    @Test("After two restarts the host is told of the latest wire id, not of the first new one")
+    func theLatestOfTwoRestartsIsReported() throws {
+        let (pair, heard) = try Self.connected(initiator: true)
+        Self.pass(pair, until: heard + 5000)
+        Self.beacon(pair)  // 0x55
+        Self.pass(pair, until: heard + 10_000)
+        pair.note(pair.engine.receive(makeBeacon(sender: 0x56, nonce: 1, flags: 1)))
+        let cursor = pair.engine.subscribe().0.handle
+        Self.pass(pair, until: heard + 89_000)
+        #expect(pair.connection.state == Self.failed)
+        var reported: [UInt64] = []
+        while case (CYRINX_STATUS_OK, let commit?) = pair.engine.peek(cursor) {
+            reported += commit.changes.filter { $0.kind == CYRINX_SESSION_CHANGE_PEER_UPDATED.rawValue }
+                .map { $0.value & 0xFFFF_FFFF }
+            pair.engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+        }
+        #expect(reported == [0x56])
+    }
+
     @Test("A disconnect under way ends as one, also when a new device was heard")
     func aDisconnectIsStillCarriedOut() throws {
         let (pair, _) = try Self.connected(initiator: true)

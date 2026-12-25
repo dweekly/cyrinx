@@ -310,6 +310,8 @@ struct cyrinx_session_engine {
     uint64_t retired_until[SESSION_RETIRED_ATTEMPTS]; /* the entry is free from this tick */
     uint64_t next_connection_id;                      /* unique within an epoch */
     uint64_t inbound_window_end;                      /* no new inbound association before this tick */
+    session_assoc_t kept_request; /* waits for the last connection's end to be acknowledged; type 0: none */
+    uint64_t kept_at;             /* when it was received */
     uint64_t associations_ignored;
     uint64_t retired_table_full; /* inbound attempts refused for want of room to remember them */
     uint64_t turns_reclaimed;

@@ -153,21 +153,30 @@ struct CyrinxSessionGonePeerTests {
         #expect(pair.connection.state == Self.waiting && pair.connection.peer_wire_id == pair.peerId)
     }
 
-    @Test("With a subscriber the end is reported first, and the next call is answered")
+    @Test("With a subscriber the end is reported first, and the call answered once that is acknowledged")
     func aCallAfterTheEndWasReported() throws {
-        let pair = try Self.calling()
-        let cursor = pair.engine.subscribe().0.handle
-        let call = makeAssociation(request: true, sender: 0x55, target: pair.local, tag: 0x691)
-        pair.engine.now += 24_000
-        pair.hear(call)
-        #expect(pair.connection.state == Self.failed)
-        #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
-        while case (CYRINX_STATUS_OK, let commit?) = pair.engine.peek(cursor) {
-            pair.engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+        // Later than a latency bound (2,000 ticks) after the call, only its next repeat is answered.
+        for (wait, answered) in [(UInt64(0), true), (2000, true), (2001, false)] {
+            let pair = try Self.calling()
+            let cursor = pair.engine.subscribe().0.handle
+            let call = makeAssociation(request: true, sender: 0x55, target: pair.local, tag: 0x691)
+            pair.engine.now += 24_000
+            pair.hear(call)
+            #expect(pair.connection.state == Self.failed)
+            #expect(pair.connection.reason == CYRINX_SESSION_REASON_ASSOCIATION_TIMEOUT.rawValue)
+            pair.engine.now += wait
+            while case (CYRINX_STATUS_OK, let commit?) = pair.engine.peek(cursor) {
+                pair.engine.acknowledge(cursor, epoch: commit.epoch, generation: commit.generation)
+            }
+            #expect(pair.connection.state == Self.failed, "an acknowledgement changes nothing by itself")
+            pair.fire()
+            #expect((pair.connection.state == Self.waiting) == answered, "after \(wait)")
+            if !answered {
+                pair.engine.now += 5000
+                pair.hear(call)
+            }
+            #expect(pair.connection.state == Self.waiting && pair.connection.peer_wire_id == 0x55)
         }
-        pair.engine.now += 5000
-        pair.hear(call)
-        #expect(pair.connection.state == Self.waiting && pair.connection.peer_wire_id == 0x55)
     }
 
     @Test("A request counts as hearing the device even when the peer table admits nobody")

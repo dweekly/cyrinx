@@ -420,6 +420,12 @@ static void judge_timing(cyrinx_session_engine_t *session, const session_assoc_t
  * replacing an abandoned attempt: never a retry of an attempt that ended
  * here, only while accepting inbound, and at most one per retry interval.
  * Counts the request as ignored when it is refused. */
+/* The last connection's end must be acknowledged before a new one: keep this request until then. */
+static void keep_request(cyrinx_session_engine_t *session, const session_assoc_t *request) {
+    session->kept_request = *request;
+    session->kept_at = session->now;
+}
+
 static bool inbound_admitted(cyrinx_session_engine_t *session, const session_assoc_t *request) {
     if (retired(session, request)) {
         session->associations_ignored++; /* a retry of an attempt that already ended here */
@@ -432,7 +438,7 @@ static bool inbound_admitted(cyrinx_session_engine_t *session, const session_ass
         return false;
     }
     if (end_unseen(session)) {
-        session->associations_ignored++; /* the last outcome is unacknowledged: its retry comes later */
+        keep_request(session, request);
         return false;
     }
     if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
@@ -453,7 +459,8 @@ static void answer_instead(cyrinx_session_engine_t *session, const session_assoc
     }
     set_state(session, CYRINX_SESSION_CONNECTION_FAILED, reason);
     if (end_unseen(session)) {
-        session->associations_ignored++; /* opened by a retry once the end is acknowledged */
+        session->inbound_window_end = session->now; /* admitted again when it is answered */
+        keep_request(session, request);
     } else if (retire_slot(session, request->sender) == SESSION_RETIRED_ATTEMPTS) {
         session->retired_table_full++; /* defensive: the configuration check keeps room */
     } else {
@@ -865,14 +872,18 @@ static session_peer_t *turn_to_restarted(cyrinx_session_engine_t *session) {
     if (!watches_restart(&session->conn)) {
         return NULL;
     }
+    session_peer_t *latest = NULL; /* after two restarts the first new wire id is gone too */
     for (uint32_t i = 0; i < CYRINX_SESSION_MAX_PEERS; i++) {
         session_peer_t *other = &session->peers[i];
-        if (other->used && candidate(other) && peer_restarted(session, other)) {
-            end_restarted(session);
-            return other;
+        if (other->used && candidate(other) && peer_restarted(session, other) &&
+            (latest == NULL || other->last_heard > latest->last_heard)) {
+            latest = other;
         }
     }
-    return NULL;
+    if (latest != NULL) {
+        end_restarted(session);
+    }
+    return latest;
 }
 
 bool session_connection_other_heard(cyrinx_session_engine_t *session, const session_peer_t *other) {
@@ -1558,9 +1569,28 @@ void session_connection_tx_done(cyrinx_session_engine_t *session, int32_t status
 
 /* ---------------- Time ---------------- */
 
+/* Whether a kept request can be looked at again. */
+static bool request_due(const cyrinx_session_engine_t *session) {
+    return session->kept_request.type != 0 && !end_unseen(session);
+}
+
+/* Answer a kept request, unless it is so old that its sender may be about to repeat it. */
+static void answer_kept(cyrinx_session_engine_t *session) {
+    session_assoc_t request = session->kept_request;
+    session->kept_request.type = 0;
+    if (session->now <= session_add_ticks(session->kept_at, session->turn_latency_ticks)) {
+        receive_request(session, &request);
+    } else {
+        session->associations_ignored++;
+    }
+}
+
 session_peer_t *session_connection_timer(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     if (!session_connection_live(session)) {
+        if (request_due(session)) {
+            answer_kept(session);
+        }
         return NULL;
     }
     uint64_t now = session->now;
@@ -1623,8 +1653,11 @@ static uint64_t earliest(uint64_t a, uint64_t b) {
 
 uint64_t session_connection_deadline(const cyrinx_session_engine_t *session) {
     const session_connection_t *conn = &session->conn;
-    if (session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING || !session_connection_live(session)) {
+    if (session->lifecycle != CYRINX_SESSION_LIFECYCLE_RUNNING) {
         return 0;
+    }
+    if (!session_connection_live(session)) {
+        return request_due(session) ? session->kept_at : 0;
     }
     bool idle = session->tx_token == 0;
     uint64_t deadline = 0;
