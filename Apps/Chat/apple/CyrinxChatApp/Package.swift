@@ -25,6 +25,17 @@
 // bump is scoped to this package only.
 import PackageDescription
 
+// The tests also run on Linux, which has neither CryptoKit nor ImageIO.
+#if os(Linux)
+    let platformPackages: [Package.Dependency] = [.package(path: "../LinuxStandIns")]
+    let platformProducts: [Target.Dependency] = [.product(name: "CryptoKit", package: "LinuxStandIns")]
+    let otherPlatformsFiles = ["ChatPictureImages.swift"]
+#else
+    let platformPackages: [Package.Dependency] = []
+    let platformProducts: [Target.Dependency] = []
+    let otherPlatformsFiles = ["ChatPictureImages+Linux.swift"]
+#endif
+
 let package = Package(
     name: "CyrinxChatApp",
     platforms: [
@@ -37,14 +48,15 @@ let package = Package(
     ],
     dependencies: [
         .package(path: "../../CyrinxChatKit")
-    ],
+    ] + platformPackages,
     targets: [
         .target(
             name: "CyrinxChatApp",
             dependencies: [
                 .product(name: "CyrinxChatKit", package: "CyrinxChatKit")
-            ],
-            path: "Sources/CyrinxChatApp"
+            ] + platformProducts,
+            path: "Sources/CyrinxChatApp",
+            exclude: otherPlatformsFiles
         ),
         .executableTarget(
             name: "ChatModelTraceGen",

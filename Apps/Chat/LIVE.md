@@ -169,12 +169,13 @@ Tests without sound:
 
 ```console
 swift test --package-path Apps/Chat/apple/CyrinxChatLive
+# two real links through JNI are among these too, with the C code built for your computer:
 cd Apps/Chat/android && ./gradlew :app:testDebugUnitTest
-# two real links through JNI on a phone, no audio:
+# the same two links on a phone, no audio:
 cd Apps/Chat/android && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
 adb -s SERIAL install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s SERIAL install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb -s SERIAL shell am instrument -w -e class com.dweekly.cyrinx.chat.app.LiveChatJoinedLinkInstrumentedTest \
+adb -s SERIAL shell am instrument -w -e class com.dweekly.cyrinx.chat.app.live.LiveChatJoinedLinkTest \
     com.dweekly.cyrinx.chat.app.test/androidx.test.runner.AndroidJUnitRunner
 # the Mac end and a simulated peer in one process, no audio:
 swift run --package-path Apps/Chat/apple/CyrinxChatLive chat-live-peer --dry-run
