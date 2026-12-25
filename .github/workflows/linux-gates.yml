@@ -241,27 +241,27 @@ jobs:
       - name: swift test
         # swift test writes the xunit report only into a directory that already exists.
         run: >-
-          mkdir -p artifacts/ci-logs/chatkit-xunit &&
+          mkdir -p artifacts/ci-logs/chatkit-xunit/{kit,app,live} &&
           scripts/ci/step.sh chatkit-swift-test swift test --package-path Apps/Chat/CyrinxChatKit
           -Xswiftc -strict-concurrency=complete -Xswiftc -warnings-as-errors
-          --xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatkit.xml
+          --xunit-output artifacts/ci-logs/chatkit-xunit/kit/TEST-chatkit.xml
       # The chat's screen logic and its live connection, two real links joined in memory included. Their
       # manifests leave out what needs Apple's frameworks.
       - name: swift test (CyrinxChatApp)
         run: >-
           scripts/ci/step.sh chatapp-swift-test swift test --package-path Apps/Chat/apple/CyrinxChatApp
-          --xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatapp.xml
+          --xunit-output artifacts/ci-logs/chatkit-xunit/app/TEST-chatapp.xml
       - name: swift test (CyrinxChatLive)
         run: >-
           scripts/ci/step.sh chatlive-swift-test swift test --package-path Apps/Chat/apple/CyrinxChatLive
-          --xunit-output artifacts/ci-logs/chatkit-xunit/TEST-chatlive.xml
+          --xunit-output artifacts/ci-logs/chatkit-xunit/live/TEST-chatlive.xml
       # Read outcomes from Swift's own report (an explicit <skipped> element), not from how the
       # console happens to print test names.
       - name: No skipped or missing tests
         run: |
-          ls -l artifacts/ci-logs/chatkit-xunit/
+          ls -lR artifacts/ci-logs/chatkit-xunit/
           scripts/ci/step.sh chatkit-test-results .venv/bin/python scripts/ci/check-test-results.py junit \
-            artifacts/ci-logs/chatkit-xunit
+            artifacts/ci-logs/chatkit-xunit/{kit,app,live}
       - name: Keep logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

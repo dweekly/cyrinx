@@ -71,11 +71,13 @@ class LiveChatAutoPumpTest {
         while (System.nanoTime() < deadline && clients.any { it.connectionState != ChatConnectionState.Connected }) {
             Thread.sleep(100)
         }
+        val states = clients.map { it.connectionState }
         val health = clients.map { it.diagnostics() }
         clients.forEach { it.stop() }
         running.set(false)
         channel.join(5_000)
         scope.cancel()
+        assertEquals(List(2) { ChatConnectionState.Connected }, states)
         for (h in health) {
             assertTrue(h.startRequested)
             assertEquals(2, h.linkLifecycle)

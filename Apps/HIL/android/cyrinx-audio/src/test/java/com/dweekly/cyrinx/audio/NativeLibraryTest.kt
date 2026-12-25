@@ -1,5 +1,6 @@
 package com.dweekly.cyrinx.audio
 
+import java.lang.ref.Reference
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertArrayEquals
@@ -111,12 +112,13 @@ class NativeLibraryTest {
                 assertEquals((1L shl sent.fragmentsTotal) - 1, sent.fragmentMask)
                 for (end in listOf(a, b)) assertEquals((1L..end.events.size).toList(), end.events.map { it.sequence })
 
+                assertEquals(CyrinxStatus.OK, a.link.render(STEP)) // once more than it heard
                 val s = a.link.snapshot()
                 assertEquals(LiveLink.SNAPSHOT_FIELDS.toSet(), s.keys)
                 val expected = mapOf(
                     "lifecycle" to 2L, "connection_state" to 2L, "role" to atA.role.toLong(),
                     "local_wire_id" to atA.localWireId, "peer_wire_id" to atA.peerWireId, "mailbox_count" to 0L,
-                    "tick" to steps * 10, "captured_samples" to steps * STEP, "rendered_samples" to steps * STEP,
+                    "tick" to steps * 10, "captured_samples" to steps * STEP, "rendered_samples" to (steps + 1) * STEP,
                     "events_dropped" to 0L, "receiver_overflows" to 0L, "render_underruns" to 0L, "transfers_started" to 1L,
                 )
                 assertEquals(expected, s.filterKeys { it in expected })
@@ -169,10 +171,10 @@ class NativeLibraryTest {
         assertEquals(14, profile.id)
         assertEquals(48_000, profile.sampleRate)
         assertEquals(profile.blockCount * 256, profile.payloadBytes)
+        val buffer = direct(STEP * 2)
         val tx = NativeTxEngine()
         val rx = NativeRxEngine(profile, channels = 1)
         try {
-            val buffer = direct(STEP * 2)
             tx.bind(buffer, PcmEncoding.PCM16, STEP)
             rx.bind(buffer, PcmEncoding.PCM16, STEP)
             val payload = ByteArray(profile.payloadBytes) { (it * 31).toByte() }
@@ -202,6 +204,7 @@ class NativeLibraryTest {
         } finally {
             tx.destroy()
             rx.destroy()
+            Reference.reachabilityFence(buffer) // the C code knows only its address
         }
     }
 

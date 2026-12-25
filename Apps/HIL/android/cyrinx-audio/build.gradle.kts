@@ -77,7 +77,8 @@ val hostNative = tasks.register<Exec>("hostNative") {
     outputs.dir(build.resolve("lib"))
     environment("PATH", "$sdk/cmake/4.1.2/bin:${System.getenv("PATH")}")
     commandLine(
-        "sh", "-c", "cmake -S \"\$1\" -B \"\$2\" -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=\"\$2/lib\"" +
+        // From nothing each time (seconds): cmake would keep an object newer than a source put back from git.
+        "sh", "-c", "rm -rf \"\$2\" && cmake -S \"\$1\" -B \"\$2\" -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=\"\$2/lib\"" +
             " -DCYRINX_JAVA_HOME=\"\$3\" && cmake --build \"\$2\" --parallel",
         "sh", source, build, System.getProperty("java.home"),
     )

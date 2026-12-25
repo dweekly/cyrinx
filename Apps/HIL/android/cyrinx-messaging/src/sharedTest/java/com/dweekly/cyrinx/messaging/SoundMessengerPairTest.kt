@@ -88,7 +88,8 @@ class SoundMessengerPairTest {
     @Test
     fun aMessageGivenUpWhileAnotherPlaysIsNeverHeard() = joined { a, b, atA, atB ->
         val toB = atA.connections.receive()
-        val (long, short) = ByteArray(3_000) { 7 } to "and this".toByteArray()
+        // Long enough to still play when a busy machine gets to the cancel.
+        val (long, short) = ByteArray(20_000) { 7 } to "and this".toByteArray()
         val first = a.send(long, toB)
         val second = a.send("never mind".toByteArray(), toB)
         a.cancel(second)

@@ -55,7 +55,7 @@ class LiveChatJoinedLinkTest {
         val a = End(LiveLink(LiveLinkPort.chatConfig(1, 15)))
         val b = End(LiveLink(peer))
         fun port(end: End) = LiveLinkPort(end.link) { synchronized(channelLock) { end.attached = false } }
-        val clientA = LiveChatTransportClient(port(a), scope, pumpIntervalMs = null)
+        val clientA = LiveChatTransportClient(port(a), scope, pumpIntervalMs = null, goodbyeTimeoutMs = 50_000)
         val clientB = LiveChatTransportClient(port(b), scope, pumpIntervalMs = null)
         val receivedByA = scope.async { clientA.events.filterIsInstance<ChatEvent.MessageReceived>().map { it.message.body }.toList() }
         val receivedByB = scope.async { clientB.events.filterIsInstance<ChatEvent.MessageReceived>().map { it.message.body }.toList() }
@@ -129,9 +129,10 @@ class LiveChatJoinedLinkTest {
                 clientB.pumpOnce()
                 delay(2) // stop() serves its link in its own time: faster sound would leave it behind
             }
+            stopping.await()
+            clientB.stop()
         }
         assertEquals(ChatConnectionState.Disconnected("remoteClose"), clientB.connectionState)
-        clientB.stop()
         assertEquals(listOf("delivered"), da.outbound.map { it.status })
         assertEquals(listOf("delivered"), db.outbound.map { it.status })
         assertEquals(da.outbound.map { it.envelopeSha256 }, db.inbound.map { it.envelopeSha256 })

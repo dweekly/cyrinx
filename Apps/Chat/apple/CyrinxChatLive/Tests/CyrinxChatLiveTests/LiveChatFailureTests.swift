@@ -6,19 +6,21 @@ import Testing
 /// What the person sees when the link itself fails or refuses, over the scripted link.
 @Suite("Live chat adapter: a link that fails or refuses")
 struct LiveChatFailureTests {
-    @Test("a link that fails is reported once, after the messages it can no longer send, and is then let go")
+    @Test("a link that fails is reported once, its messages fail, and it is then let go")
     func linkFails() async throws {
         let port = ScriptedLinkPort()
         let client = try await connected(port)
         let id = try await client.send(body: "hello")
-        // In the order of the C link: the message, the connection, then the link.
+        // In the order of the C link: the connection, its messages, then the link (4: the transport failed).
         var failed = LinkPortEvent(kind: LinkConstants.eventLifecycle)
         failed.state = LinkConstants.lifecycleFailed
+        failed.reason = 4
         port.events += [
+            Script.connection(LinkConstants.connectionFailed, reason: 6),
             Script.outbound(
                 command: port.sent[0].command, state: LinkConstants.transferTerminal,
                 outcome: LinkConstants.outcomeFailed, reason: 6),
-            Script.connection(LinkConstants.connectionFailed, reason: 6), failed,
+            failed,
         ]
         client.pumpOnce()
         await #expect(throws: ChatSimulatedTransportError.notConnected) { try await client.send(body: "more") }
@@ -29,10 +31,10 @@ struct LiveChatFailureTests {
         #expect(events.count == 4)
         #expect(events.first == .messageStatusChanged(messageIdHex: id, status: .queued))
         #expect(
-            events.dropFirst().first
+            events.dropFirst(2).first
                 == .messageStatusChanged(messageIdHex: id, status: .failed(reason: LinkConstants.reasonName(6))))
         #expect(
-            events.dropFirst(2).first == .connectionChanged(.disconnected(reason: LinkConstants.reasonName(6))))
+            events.dropFirst().first == .connectionChanged(.disconnected(reason: LinkConstants.reasonName(6))))
         #expect(events.last == .clientFailed(reason: LinkConstants.sessionReasonName(failed.reason)))
     }
 
@@ -46,8 +48,10 @@ struct LiveChatFailureTests {
         }
         port.sendOverride = nil
         port.maxMessageBytes = 100
-        await #expect(throws: LiveChatTransportError.self) {
+        await #expect {
             try await client.send(body: String(repeating: "x", count: 100))
+        } throws: {
+            if case .envelopeTooLarge(_, limit: 100)? = $0 as? LiveChatTransportError { true } else { false }
         }
         #expect(port.sent.isEmpty)
         try await client.send(body: "two")

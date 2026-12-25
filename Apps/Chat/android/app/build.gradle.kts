@@ -156,5 +156,6 @@ tasks.withType<Test>().configureEach {
     val library = project(":cyrinx-audio").layout.buildDirectory.dir("host-native/lib")
     dependsOn(":cyrinx-audio:hostNative")
     inputs.dir(library)
+    inputs.dir(rootProject.file("../../../Sources/CCyrinx/include")) // LinkCodesTest reads the headers
     jvmArgs("-Djava.library.path=${library.get().asFile}", "-Xcheck:jni")
 }
