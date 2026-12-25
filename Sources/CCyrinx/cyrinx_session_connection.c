@@ -804,6 +804,28 @@ bool session_connection_receive(cyrinx_session_engine_t *session, const uint8_t 
     return false;
 }
 
+/* Two others are connected. What they say covers questions and answers, so silence proves little then. */
+static bool others_talk(const cyrinx_session_engine_t *session) {
+    return session->now < session->others_until;
+}
+
+/* A target that took our request answers it and sends no more beacons. A beacon that comes well after the
+ * request suggests that it was lost: ask again soon, not after the whole backoff. It is no proof: that beacon
+ * may have waited for a quiet channel, or the target may have refused. Then one of our requests is spent
+ * early. The jitter keeps apart two devices that ask the same target. */
+static void request_was_lost(cyrinx_session_engine_t *session) {
+    session_connection_t *conn = &session->conn;
+    if (conn->state != CYRINX_SESSION_CONNECTION_ESTABLISHING || !conn->requesting || conn->attempts == 0 ||
+        conn->last_request || session->tx_token != 0 || others_talk(session) ||
+        session->now < session_add_ticks(conn->last_request_done,
+                                         session->turn_latency_ticks + session->control_airtime_ticks)) {
+        return;
+    }
+    const uint64_t soon =
+        session_add_ticks(session->now, session_jitter(session, session->establish_retry_ticks / 2u));
+    conn->next_request_at = soon < conn->next_request_at ? soon : conn->next_request_at;
+}
+
 void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id, uint8_t security,
                               uint8_t version_min, uint8_t version_max) {
     if (!session_connection_live(session) || wire_id != session->conn.peer_wire_id) {
@@ -818,6 +840,7 @@ void session_connection_offer(cyrinx_session_engine_t *session, uint32_t wire_id
     } else if (version_min > SESSION_WIRE_VERSION || version_max < SESSION_WIRE_VERSION) {
         set_state(session, CYRINX_SESSION_CONNECTION_FAILED, CYRINX_SESSION_REASON_VERSION_MISMATCH);
     }
+    request_was_lost(session);
 }
 
 /* After a request: time for one control message the target already had on the air, then its acceptance, each
@@ -868,11 +891,6 @@ static bool candidate(const session_peer_t *other) {
  * peer's own, because a device in a connection sends no beacons and so has ended this one. */
 static uint64_t back_at(const session_connection_t *conn, const session_peer_t *other) {
     return other->wire_id == conn->peer_wire_id ? other->last_heard : other->first_heard;
-}
-
-/* Two others are connected. What they say covers questions and answers, so silence proves little then. */
-static bool others_talk(const cyrinx_session_engine_t *session) {
-    return session->now < session->others_until;
 }
 
 /* Notes a device heard since the connected peer was that may be this peer, restarted: a reason to ask whether
