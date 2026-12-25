@@ -35,6 +35,7 @@ ROOMS = {  # size in metres, reverberation time in seconds
     "bare or tiled room": ((4.5, 3.5, 2.6), 0.9)}
 LOUDER = (10.0, 25.0, 35.0)  # dB more noise than in the garage
 HOLDS = {"still": 0.0, "held": rooms.HELD_SPEED}
+DEVICES = "pixel-moto"
 CORES = []
 
 
@@ -78,10 +79,10 @@ def one(job):
     room = replace(room, snr_db=snr, motion=hold, speed=HOLDS[hold])
     number = seed * 1000 + round(100 * distance)
     result, _ = conversation.converse(CORES[0], room, number, texts=2, sizes=(600, 10800), pause=(0.5, 10.0),
-                                      devices="pixel-moto")
+                                      devices=DEVICES)
     return dict(evidence_class=EVIDENCE, place=kind, distance=distance, louder=louder, hold=hold, seed=seed,
-                made_by=made_by, room=room.describe(), direct_to_reverberant_db=rooms.direct_to_reverberant_db(room),
-                **result)
+                devices=DEVICES, made_by=made_by, room=room.describe(),
+                direct_to_reverberant_db=rooms.direct_to_reverberant_db(room), **result)
 
 
 def run(args):
