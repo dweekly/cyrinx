@@ -1,7 +1,7 @@
 # Bulk-PHY golden vectors
 
-These files hold known inputs and the exact or nearly exact outputs that every version of the fast modem (C,
-Swift, Kotlin) must reproduce. The tests compare against them, so that the versions cannot drift apart.
+These files hold known inputs and the outputs that the Python reference modem gives for them. Tests compare the C
+modem with them, exactly or within a small stated difference.
 
 Fresh as of 2026-11-22. The cross-implementation **contract** for the wideband
 bulk PHY (docs/PUBLICATION.md PR 1.1). The Python modem

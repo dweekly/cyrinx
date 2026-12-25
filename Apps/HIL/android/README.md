@@ -11,8 +11,8 @@ Two generations live in this app:
 
 - **The original protocol,** written in Kotlin, slow and up to near-ultrasonic. The buttons and most of the
   commands on this page belong to it, or to the first fast tests at touching distance.
-- **The current C code,** the same as on a Mac. Its commands are in
-  [ANDROID_AUDIO.md](../../../docs/ANDROID_AUDIO.md) (sending and receiving single frames) and
+- **The current C code,** the same as on a Mac. Its commands, in debug builds only, are in
+  [ANDROID_AUDIO.md](../../../docs/ANDROID_AUDIO.md) (sending frames and listening for them) and
   [LIVE_LINK.md](../../../docs/LIVE_LINK.md) (two devices that find each other and exchange messages).
 
 ## What is in it

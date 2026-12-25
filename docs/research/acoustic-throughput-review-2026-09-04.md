@@ -4,8 +4,9 @@
 
 How much faster could Cyrinx go, and what should be tried first? This review from September 2026 answers from
 theory and from recordings that already existed; nothing new was played or measured. Its advice: keep the
-present kind of signal, and work first on a receiver that follows changes in the sound path, uses several
-microphones and corrects errors better. It warns that theoretical limits are not forecasts, and that the best
+present kind of signal as the one to beat, and first collect representative recordings. Then compare receivers
+that follow changes in the sound path and use several microphones, and after that better error correction and
+other kinds of signal. It warns that theoretical limits are not forecasts, and that the best
 results then came from a phone lying next to a laptop's speaker. Terms are in the
 [glossary](../GLOSSARY.md).
 
