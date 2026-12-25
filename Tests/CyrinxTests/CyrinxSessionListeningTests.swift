@@ -65,6 +65,7 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         link.run(until: at + 250) { false }
         let text = link.send(opener, [8], reliable: true)
         noise(link, opener, at: at + 600, 500)
+        noise(link, opener, at: at + 650, 100)  // over sooner: the wait stays
         link.run(until: at + 60_000) { link.settled }
         let first = try #require(link.air.frames.first { $0.start >= at })
         #expect(first.sender == opener && (at + 1_100...at + 1_102).contains(first.start))
@@ -90,6 +91,23 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
         let sent = try #require(link.transfer(opener, kept.handle))
         #expect(sent.outcome == confirmed && sent.rounds == 1 && sent.message_id == id + 1)
         #expect(link.claimed[1 - opener] == [[1], [3]])
+    }
+
+    /// The turn lent does not come back. Sound begins at the very tick at which it is taken back: the
+    /// message waiting for the turn is not planned either.
+    @Test func aTurnTakenBackIntoSoundPlansNothing() throws {
+        let quiet = try quietLink()
+        let (link, opener) = (quiet.link, quiet.opener)
+        link.air.dropFrame = { from, _, _ in from == opener }
+        defer { link.air.dropFrame = { _, _, _ in false } }
+        link.air.run(until: quiet.offer + 1_500)
+        let text = link.send(opener, [5], reliable: true)
+        let due = link.nodes[opener].snapshot().turns_reclaimed
+        // Told of the sound after the latest moment for that, before its timer has run.
+        link.nodes[opener].now += 27_500
+        link.nodes[opener].receive([], airtime: 3_000)
+        #expect(link.nodes[opener].snapshot().turns_reclaimed == due + 1)
+        #expect(link.transfer(opener, text.handle)?.rounds == 0)
     }
 
     /// An outdated callback just as the sound ends: the wake-up stays, with nothing else to bring one about.
