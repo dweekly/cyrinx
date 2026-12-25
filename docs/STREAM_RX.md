@@ -157,7 +157,11 @@ the longest profile, and only when that length is in: until then the receiver
 cannot know that nothing longer was coming. If a readable frame that began
 inside that span has been reported by then, the unreadable one is not reported
 at all. One that began so late in the span that it is still coming in does not
-prevent the report. Events come in the order in which frames are settled, so of
+prevent the report. Nor does an unreadable frame hide what begins inside its
+span: the live link's carrier sensing still counts such a chirp as a sound that
+is coming in, also when a gap in the recording ends the attempt to read it. A
+chirp inside a frame that was read counts only if something in it can be read.
+Events come in the order in which frames are settled, so of
 two that overlap the later one can come first.
 
 A frame that waits for a longer length does not stop the search. It goes on a
@@ -181,10 +185,10 @@ a cleaner copy.
 An echo costs computing too, so the receiver leaves alone what can only be one.
 When every block of a frame is valid, at least as many coded bits arrived as
 there are data bits, so the sender cannot have broken it off before that point
-(profile 17: 0.9 of its 1.4 seconds). A chirp before it, and at most a
-quarter of a second after the frame's own, is not tried. There is one exception:
-a chirp that a microphone heard louder than the frame's own is another
-sender's, whose frame that microphone may hold.
+(profile 17: 0.9 of its 1.4 seconds). With one microphone, a chirp before it, at most a
+quarter of a second after the frame's own and no louder, is not tried. Two
+microphones can tell two senders apart even when the second is quieter on both,
+so there it is.
 
 The caller can mark profiles whose frames are to be decoded again with the
 echo-following receiver (`docs/DESK_PROFILES.md`) when their own leaves blocks

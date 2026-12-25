@@ -345,6 +345,20 @@ extension CyrinxStreamRXShapesTests {
         #expect(frames.map(\.payload) == [first[0].payload, other[0].payload])
     }
 
+    /// Two microphones tell two senders apart also when the second is quieter on both.
+    @Test(arguments: [8_192, 11_999])
+    func aQuieterSenderIsHeardWithTwoMicrophones(_ late: Int) throws {
+        let profiles = try Self.family()
+        let (one, first) = try Self.air(profiles, order: [1], silence: 0)
+        let (two, other) = try Self.air(profiles, order: [0], silence: 0)
+        let a = one + [Float](repeating: 0, count: two.count + late - one.count)
+        let b = [Float](repeating: 0, count: late) + two
+        let frames = try Self.listen(
+            profiles, zip(a, b).map { $0 + 0.8 * $1 }, second: zip(a, b).map { $0 - 0.8 * $1 }
+        ).frames
+        #expect(frames.map(\.payload) == [first[0].payload, other[0].payload])
+    }
+
     /// Two senders at once, each louder on another microphone. The second chirp lies inside the first frame,
     /// which arrives whole, but is louder than the first on one side, so it is no echo.
     @Test(arguments: [0, 2, 3])

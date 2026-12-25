@@ -460,7 +460,8 @@ struct CyrinxLinkTwoProfileListenerTests {
     @Test("A receiver that waits for the other loses no audio")
     func waitingKeepsUp() throws {
         let audio = frame(14, seed: 1) + [Float](repeating: 0, count: 2400) + frame(12, seed: 2)
-        let sizes = [144_000, 144_000, 8000] + [Int](repeating: 144_000, count: 3)
+        // The second push ends after the shorter format's frame would have and before the longer one's.
+        let sizes = [144_000, 54_000] + [Int](repeating: 144_000, count: 3)
         let heard = try listen(rx: 14, second: 12, to: audio, pushes: sizes)
         #expect(heard.bulk == [[11, 11], [42, 42]], "\(heard)")
     }
