@@ -411,7 +411,7 @@ struct cyrinx_link {
 
     /* Channel state. */
     uint64_t busy_until;    /* tick before which nothing starts */
-    uint64_t sensed_chirp;  /* a sound that is probably a control frame begins here ... */
+    uint64_t sensed_chirp;  /* a sound whose start was found begins here ... */
     uint64_t sensed_until;  /* ... and nothing starts before this tick either, until it is read */
     uint64_t capture_now;   /* capture position when this service call read the clock */
     uint64_t last_activity; /* tick of the last frame heard, carrier or own transmission end */
@@ -2271,7 +2271,7 @@ static void sense_carrier(cyrinx_link_t *link) {
         air = samples_to_ticks(CONTROL_REPORT_DELAY); /* still going on: the engine must know */
     }
     if (air > 0) {
-        if (sensed == CARRIER_SHORT && last - first <= CYRINX_STREAM_RX_PEAK_SEARCH_LAGS) {
+        if (last - first <= CYRINX_STREAM_RX_PEAK_SEARCH_LAGS) {
             channel_sensed(link, first, air);
         } else {
             channel_activity(link, air);
