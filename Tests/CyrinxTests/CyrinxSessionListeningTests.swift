@@ -197,8 +197,8 @@ private let confirmed = CYRINX_SESSION_OUTCOME_RECEIPT_CONFIRMED
     @Test("A turn that comes with a receipt is kept a moment for the application's next message")
     func theNextMessageGoesAlong() throws {
         let idle = try afterReceipt(nil)
-        #expect(idle.types.first == [6] && idle.wait == 300)
-        for late: UInt64 in [0, 299] {
+        #expect(idle.types.first == [6] && idle.wait == 401)
+        for late: UInt64 in [0, 400] {
             let next = try afterReceipt([2], late: late)
             #expect(next.types.first == [11, 6] && next.wait == late, "\(late) ticks after the receipt")
         }

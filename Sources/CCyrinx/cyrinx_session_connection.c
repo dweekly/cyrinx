@@ -625,13 +625,15 @@ static uint64_t first_moment(const cyrinx_session_engine_t *session) {
 /* A frame was read. If it completed a message, the turn is ours now and the receipt went back at once, what
  * the application says in answer, such as that a picture is good, would need a turn of its own, about 2 s
  * later. So wait for it a little: a phone took up to 0.11 s to check and unpack a picture, and with the live
- * link's guard this is 0.2 s. It ends as soon as a message is waiting. An application that did not answer
- * twice in a row is not waited for again until it sends something. */
+ * link's guard this is 0.2 s. The same when the frame brought the outcome of a message of ours: the next one
+ * may follow, such as a picture after a greeting. It ends as soon as a message is waiting. An application
+ * that did not answer twice in a row is not waited for again until it sends something. */
 #define REPLIES_MISSED_MAX 2u
 void session_connection_await_reply(cyrinx_session_engine_t *session) {
     session_connection_t *conn = &session->conn;
     if (conn->turn == CYRINX_SESSION_TURN_LOCAL && !conn->spoke_up &&
-        (session->association_flags & CYRINX_SESSION_BUNDLE) != 0 && session_transfer_delivered(session) &&
+        (session->association_flags & CYRINX_SESSION_BUNDLE) != 0 &&
+        (session_transfer_delivered(session) || session_transfer_judged(session)) &&
         conn->replies_missed < REPLIES_MISSED_MAX && !conn->close_pending) {
         conn->reply_from = session->now;
         conn->reply_until = session_add_ticks(session->now, 1u);
