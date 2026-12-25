@@ -93,7 +93,7 @@ CYRINX_API cyrinx_abi_status_t cyrinx_diag_record_session_step(cyrinx_diag_recor
  * recorded beside them. */
 #define CYRINX_DIAG_MAX_SESSION_CHANGES 16u
 
-/* One session commit (event envelope, session ABI version 2), with the
+/* One session commit (event envelope, session ABI version 3), with the
  * identities that travel in beacons removed: each change keeps its kind,
  * state, reason and handle; a lifecycle change is kept whole; a peer
  * found or updated change keeps its detail and the update bits of its value

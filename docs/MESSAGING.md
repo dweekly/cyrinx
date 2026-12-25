@@ -125,7 +125,7 @@ accepts is ignored, not refused, and can end as `unconfirmed`.
 ### Stopping
 
 `stop()` first tries to say goodbye, and to deliver a confirmation that the other device may still be waiting
-for. Neither is certain to be heard. It needs a turn to speak, so it can take a while: at most 30 seconds of
+for. Neither is certain to be heard. It may have to wait for its turn, so it can take a while: at most 30 seconds of
 sound unless you choose another limit, and then up to 10 more for the last sound to play out. With a limit of
 0 it skips the goodbye, and the other device can take up to two and a half minutes to notice.
 

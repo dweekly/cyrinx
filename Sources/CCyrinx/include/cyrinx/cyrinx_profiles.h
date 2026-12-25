@@ -166,12 +166,16 @@ typedef enum {
      * released pilot timing fit and no clock-offset correction. */
     CYRINX_RECEIVER_RELEASED_V1 = 0,
     /* Estimate the sample-clock offset between the two devices from the
-     * frame's two training symbols (two passes, searching +/-150 ppm), resample
+     * frame's two training symbols (two passes, searching +/-150 ppm; where
+     * that does not settle, as with a moving device, a wider search of six
+     * passes and +/-1000 ppm is kept if it fits better), resample
      * every channel by it, then run the released automatic two-input selection
      * with a coherent pilot timing fit that searches for the per-symbol slope
      * at which all pilots add in phase. A two-input frame still missing blocks
      * is decoded again from the second input alone, and blocks valid there are
-     * added. */
+     * added when the two decodes started at about the same place and agree on
+     * every block that both read, of which there has to be one unless the first
+     * read none. */
     CYRINX_RECEIVER_CLOCK_CORRECTED_COHERENT_V1 = 1,
     /* Experimental: no profile names it, and its results may change between
      * releases. The clock-corrected receiver first. A frame it leaves
@@ -261,7 +265,7 @@ CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_get_by_id(uint32_t id, cyrinx_p
 
 /* The whole registry: the v2 view in its order, then every profile registered
  * with a receiver other than CYRINX_RECEIVER_RELEASED_V1 (desk profiles 11 to
- * 16, docs/DESK_PROFILES.md). Lookup contracts as for the v2 view. */
+ * 18, docs/DESK_PROFILES.md). Lookup contracts as for the v2 view. */
 CYRINX_API size_t cyrinx_profile_v2_get_count_all(void);
 CYRINX_API cyrinx_abi_status_t cyrinx_profile_v2_get_by_index_all(size_t index,
                                                                   cyrinx_profile_v2_t *out_profile);

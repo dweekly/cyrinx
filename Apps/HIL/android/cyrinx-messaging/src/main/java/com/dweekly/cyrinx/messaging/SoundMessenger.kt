@@ -42,9 +42,9 @@ import kotlinx.coroutines.withContext
  * - People hear it. It plays at the media volume the person has set and never changes or checks that. The two
  *   devices have to hear each other, so if nothing connects, look at the volume first.
  * - It takes time. SIMULATED: a Mac and a phone needed 4 to 13 seconds to connect in most runs, and 35 in the
- *   slowest. Once two phones were connected, 100 bytes arrived in 1 to 2 seconds on average, 250 bytes in 5 to 8
- *   and 5,400 bytes in 10 to 12. The confirmation comes after that. A real room can be slower: show people that
- *   your app is still trying.
+ *   slowest. With real sound, the layer below this typically confirmed 40 bytes about 3 seconds after sending,
+ *   700 bytes after 4 to 5 and 5,000 bytes after about 12, when nothing else was being sent, between two phones
+ *   lying still in one garage. Another room can be slower: show people that your app is still trying.
  * - It connects by itself to a device in earshot that runs a compatible Cyrinx, one at a time. That may be a
  *   stranger's, or run a different app. Begin your messages with a mark of your own, and ignore those without it.
  * - It needs Android 9. Ask the person for `RECORD_AUDIO` before [start]; the library adds it to your
@@ -74,7 +74,7 @@ public class SoundMessenger internal constructor(
 
     /** What you can choose. The defaults suit a first try. */
     public data class Configuration(
-        /** What this device is. It decides the kind of sound sent; every device listens for both kinds. */
+        /** What this device is. It decides which kind of sound carries long messages; every device listens for both. */
         val device: Device = Device.PHONE,
         /**
          * The largest message to send or accept, from 1 to 65,536 bytes; 32,768 unless you change it. A
@@ -383,8 +383,9 @@ public class SoundMessenger internal constructor(
      * has ended, the message is not sent, even when another device has taken its place.
      *
      * Messages go out one at a time, in the order you queued them, so a short one waits for a long one before
-     * it. At most 4 can be on their way. Up to 238 bytes travel in one short sound; anything longer needs sounds
-     * of about 4 seconds.
+     * it. At most 4 can be on their way. Up to 238 bytes travel in one sound of about a second. A longer message
+     * is announced first. Up to 744 bytes then normally take one sound of 1.4 seconds, and up to 1,488 can take
+     * two. Anything longer, and sometimes a repeat, needs sounds of about 4 seconds.
      *
      * What became of it arrives as one [Event.Sent] with the same [id]. That usually takes seconds, but it can
      * take minutes when the other device has gone. It can also come before this returns, so make the [SendId]
@@ -420,8 +421,8 @@ public class SoundMessenger internal constructor(
      * never started. If the calling coroutine is cancelled, the stopping goes on without it.
      *
      * While connected, it first tries to tell the other device, and to deliver a receipt this device still owes.
-     * That needs a turn to speak and so can take a while: at most [goodbyeWithinSeconds] of sound, up to 600, and
-     * then up to 10 seconds more for the last sound to play out. With 0 the goodbye is skipped, and the other
+     * It may have to wait for its turn, so that can take a while: at most [goodbyeWithinSeconds] of sound,
+     * up to 600, and then up to 10 seconds more for the last sound to play out. With 0 the goodbye is skipped, and the other
      * device can take up to two and a half minutes to notice. Messages of your own that are not finished are given
      * up, and each still gets its [Event.Sent].
      */
