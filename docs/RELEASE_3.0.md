@@ -13,9 +13,9 @@ confirmed each one.
 
 It is a **developer preview**, for people who want to try it or build on it. It is not ready for a product:
 
-- With real sound, it has been tried between two Android phones in one garage, with test builds of the chat app
-  and of the parts below the app library. **The app library itself, `SoundMessenger`, has run only in
-  simulation.**
+- With real sound, it has been tried between two Android phones in one garage: the app library
+  `SoundMessenger` in 14 runs, the chat app in 14, and the parts below them. On a Mac the library has run in
+  simulation only.
 - **On an iPhone and in a second room it is not yet tested.**
 - People hear it, anyone nearby can receive it, and nothing proves who sent it.
 - Its interfaces and its sounds can still change.
@@ -41,7 +41,7 @@ It is a **developer preview**, for people who want to try it or build on it. It 
 
 | On | What has been tried with real sound |
 |---|---|
-| Android 9 or newer | The live link and the chat app, on a Pixel 7a and a Moto G. You build the libraries from this repository; there is no package to download |
+| Android 9 or newer | `SoundMessenger`, the live link and the chat app, on a Pixel 7a and a Moto G. You build the libraries from this repository; there is no package to download |
 | Mac, macOS 13 or newer | The live link with a phone, on 2026-12-02, with an older and slower control sound. No Mac has exchanged messages using the present one. Two Macs together: simulated only |
 | iPhone, iOS 17 or newer | **Not yet tested.** The code for playing, recording and messages is there and has never run on an iPhone. `SoundMessenger` refuses to start there |
 
@@ -90,10 +90,26 @@ for, and it is far slower than the sound itself.
 
 ### Measured with real sound
 
-Two phones, a Pixel 7a and a Moto G, lay still in one garage at full volume on 2026-12-25
+**The app library.** On 2026-12-25 an app built from the [guide](ADD_TO_YOUR_APP.md) ran on a Pixel 7a and a Moto G
+that lay in one garage, at full volume. The distance and the noise were not recorded. All 14 runs were good: every
+message arrived once, unchanged, and was confirmed ([every run](research/message-library-garage-2026-12-25.md)).
+
+| Lowest to highest, in seconds | From the Pixel | From the Moto |
+|---|---:|---:|
+| Swapping two cards, from the second tap until both were confirmed, 6 runs | 8.1 to 16.7 for the pair | |
+| 40 bytes, 3 runs each | 2.6 to 3.0 | 2.9 to 3.0 |
+| 700 bytes, 3 runs each | 4.0 to 4.9 | 4.8 to 4.9 |
+| 5,000 bytes, 3 runs each | 13.1 to 26.9 | 7.9 to 8.0 |
+| 20,000 bytes, 1 run each | 47.3 | 11.7 |
+
+The two slowest messages of 5,000 bytes came when the Moto had connected first. The cause is being looked into.
+Fourteen runs in one place can't show a failure that happens once in twenty.
+
+**The parts below it**, with more messages. The same two phones lay still in a garage at full volume that day
 ([study](research/garage-quick-turns-2026-12-25.md)). A test program ran the live link, not `SoundMessenger`, and
 both phones were set by hand to listen for one format. There were two development builds. The later one lets the
-second phone send longer messages at once. Neither is the release build. Nothing else was being sent:
+second phone send longer messages at once. Neither is the release build, and neither had the denser phone sound
+described below. Nothing else was being sent:
 
 | Median (range), in seconds | The phone that opened the connection | The other phone |
 |---|---:|---:|
@@ -133,9 +149,16 @@ These come from computer models of rooms. They show where to look, not what a re
   ([study](research/simulated-conversations-2026-12-24.md)): all short texts were confirmed, in about 3 s. A
   photo of 10,800 bytes got across in 27 of 40 conversations with one phone held and 20 of 40 with both, against
   40 of 40 with both still. Most of the others had already stopped at a message of 600 or 2,000 bytes.
+- **The same trouble, after a later change** that follows moving echoes when a long sound arrives damaged
+  ([#380](https://github.com/dweekly/cyrinx/pull/380)): in 24 other simulated rooms, with both phones held or one
+  carried at 3 cm/s, 48 of 48 photos of 10,800 bytes were confirmed, against 38 of 48 without it. The slowest took 41 s.
 - **A phone moved at 10 cm/s:** 7 of 40 pairs never finished their first exchange of texts (same study).
 - **Longer messages**, in a direct connection with no noise, echo or loss: once connected, 10,000 bytes take about
-  7 s from a Mac and 21 s from a phone ([times](ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
+  7.4 s from a Mac and 7.9 s from a phone ([times](ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
+- **A denser sound for long messages from a phone** ([#370](https://github.com/dweekly/cyrinx/pull/370)) is why the
+  phone's time fell from 20.8 s. A phone uses it only while it hears the other device clearly. In 20 simulated rooms
+  with echoes and still phones, 10,800 bytes were confirmed sooner in 27 of 40 tries and later in 6. The
+  `SoundMessenger` runs above had it, but which sounds the phones chose was not recorded.
 - **Recovery after lost sounds, broken audio or a restarted app** has been worked on and tested in simulation only.
 
 ### The 65.9 kbps of 2.0
@@ -147,8 +170,8 @@ laptop, with 98.5% of the blocks recovered, which missed the reliability target 
 ## What does not work, or is not known
 
 - **iPhone:** not yet tested. **A second room:** not yet tested. Two rooms would still not predict a third.
-- **Moving devices** have not been tried with real sound on purpose. The simulations above say to expect
-  trouble with anything longer than a short text.
+- **Moving devices** have not been tried with real sound on purpose. The latest simulations are much better than the
+  first, but only a real trial can tell.
 - **Quiet volume:** at about half volume a Mac and the Pixel completed only 1 of 5 starts in time on 2026-12-02. On
   2026-12-24 two phones, with an earlier build of the short control sound chosen by hand, managed 6 of 6 at about
   half volume, still loud against the background. The library never checks or changes the volume.
@@ -188,7 +211,7 @@ first attempt; only *X* comes from the result. The numbers above describe earlie
 | A Mac exchanging messages with a phone, with the present sounds | OPEN. The bench Mac needs a permission that someone must grant at its screen |
 | iPhone: cold starts with a Mac and with an Android phone, both ways | OPEN. Not yet tested. Needs someone at the bench, from January 4, 2027 |
 | Cold starts in a second room | OPEN. Not yet tested. Needs someone to carry the devices, from January 4, 2027 |
-| `SoundMessenger` itself with real sound | OPEN |
+| `SoundMessenger` itself with real sound | DONE between two phones, with a development build. A Mac or an iPhone: OPEN |
 | Cold starts of the release build on the first bench | OPEN |
 | Version number, tag and files to publish | OPEN. David's decision |
 
