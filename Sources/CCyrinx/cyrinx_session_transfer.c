@@ -455,14 +455,18 @@ static uint32_t frame_blocks(const cyrinx_session_engine_t *session, const trans
     return session->msg.sturdy ? session->sturdy_blocks : transfer->blocks_per_frame;
 }
 
-/* A new message goes in sturdy frames from the start while the host's own ones are out of favour, if the
- * rounds suffice for it with one to spare. */
+/* A new message goes in sturdy frames from the start if the host prefers that or its own ones broke lately,
+ * provided the rounds suffice for it with one to spare. */
 static void choose_frames(cyrinx_session_engine_t *session, const transfer_t *transfer) {
-    if (session->conn.own_skip == 0 || !sends_sturdy(session, transfer) ||
-        transfer->segments <= session->sturdy_blocks) {
+    if (!sends_sturdy(session, transfer) || transfer->segments <= session->sturdy_blocks) {
         return;
     }
-    session->conn.own_skip--;
+    if (!session->prefer_sturdy) {
+        if (session->conn.own_skip == 0) {
+            return;
+        }
+        session->conn.own_skip--;
+    }
     session->msg.sturdy = transfer->segments <= (uint64_t)(session->max_rounds - 1u) *
                                                     frames_per_round(session) * session->sturdy_blocks;
 }

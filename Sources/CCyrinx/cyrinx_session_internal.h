@@ -266,6 +266,7 @@ struct cyrinx_session_engine {
     uint32_t short_blocks;
     uint32_t sturdy_profile_id; /* session_set_sturdy_frame; 0: none */
     uint32_t sturdy_blocks;
+    bool prefer_sturdy; /* session_prefer_sturdy */
 
     uint64_t random_state;
 
@@ -517,6 +518,9 @@ bool session_peer_reads_short(const cyrinx_session_engine_t *session);
  * which it can also send. A peer that reads short frames reads these too. What fits in one goes in one, and
  * so does the rest of a message once its own frames bring less than that. Block size as for short frames. */
 void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile_id, uint32_t blocks);
+/* Whether a message begun from now on goes in sturdy frames from the start: the host does not expect its own
+ * ones to arrive. */
+void session_prefer_sturdy(cyrinx_session_engine_t *session, bool prefer);
 /* An outcome of a message of ours arrived at this tick, and nothing is owed to the peer. */
 bool session_transfer_settled(const cyrinx_session_engine_t *session);
 /* The application has a message under way. */

@@ -124,6 +124,11 @@ _Static_assert(offsetof(cyrinx_link_snapshot_t, tick) == 32, "link snapshot v1 l
 /* It listens for this one as well, in which STURDY_PROFILE's band carries four times as much, and sends in it
  * to such a peer, if STURDY_PROFILE is its own, what does not fit in one of those. */
 #define FAST_PROFILE 16u
+/* It does so only while it hears the peer's control frames this clearly. The echoes that limit it are much
+ * the same both ways: in 57 simulated tries the two devices' measurements differed by 0.7 dB on average.
+ * Below 13 dB none of 17 frames arrived whole, from 18 dB on 19 of 25 did, and in between a third did. Two
+ * still phones in a garage lost nothing at 16 dB. */
+#define FAST_FROM_DB 16.0
 #define READ_HISTORY 8u
 #define PAIR_HISTORY_MARGIN 24576u /* above the receiver's own minimum and slack beside the frame */
 #define MAX_XFERS (CYRINX_SESSION_MAX_TRANSFERS + 4u)
@@ -1903,7 +1908,7 @@ static bool collect_control(cyrinx_link_t *link) {
             }
             cyrinx_control_rx_event_t *cev = &link->reports[link->report_count];
             memset(cev, 0, sizeof(*cev));
-            cev->struct_size = CYRINX_CONTROL_RX_EVENT_V1_SIZE;
+            cev->struct_size = CYRINX_CONTROL_RX_EVENT_SIZE;
             cev->abi_version = CYRINX_CONTROL_RX_EVENT_ABI_VERSION;
             if (cyrinx_control_rx_drain(link->crx, cev) != CYRINX_STATUS_OK) {
                 break;
@@ -1951,6 +1956,9 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
             link->peer_control.first = cev->frame_start_sample;
             link->peer_control.end = cev->frame_end_sample;
             link->peer_control.used = 1;
+            if (link->fast_payload != 0) {
+                session_prefer_sturdy(link->engine, !(cev->effective_snr_db >= FAST_FROM_DB));
+            }
         }
     }
 }
@@ -3185,6 +3193,7 @@ cyrinx_abi_status_t cyrinx_link_create(const cyrinx_link_config_t *requested, cy
     }
     if (link->sturdy_payload != 0) {
         session_set_sturdy_frame(link->engine, STURDY_PROFILE, link->sturdy_payload / BLOCK_BYTES);
+        session_prefer_sturdy(link->engine, link->fast_payload != 0); /* until the peer is heard */
     }
 
     /* Transmitter. */

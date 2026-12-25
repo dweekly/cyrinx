@@ -1742,6 +1742,10 @@ void session_set_sturdy_frame(cyrinx_session_engine_t *session, uint32_t profile
     session->sturdy_blocks = blocks;
 }
 
+void session_prefer_sturdy(cyrinx_session_engine_t *session, bool prefer) {
+    session->prefer_sturdy = prefer;
+}
+
 cyrinx_abi_status_t cyrinx_session_snapshot(const cyrinx_session_engine_t *session,
                                             cyrinx_session_snapshot_t *out_snapshot) {
     if (session == NULL || !snapshot_output_ok(out_snapshot)) {
