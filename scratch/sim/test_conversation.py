@@ -130,3 +130,27 @@ def test_rows_of_other_settings_are_not_continued(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.argv", command)
     with pytest.raises(SystemExit, match="other code or settings"):
         conversation.main()
+
+
+def test_sudden_sounds_come_as_often_and_as_loud_as_asked():
+    quiet = replace(room_for(4), snr_db=80.0)
+    reference = np.random.default_rng(1).normal(size=SR)
+    air = conversation.Air(quiet, reference, 400, knocks=5.0)
+    starts = [at for at, _ in air.knocks]
+    assert 55 <= len(starts) <= 105 and starts == sorted(starts)
+    far = conversation.Path(replace(quiet, motion="still")).heard(reference, 0, len(reference))
+    loud = np.sqrt(rooms.band_power(far[2000:]))
+    tops = [20 * np.log10(np.sqrt(rooms.band_power(sounds[0][:len(sounds[0]) // 10, 0])) / loud)
+            for _, sounds in air.knocks]
+    # the start of each, from 0 to 20 dB above a data frame, 3 dB either way, and already dying away
+    assert -6 < min(tops) < 5 and 15 < max(tops) < 24
+    at, sounds = air.knocks[0]
+    heard = np.concatenate([_advance(air)[0] for _ in range((at + len(sounds[0])) // CHUNK + 1)])
+    assert np.std(heard[:at]) < 1e-3 * np.std(heard[at:at + 480])
+
+
+def test_a_conversation_gets_past_sudden_sounds():
+    room = replace(room_for(4), noise="white", snr_db=30.0, blocked_db=0.0)
+    calm, loud = (conversation.converse(core(), room, 4, texts=6, sizes=(), knocks=k)[0] for k in (0.0, 4.0))
+    assert all(m["confirmed"] for m in loud["messages"]) and loud["wrong"] == 0
+    assert loud["ended"] > calm["ended"]

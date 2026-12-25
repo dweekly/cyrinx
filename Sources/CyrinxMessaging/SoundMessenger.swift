@@ -24,9 +24,10 @@ import Foundation
 /// - People hear it. It plays at the volume the person has set and never changes or checks that. The two
 ///   devices have to hear each other, so if nothing connects, look at the volume first.
 /// - It takes time. SIMULATED: a Mac and a phone needed 4 to 13 seconds to connect in most runs, and 35 in
-///   the slowest. Once two phones were connected, 100 bytes arrived in 1 to 2 seconds on average, 250 bytes
-///   in 5 to 8 and 5,400 bytes in 10 to 12. The confirmation comes after that. A real room can be slower:
-///   show people that your app is still trying.
+///   the slowest. With real sound, the layer below this typically confirmed 40 bytes about 3 seconds
+///   after sending, 700 bytes after 4 to 5 and 5,000 bytes after about 12, when nothing else was being
+///   sent, between two phones lying still in one garage. Another room can be slower: show people that your
+///   app is still trying.
 /// - It connects by itself to a device in earshot that runs a compatible Cyrinx, one at a time. That may be a
 ///   stranger's, or run a different app. Begin your messages with a mark of your own, and ignore those
 ///   without it.
@@ -160,8 +161,9 @@ public actor SoundMessenger {
     /// that connection has ended, the message is not sent, even when another device has taken its place.
     ///
     /// Messages go out one at a time, in the order you queued them, so a short one waits for a long one
-    /// before it. At most 7 can be on their way. Up to 238 bytes travel in one short sound; anything longer
-    /// needs sounds of about 4 seconds.
+    /// before it. At most 7 can be on their way. Up to 238 bytes travel in one sound of about a second. A
+    /// longer message is announced first. Up to 744 bytes then normally take one sound of 1.4 seconds, and up
+    /// to 1,488 can take two. Anything longer, and sometimes a repeat, needs sounds of about 4 seconds.
     ///
     /// What became of it arrives as one `sent` event with the same `id`. That usually takes seconds, but it
     /// can take minutes when the other device has gone. To be sure that you know the number before that
@@ -197,10 +199,10 @@ public actor SoundMessenger {
     /// was never started.
     ///
     /// While connected, it first tries to tell the other device, and to deliver a receipt this device still
-    /// owes. That needs a turn to speak and so can take a while: at most `seconds` of sound, up to 600, and
-    /// then up to 10 seconds more for the last sound to play out. With 0 the goodbye is skipped, and the
-    /// other device can take up to two and a half minutes to notice. Messages of your own that are not
-    /// finished are given up, and each still gets its `sent` event.
+    /// owes. It may have to wait for its turn, so that can take a while: at most `seconds` of sound, up to
+    /// 600, and then up to 10 seconds more for the last sound to play out. With 0 the goodbye is
+    /// skipped, and the other device can take up to two and a half minutes to notice. Messages of
+    /// your own that are not finished are given up, and each still gets its `sent` event.
     public func stop(goodbyeWithin seconds: Double = 30) async {
         switch phase {
         case .stopped: return

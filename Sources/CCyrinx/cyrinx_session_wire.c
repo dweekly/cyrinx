@@ -113,8 +113,9 @@ static bool connection_header(const uint8_t *data, size_t length, uint16_t servi
 
 /* Association request or acceptance, 16 bytes, beacon class:
  *   0  version | type (2 request, 3 accept)
- *   1  bit 7: the sender requires security; bits 0-6: the request's number in
- *      its attempt, 1 to 64, or in an acceptance the number it answers
+ *   1  bit 7: the sender requires security; bit 6: it also reads the short
+ *      bulk frame; bits 0-5: the request's number in its attempt, 1 to 64 (64
+ *      travels as 0), or in an acceptance the number it answers
  *   2  sender's wire id, u32
  *   6  target's wire id, u32 (never the sender's)
  *  10  association id, u24 (never 0): drawn by the requester, repeated by the acceptance
