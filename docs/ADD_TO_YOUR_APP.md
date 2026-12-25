@@ -623,12 +623,17 @@ that evening. They stop at the link's receipt, so they leave out the chat app's 
 | Simulated, in seconds, the same in all 30 runs | Mac to phone | Phone to Mac |
 |---|---|---|
 | A contact card (90 bytes), from connected to confirmed | 3.0 | 3.0 |
-| A long text (300 bytes), the same | 4.8 | 4.8 |
-| 10,000 bytes, such as a small picture, the same | 7.4 | 7.9 |
+| A long text (300 bytes), the same | 3.2 | 3.2 |
+| 10,000 bytes, such as a small picture, the same | 5.8 | 6.3 |
 
 Connecting took a median of 6.4 seconds in those 180 simulated runs, and the longest took 12.7.
 
-In the earlier simulation, 10,000 bytes took 20.8 seconds from a phone. A phone can now send a long message in
+These times are shorter than those of an earlier version that day: 300 bytes took 4.8 seconds then, and 10,000 took
+7.4 from a Mac and 7.9 from a phone. When a message fits in one sound, what announces it and what hands over the turn
+now travel in that same sound, if it has room ([pull request 382](https://github.com/dweekly/cyrinx/pull/382)). The
+app library's measured times above are from before that change.
+
+Before the dense sound, 10,000 bytes took 20.8 seconds from a phone. A phone can now send a long message in
 a denser sound, if the other device can read that and its last few sounds were strong and steady. [In 20
 simulated rooms](LIVE_LINK.md#bearer-mapping-and-airtime) with still phones, 10,800 bytes were confirmed
 sooner in 27 of 40 tries and later in 6. With phones held in the hand there was no clear gain. The real
@@ -644,7 +649,7 @@ slowest 41. That is simulated only: no moving phone has been tried with real sou
 use this.
 
 **Keep short messages short.** A message of up to 238 bytes, counting anything your app adds, travels in one sound
-of 0.8 or 1.2 seconds. A longer one is announced first. A few sentences, up to 744 bytes, then take one
+of 0.8 or 1.2 seconds. A longer one has to be announced, within the same sound when it fits in one and leaves room. A few sentences, up to 744 bytes, then take one
 sound of 1.4 seconds, and up to 1,488 bytes can take two. More than that takes sounds of about 4 seconds, each with up
 to 10,416 bytes from a Mac, and from a phone 2,728, or 11,656 [while it hears the other device
 clearly](LIVE_LINK.md). The last part can go in short ones.
@@ -654,7 +659,7 @@ simulation that helped with a device held in the hand; it has [not been tried on
 devices](SESSION_MESSAGES.md#the-sturdy-data-frame).
 
 **Why is this slower than the headline speed?** The 65.9 kbps benchmark is a phone resting on the laptop, sending
-one way without a pause for replies. The simulated picture above moves at about 10 kbps. The devices take turns, and
+one way without a pause for replies. The simulated picture above moves at about 13 kbps. The devices take turns, and
 the desk formats carry less than the benchmark one, partly because they have long guard times for echoes: by
 calculation, at most about 21 kbps from a Mac, and from a phone about 5 in its usual long sound or 21 in the dense one.
 

@@ -32,7 +32,7 @@ that uses the new.
 The [sample chat app](Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25) also sent a text, a contact card and a
 picture between those phones in each of 14 runs. All 42 were confirmed: ten pictures of about 5 kilobytes in
 13 to 15 seconds each, and two of 21 kilobytes in 43. Whether the phones were moved was not recorded.
-In a simulation without echo or noise, 10,000 bytes take 7.4 seconds from a Mac to a phone and 7.9 the other way, once
+In a simulation without echo or noise, 10,000 bytes take 5.8 seconds from a Mac to a phone and 6.3 the other way, once
 connected.
 [How long a message takes](docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes) has all the figures.
 
