@@ -60,14 +60,15 @@ private func makeBeacon(sender: UInt32, versions: ClosedRange<UInt8>) -> [UInt8]
         pair.hear(request(0x10_0001))
         #expect(pair.connection.id == ended.connection.id, "the outcome is still there to be read")
         #expect(pair.connection.reason == CYRINX_SESSION_REASON_REMOTE_CLOSE.rawValue)
-        #expect(pair.engine.snapshot().associations_ignored == ended.associations_ignored + 1)
+        #expect(pair.engine.snapshot().associations_ignored == ended.associations_ignored, "kept for now")
 
         let seen = pair.engine.snapshot()
         #expect(
             pair.engine.acknowledge(cursor, epoch: seen.epoch, generation: seen.generation).status
                 == CYRINX_STATUS_OK)
         pair.engine.now += 3000
-        pair.hear(request(0x10_0001))  // the caller's retry
+        pair.hear(request(0x10_0001))  // the caller's retry; the kept one is too old by now
+        #expect(pair.engine.snapshot().associations_ignored == ended.associations_ignored + 1)
         #expect(pair.connection.id != 0 && pair.connection.id != ended.connection.id)
         #expect(pair.tag == 0x10_0001)
         #expect(pair.connection.role == CYRINX_SESSION_ROLE_RESPONDER)

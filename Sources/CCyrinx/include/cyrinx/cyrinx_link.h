@@ -120,7 +120,8 @@ extern "C" {
  * control_geometry. Received by a control receiver. Messages still travel in
  * bulk frames, with one exception: at COMPACT a message of up to 238 bytes
  * goes inside one control frame of 0.81 or 1.15 s, in place of an
- * announcement and a bulk frame (docs/SESSION_MESSAGES.md, "Short texts"). */
+ * announcement and a bulk frame (docs/SESSION_MESSAGES.md, "Short texts").
+ * Which profile the bulk frames use: see tx_profile_id. */
 #define CYRINX_LINK_BEARER_MFSK 2u
 
 /* ---------------- Allocator ---------------- */
@@ -147,8 +148,11 @@ typedef struct cyrinx_link_allocator {
 typedef struct cyrinx_link_config {
     uint32_t struct_size;
     uint32_t abi_version;
-    uint32_t bearer;                   /* CYRINX_LINK_BEARER_* */
-    uint32_t tx_profile_id;            /* registered v2 profile this endpoint transmits */
+    uint32_t bearer; /* CYRINX_LINK_BEARER_* */
+    /* The registered v2 profile this endpoint sends data with. With the COMPACT control frame, and if it
+     * listens for profile 14, it also sends some of a message with the shorter 17 or the sturdier 14, to a
+     * peer that says it reads them (docs/SESSION_MESSAGES.md, "The short data frame"). */
+    uint32_t tx_profile_id;
     uint32_t rx_profile_id;            /* registered v2 profile this endpoint receives; a second one can be
                                         * set in second_rx_profile_id */
     uint32_t channel_count;            /* capture channels: 1, or 2 interleaved (primary first) */
@@ -174,7 +178,7 @@ typedef struct cyrinx_link_config {
                                         * the engine's lbt_guard_ticks */
     uint64_t
         responder_holdoff_ticks; /* engine idle_poll_ticks: how often the initiator offers an idle turn */
-    uint32_t self_gate_margin_samples; /* receive gate around own transmissions, each side */
+    uint32_t self_gate_margin_samples; /* around own transmissions, each side: unreadable frames are ours */
     uint32_t lead_in_samples;          /* transmitter silence before a frame from idle */
     uint32_t gap_samples;              /* transmitter silence between back-to-back frames */
     uint32_t tail_samples;             /* transmitter silence after every frame */
@@ -212,7 +216,9 @@ CYRINX_API void cyrinx_link_config_init(cyrinx_link_config_t *config);
 
 #define CYRINX_LINK_ROLE_NONE 0u
 #define CYRINX_LINK_ROLE_INITIATOR 1u /* the engine's initiator: holds the turn first */
-#define CYRINX_LINK_ROLE_RESPONDER 2u /* the engine's responder: transmits inside granted turns */
+/* The engine's responder: transmits inside granted turns, and with the COMPACT control frame also without
+ * one on a quiet channel (docs/SESSION_ENGINE.md, "Speaking up"). */
+#define CYRINX_LINK_ROLE_RESPONDER 2u
 
 #define CYRINX_LINK_DIRECTION_OUTBOUND 1u
 #define CYRINX_LINK_DIRECTION_INBOUND 2u
@@ -320,7 +326,7 @@ typedef struct cyrinx_link_snapshot {
     uint64_t rendered_samples;
     uint64_t frames_received;    /* bulk frames found, each once whatever the number of receive profiles */
     uint64_t control_received;   /* control messages the control receiver delivered */
-    uint64_t self_frames_gated;  /* own frames dropped by the sample-position gate */
+    uint64_t self_frames_gated;  /* own frames dropped: known by their bytes, or place if unreadable */
     uint64_t self_frames_by_id;  /* own frames that passed the gate and were dropped by sender id */
     uint64_t frames_unparsed;    /* frames with no valid header, or of a foreign format */
     uint64_t fragments_damaged;  /* bulk frames with at least one block that failed its CRC */
