@@ -322,12 +322,15 @@ The three slower runs, and the 11.9, began one turn late: the Pixel sent a short
 medium picture came without the wait, because the app's answer happened to be in time. In three of these 22 runs the text also went one turn
 late, 5.2 to 5.3 s instead of 3.0 to 3.2. One goodbye was not heard and one is uncertain.
 
-**Eight more runs with small pictures** (67ee128e, with [PR 404](https://github.com/dweekly/cyrinx/pull/404)): that late start is gone. The
-picture's sound began 0.11 to 0.15 s after sending in all eight, also in the four where the Pixel sent on a connection that the Moto had opened, and every picture was
-confirmed after 6.8 to 6.9 s. All 24 messages were confirmed and all goodbyes heard. The first text was still one turn late in two runs: the
-Moto had begun a short sound at the moment it reported itself connected.
+**24 runs with small pictures, two fixes for sounds that began one turn late.** With
+[PR 404](https://github.com/dweekly/cyrinx/pull/404) (67ee128e, 8 runs) no picture was late, but the first text still was in
+two runs: the Moto had begun a short sound at the moment it reported itself connected. With
+[PR 407](https://github.com/dweekly/cyrinx/pull/407) as well (375093ce, 16 runs, 12 with the Moto sending) no text was late;
+before, 5 of the Moto's 15 were. In all 24 runs the picture was confirmed after 6.7 to 7.1 s, all 72 messages arrived once
+and were confirmed, and every goodbye was heard. In the last 16 a text or contact card was confirmed after 2.9 to 3.1 s.
+The test sends its text the moment the phones are connected; somebody who sends later can still wait for the next turn.
 
-**A rehearsal of the test planned for January, with the same commit:** both apps started fresh, one short text each way, 10
+**A rehearsal of the test planned for January, with 0951e651:** both apps started fresh, one short text each way, 10
 runs with the rule fixed beforehand that 9 must have both texts confirmed within 60 s of the second app's start, and
 none may arrive changed or be reported delivered when it was not. All 10 met it, after 9.7 to 16.2 s (median 12.1).
 
