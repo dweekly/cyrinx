@@ -1718,6 +1718,20 @@ static void measure_own_delay(cyrinx_link_t *link, uint64_t start, const uint8_t
     }
 }
 
+/* Ticks from this service call's clock reading until the capture reaches `end`, rounded up. */
+static uint64_t ticks_until(const cyrinx_link_t *link, uint64_t end) {
+    return end > link->capture_now ? samples_to_ticks(end - link->capture_now - 1u) + 1u : 0u;
+}
+
+/* The airtime to report with a frame that has been read, so that the engine's clock less this is never
+ * before the frame began. Capture that runs beside the worker can complete a frame past the clock this
+ * pass reads by. */
+static uint64_t airtime_heard(const cyrinx_link_t *link, uint64_t start, uint64_t end) {
+    uint64_t air = samples_to_ticks(end - start);
+    uint64_t ahead = ticks_until(link, end);
+    return air > ahead ? air - ahead : 0u;
+}
+
 /* An engine control message. A beacon with our wire id and our nonce is our
  * own echo; the same id with another nonce is a collision the engine must
  * see. Other own messages heard back are recognized by the engine (the
@@ -1817,7 +1831,7 @@ static void handle_frame(cyrinx_link_t *link, uint32_t r, const cyrinx_stream_rx
         link->stats.frames_ignored++; /* began before this run's bearer opened */
         return;
     }
-    uint64_t air = samples_to_ticks(ev->frame_end_sample - ev->frame_start_sample);
+    uint64_t air = airtime_heard(link, ev->frame_start_sample, ev->frame_end_sample);
     uint32_t blocks = ev->blocks_total < link->bulk[r].blocks ? ev->blocks_total : link->bulk[r].blocks;
     uint32_t valid = 0;
     for (uint32_t i = 0; i < blocks; i++) {
@@ -1889,11 +1903,6 @@ static bool collect_control(cyrinx_link_t *link) {
     return true;
 }
 
-/* Ticks from this service call's clock reading until the capture reaches `end`, rounded up. */
-static uint64_t ticks_until(const cyrinx_link_t *link, uint64_t end) {
-    return end > link->capture_now ? samples_to_ticks(end - link->capture_now - 1u) + 1u : 0u;
-}
-
 /* Handle the collected control frames that ended at or before `until`. */
 static void handle_control(cyrinx_link_t *link, uint64_t until) {
     while (link->report_next < link->report_count &&
@@ -1916,7 +1925,7 @@ static void handle_control(cyrinx_link_t *link, uint64_t until) {
         channel_read(link, cev->frame_start_sample, cev->frame_end_sample);
         uint64_t heard = session_peer_heard(link->engine);
         engine_message(link, cev->payload, len,
-                       samples_to_ticks(cev->frame_end_sample - cev->frame_start_sample));
+                       airtime_heard(link, cev->frame_start_sample, cev->frame_end_sample));
         if (session_peer_heard(link->engine) != heard) {
             link->peer_control.first = cev->frame_start_sample;
             link->peer_control.end = cev->frame_end_sample;
