@@ -64,7 +64,8 @@ about half an hour. Use it for a change to the link or the session engine.
 
 `speed_check.py run FOLDER` plays 24 such conversations in about three minutes and fails if messages take
 clearly longer than the times in `speed_check.json`, or get lost. `.github/workflows/message-speed.yml` runs it
-after every merge that changes the C core. When a change is meant to alter the times, store the new ones with
+after merges that change the C core; when several come quickly, only the newest of the waiting ones. A held phone
+may still lose some of its longer messages. When a change is meant to alter the times, store the new ones with
 `speed_check.py store FOLDER` in the same pull request.
 
 Use `compare.py` for a change to the receiver. It uses rooms the studies do not report on; pass `--rooms`

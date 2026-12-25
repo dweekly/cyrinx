@@ -136,7 +136,7 @@ Four other workflows also use GitHub-hosted runners: `batch-replay.yml` replays 
 macOS with both FFT backends when the C core or the replay changes, `chat-c3-28.yml` runs a
 Swift 6.0 compatibility lane and the macOS chat suites when the chat apps change, and after a merge
 that changes the C core `message-speed.yml` plays simulated conversations between two phones and
-fails if messages got slower or were lost.
+fails if messages got clearly slower or were lost (a held phone may still lose some long ones).
 
 `.github/workflows/mac-gates.yml` runs the gates that need macOS on standard `macos-15` runners
 (3 cores, 7 GB), when the sources, tests, examples, scripts or `scratch/` change. At most five

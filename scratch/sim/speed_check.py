@@ -14,9 +14,11 @@ A change to the link shifts when every sound is played, so one room can turn out
 are therefore on the rooms together. Eight runs in which only the pauses differed by up to 0.3 seconds, with the C
 core from before and after #328, all passed: against the times of the first, texts took at most 3% longer on average
 and longer messages 1%. The cold start comes before any pause, so those runs don't show how much it varies. In 400
-draws of 12 from 40 rooms its middle one changed by up to 26%, hence its wide limit.
+draws of 12 from 40 rooms its middle one changed by up to 26%. Even the wide limit is passed by chance in about 3 of
+1,000 draws.
 
-One run plays 276 messages that must arrive, so it notices when one in twenty is lost, not when one in a thousand is.
+One run plays 276 messages that must arrive, so it notices when one in twenty is lost, and mostly misses it when one
+in a thousand is.
 
 After a change that makes messages faster, or slower for a good reason, run it, store the new times and commit
 speed_check.json with the change.
@@ -37,10 +39,10 @@ FIRST, END = 100, 112
 PAUSE = ("0.5", "20")  # seconds before the next message: sometimes both phones speak at once
 TEXTS = 8
 SLOWER = {"cold": 1.35, "text": 1.05, "long": 1.05}  # times the stored time
-# A text counts as at most this many seconds in the average. So a few that were sent twice cannot fail the check,
+# A text counts as at most this many seconds in the average. So a few that had to be repeated cannot fail the check,
 # and many can.
 LONGEST_TEXT = 3.5
-SLOW_TEXT, SLOW_TEXTS = 5.0, 15  # at most 15 of 192 texts over 5 seconds, which is when the first try was lost
+SLOW_TEXT, SLOW_TEXTS = 5.0, 15  # at most 15 of 192 texts over 5 seconds, when a sound or its receipt was lost or late
 FAR_SLOWER, FAR_SLOWER_LONG = 1.5, 2  # at most 2 of the 12 long messages of a size over 1.5 times the stored time
 # A phone held in a hand still loses many long messages. So those are not timed yet, and only this many rooms of 12
 # must get both through.
@@ -75,7 +77,7 @@ def read(folder):
                     sorted((m["kind"], m["size"]) for m in r["messages"]) != expected:
                 raise SystemExit(f"{hold}: room {r['seed']} holds another conversation than this check plays")
     if len({(r["made_by"]["core"], r["made_by"]["code"]) for group in rows.values() for r in group}) != 1:
-        raise SystemExit("these conversations were made by different code")
+        raise SystemExit("these conversations were made by different code, or by --commit and a checkout")
     return rows
 
 
@@ -107,12 +109,13 @@ def delivery(rows):
         confirmed = [m for m in messages if m["confirmed"] is not None]
         lost = sum(m["confirmed"] is None for m in must)
         lines.append(f"{hold}: {len(must) - lost} of {len(must)} messages that must arrive were confirmed")
-        counts = {f"of {len(must)} messages not confirmed in two minutes": lost,
+        counts = {f"of {len(must)} messages not confirmed": lost,
                   "messages confirmed that had not arrived": sum(
                       m["arrived"] is None or not m["pressed"] <= m["arrived"] <= m["confirmed"] for m in confirmed),
                   "messages that the application had to send again": sum(
                       m["tries"] > 1 or bool(m["failures"]) for m in must),
-                  "messages that arrived twice": sum(r["extra"] for r in group),
+                  "more second copies than messages sent again": max(0, sum(r["extra"] for r in group) - sum(
+                      max(0, m["tries"] - 1) for m in messages)),
                   "messages with bytes that nobody sent": sum(r["wrong"] for r in group)}
         reasons += [f"{hold}: {count} {what}" for what, count in counts.items() if count]
     through = sum(all(m["confirmed"] is not None for m in r["messages"] if m["kind"] == "long") for r in rows["held"])
@@ -129,7 +132,7 @@ def judge(rows, stored):
 
     def limit(line, value, most, form=".2f"):
         lines.append(f"{line}: {value:{form}} (at most {most:{form}})")
-        if value > most:
+        if not value <= most:  # also when there was nothing to measure
             reasons.append(lines[-1])
 
     for hold in RUNS:
@@ -179,7 +182,7 @@ def main():
     print("\n".join(["", *lines, ""]))
     if reasons:
         raise SystemExit("Messages got worse (SIMULATED):\n" + "\n".join(reasons))
-    print("Messages are as fast and as sure as the stored times say, if decoding takes no time (SIMULATED).")
+    print("Messages are within the limits of this check, if decoding takes no time (SIMULATED).")
 
 
 if __name__ == "__main__":

@@ -91,7 +91,7 @@ def test_a_held_phone_may_lose_some_long_messages_but_not_most(rows):
     assert reasons(rows)
 
 
-def test_many_texts_that_were_sent_twice_fail(rows):
+def test_many_texts_that_were_late_fail(rows):
     texts = chosen(rows, "still", "text")
     for m in texts[:speed_check.SLOW_TEXTS]:
         m["confirmed"] += 5
@@ -131,3 +131,15 @@ def test_only_a_run_in_which_all_went_well_is_stored(rows, tmp_path, monkeypatch
     chosen(rows, "still", "text")[0]["confirmed"] = None
     with pytest.raises(SystemExit, match="Not stored"):
         speed_check.store(rows)
+
+
+def test_a_second_copy_of_a_message_that_was_sent_again_is_allowed(rows):
+    rows["held"][3]["messages"][-1]["tries"] = 2
+    rows["held"][3]["extra"] = 1
+    assert reasons(rows) == []
+
+
+def test_nothing_to_measure_fails(rows):
+    for r in rows["still"]:
+        r["opener"] = None
+    assert reasons(rows)
