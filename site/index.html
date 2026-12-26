@@ -3,8 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cyrinx — send data through sound</title>
-<meta name="description" content="Cyrinx is an open-source acoustic modem: it sends data between devices using ordinary speakers and microphones. Research software, with published measurements, methods and limits.">
+<title>Cyrinx: send data through sound</title>
+<meta name="description" content="Cyrinx is an open-source modem that sends data between devices as audible sound, using ordinary speakers and microphones. It is research software, and this page says what has been measured and what has not.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f7f5ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15121c" media="(prefers-color-scheme: dark)">
 <link rel="canonical" href="https://cyrinx.org/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
@@ -13,10 +16,10 @@
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://cyrinx.org/">
 <meta property="og:site_name" content="Cyrinx">
-<meta property="og:title" content="Cyrinx — send data through sound">
+<meta property="og:title" content="Cyrinx: send data through sound">
 <meta property="og:description" content="An open-source modem that sends data between devices as audible sound, using the speakers and microphones they already have.">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Cyrinx — send data through sound">
+<meta name="twitter:title" content="Cyrinx: send data through sound">
 <meta name="twitter:description" content="An open-source modem that sends data between devices as audible sound, using the speakers and microphones they already have.">
 
 <script type="application/ld+json">
@@ -68,16 +71,15 @@
     <p class="eyebrow">Open-source data over sound</p>
     <h1>Send data through the air with sound.</h1>
     <p class="lede">
-      Cyrinx lets a laptop and a phone pass data to each other using only the
-      speakers and microphones they already have. The data needs no Wi-Fi,
-      Bluetooth or cable.
-
-      One device plays a burst of sound that carries the data. The other
-      records it, repairs the damage done by the room, and checks every piece.
+      Cyrinx gets data from one device to another by playing it out loud. A
+      laptop and a phone can do it with the speakers and microphones they
+      already have. The data needs no Wi-Fi, Bluetooth or cable.
     </p>
     <p class="lede">
-      You can hear it, it works at close range, and it is research software.
-      This page says what has been measured and what has not.
+      You can hear it. One device plays a burst of sound, and the other records
+      it, undoes what it can of the damage the room did, and checks every piece.
+      It works at close range and it is still research software, so this page
+      says what we have measured and what we haven't.
     </p>
     <div class="button-row">
       <a class="button button-primary" href="#results">See what works</a>
@@ -88,7 +90,7 @@
   <dl class="headline-metrics" aria-label="Measured with real sound">
     <div>
       <dt>One-way benchmark, touching</dt>
-      <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, with the phone resting on the laptop. Decoded afterwards, not while listening. 98.5% of the data blocks arrived, with nothing sent twice</small></dd>
+      <dd>65.9 <span>kbps</span><small>about 8 kilobytes a second, with the phone resting on the laptop. Decoded from a recording afterwards, not while listening. 98.5% of the data blocks arrived, with nothing sent twice</small></dd>
     </div>
     <div>
       <dt>Confirmed message, phones apart</dt>
@@ -104,11 +106,12 @@
 <section class="section" id="results">
   <div class="section-heading">
     <p class="eyebrow">Results</p>
-    <h2>Fast when touching. Slow across a desk.</h2>
+    <h2>Fast when touching, much slower across a desk</h2>
     <p>
-      Distance changes everything, because echoes from the room smear each
-      sound into the next. These are two separate results, not one product
-      that does both.
+      Echoes are a big part of the trouble. Once the devices are apart, sound
+      bouncing around the room smears each piece of the signal into the next. The
+      two results below used different signals and measured different things, and
+      we have nothing yet that does both.
     </p>
   </div>
 
@@ -117,16 +120,16 @@
       <p class="label">Phone resting on the laptop</p>
       <h3>65.9 kbps, one way</h3>
       <p>
-        A MacBook Pro sent to a Pixel 7a lying on soft cloth above its keyboard.
-        This is a timed benchmark: the phone recorded the sound, and the
+        We sent from a MacBook Pro to a Pixel 7a lying on soft cloth above its
+        keyboard. This was a timed benchmark: the phone only recorded, and the
         laptop decoded the recording afterwards.
       </p>
       <p>
-        The rate counts only data that arrived correct, and the clock includes
-        the pauses between bursts. It leaves out setup and sending lost pieces
-        again. The fast setting lost more blocks than the slower setting tested
-        beside it (98.5% recovered against almost 100%), so it missed the
-        project’s own reliability target.
+        The rate counts only data that arrived correct, and the clock keeps
+        running through the pauses between bursts. Setup isn't in it, and
+        neither is resending lost pieces. This setting also lost more blocks
+        than the slower one we tested beside it (98.5% recovered against almost
+        100%), which misses our own reliability target.
       </p>
       <a href="/cyrinx-2-goodput.pdf">Read the benchmark paper</a>
     </article>
@@ -134,19 +137,22 @@
       <p class="label">Devices lying apart on a desk</p>
       <h3>Short messages, both ways</h3>
       <p>
-        A MacBook Pro, a Pixel 7a and a Moto G, roughly 20 to 65 cm apart, started idle.
-        In pairs, they had to find each other by sound and each deliver one short text with a
-        receipt inside 90 seconds. <strong>23 of 30 attempts passed</strong>:
-        14 of 15 near full volume and 9 of 15 at about half volume. A repeat series
-        stopped early, after 3 passes and one attempt that was cut off.
-        The two phones needed one setting changed by hand then. That is fixed, and on
-        24 December 2026 they passed 7 of 8.
+        We put a MacBook Pro, a Pixel 7a and a Moto G roughly 20 to 65 cm apart
+        and left them idle. Two at a time, they had to find each other by sound,
+        and each had to deliver one short text and get a receipt for it, all
+        inside 90 seconds. <strong>23 of 30 attempts passed</strong>: 14 of 15
+        near full volume, 9 of 15 at about half. At half volume the
+        Mac and the Pixel managed only 1 of 5. We began a repeat series, but it
+        stopped early, after 3 passes and one attempt that was cut off. The two
+        phones also needed one setting changed by hand back then. That is fixed,
+        and on 24 December 2026 they passed 7 of 8.
       </p>
       <p>
-        Each device did its own decoding. These attempts used the 4-second control
-        sounds of that time, and half of the receipts took longer than about 70
-        seconds. The shorter sounds used now are described below. This is newer code
-        than the 2.0 release and still experimental.
+        Each device did its own decoding. It was slow, though. These attempts
+        used the 4-second control sounds we had at the time, and half of the
+        receipts took longer than about 70 seconds. We use shorter sounds now,
+        and their times are below. All of this is newer than the 2.0 release
+        and still experimental.
       </p>
       <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/cold-start-matrix-2026-12-02.md">See every attempt, failures included</a>
     </article>
@@ -155,36 +161,51 @@
   <div class="limits speed-gap">
     <h3>Why the two speeds are so far apart</h3>
     <p>
-      In the benchmark’s format a 10 KB picture fits in one 3-second sound.
-      As a message between a Mac and a phone, even in a simulation without echo or
-      noise, it takes about 6 seconds to send and confirm, once the devices have connected.
-      There are two reasons:
+      The benchmark's format fits a 10 KB picture into one 3-second sound. Sending
+      that picture as a message is slower even in a simulation without echo or
+      noise: about 6 seconds between a Mac and a phone to send and confirm it, once
+      they have connected.
     </p>
-    <ul>
-      <li><strong>Waiting for replies.</strong> The benchmark was one way. Messages need answers, so the devices take turns. A “your turn” or “got it” on its own is a sound of less than a second, and it can share a sound with a short text. On 25 December 2026, <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-quick-turns-2026-12-25.md">two phones lying still in a garage</a> typically confirmed a 40-byte text about 3 seconds after sending, 700 bytes in 4 to 5 seconds and 5,000 bytes in about 12, when nothing else was being sent. For the phone that did not open the connection, the two longer times come from a build of later that day; before, they were about 7 and 15 seconds. All 176 messages of that trial were confirmed.</li>
-      <li><strong>Echoes.</strong> Across a desk, the signals are built with long guard times so that echoes can fade, and carry less in each sound. By calculation, the default formats leave at most about 21 kbps from a Mac. A phone’s usual sound leaves about 5 kbps, and a denser one, for when it hears the other device clearly, 21.</li>
-    </ul>
     <p>
-      Expect real rooms to be slower than that simulation, which also leaves out
-      the time an app needs to check the picture. With real sound, the sample chat app sent pictures
-      between the same two phones, and
+      Some of the gap is waiting for replies. The benchmark only went one way,
+      but messages need answers, so the devices take turns. A "your turn" or
+      "got it" on its own is a sound of less than a second, and it can share a
+      sound with a short text. On 25 December 2026,
+      <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/garage-quick-turns-2026-12-25.md">two phones lying still in a garage</a>
+      typically confirmed a 40-byte text about 3 seconds after sending, 700 bytes
+      in 4 to 5 seconds and 5,000 bytes in about 12, when nothing else was being
+      sent. For the phone that did not open the connection, the two longer times
+      come from a build of later that day; before, they were about 7 and 15
+      seconds. All 176 messages of that trial were confirmed.
+    </p>
+    <p>
+      Echoes cost time too. For use across a desk we leave long gaps in the signal
+      so that echoes can fade, and each sound carries less. By calculation, our
+      default formats leave at most about 21 kbps from a Mac and about 5 kbps from
+      a phone. Phones also have a denser sound, for when they hear the other device
+      clearly and steadily, that leaves about 21.
+    </p>
+    <p>
+      Expect real rooms to be slower than that simulation, which also leaves out the
+      time an app needs to check the picture. We did try pictures with real sound:
+      the sample chat app sent them between the same two phones, and
       <a href="https://github.com/dweekly/cyrinx/blob/main/Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25">all were confirmed</a>.
-      In the latest trials that day, 5 KB took 7 to 10 seconds (14 pictures), then 7 with
-      <a href="https://github.com/dweekly/cyrinx/pull/404">the newest code</a> (8 pictures); 8 KB took
-      7 to 12 (four) and 21 KB took 18 (four). That is one pair of phones in one place.
-      Whether they were moved was not recorded.
-      <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes">How it was worked out</a>
+      In the last 24 picture trials that day, a 5 KB picture took about 7 seconds every
+      time. With slightly older code, 8 KB took 7 to 12 seconds (four pictures) and
+      21 KB took 18 (four). That is one pair of phones in one place, and we didn't
+      record whether they were moved.
+      <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes">How we worked this out</a>
     </p>
   </div>
 
   <div class="limits">
-    <h3>Not shown yet</h3>
+    <h3>What we haven't shown yet</h3>
     <ul>
-      <li><strong>Other rooms.</strong> Every desk result comes from one desk in one room.</li>
-      <li><strong>Moving devices.</strong> Nothing has been measured while a device moves. Changing echoes are a suspected cause of failure.</li>
-      <li><strong>iPhone messaging.</strong> In June 2026 an iPhone 17 Pro Max touching the laptop matched the older 36.6 kbps benchmark (36.5 kbps on average over eight runs). It has not exchanged messages over the newer link.</li>
-      <li><strong>Two Macs.</strong> Only a Mac with a phone, and two phones, have been tried.</li>
-      <li><strong>The 2.0 formats across a desk.</strong> The ones tried there recovered nothing. The desk results use new formats with longer gaps for echoes.</li>
+      <li>Every desk result comes from one desk in one room. We don't know how other rooms compare.</li>
+      <li>Nothing has been measured with real sound while a device moves. In simulation, a strong echo that changes as the device moves can break the signal.</li>
+      <li>We have not exchanged messages with an iPhone over the newer link. In June 2026 an iPhone 17 Pro Max touching the laptop did match the older 36.6 kbps benchmark (36.5 kbps on average over eight runs).</li>
+      <li>We have tried a Mac with a phone, and two phones, but not two Macs, except in simulation.</li>
+      <li>The 2.0 formats that we tried across a desk recovered nothing there. The desk results use new formats with longer gaps for echoes.</li>
     </ul>
   </div>
 </section>
@@ -192,11 +213,11 @@
 <section class="section section-tint" id="how">
   <div class="section-heading">
     <p class="eyebrow">How it works</p>
-    <h2>A modem that uses sound instead of radio.</h2>
+    <h2>A modem that uses sound instead of radio</h2>
     <p>
-      Wi-Fi hides data in radio waves. Cyrinx uses the same family of
-      techniques on sound waves, with a speaker in place of the transmitter and
-      a microphone in place of the receiver.
+      Wi-Fi carries data on radio waves. Cyrinx uses the same family of
+      techniques on sound waves, so the speaker is the transmitter and the
+      microphone is the receiver.
     </p>
   </div>
 
@@ -204,13 +225,13 @@
     <svg class="signal-wide" viewBox="-2 0 1124 284" role="img" aria-label="Data is cut into blocks and spread across many tones, drawn here as equally strong. A laptop speaker plays them. Each phone microphone hears the direct sound and, a little later, an echo from a wall. The two add up for some tones and cancel for others, so some arrive weak. The receiver compares the tones that carry a known pattern with what was sent, repairs the data and tests each block. One block of six fails and is reported as lost.">
       <defs>
       <marker id="fw" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0 0L8 4L0 8z" fill="var(--ink)"/>
+      <path d="M0 0L8 4L0 8z" fill="currentColor"/>
       </marker>
       <marker id="fwv" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M0 0L8 4L0 8z" fill="var(--violet)"/>
       </marker>
       <marker id="fwa" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0 0L8 4L0 8z" fill="var(--ink-soft)"/>
+      <path d="M0 0L8 4L0 8z" fill="currentColor" fill-opacity="0.66"/>
       </marker>
       </defs>
       <text x="0" y="24" text-anchor="start" class="h">Your data, cut into blocks</text>
@@ -226,7 +247,7 @@
       <path d="M171.5 51.2h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
       <rect x="201.7" y="38" width="34.3" height="34.3" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
       <path d="M211.8 51.2h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
-      <path d="M118.0 88V132" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fw)"/>
+      <path d="M118.0 88V132" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#fw)"/>
       <circle cx="11" cy="161" r="11" fill="var(--violet)"/>
       <text x="11" y="165.5" text-anchor="middle" class="n">1</text>
       <text x="30" y="166" text-anchor="start" class="h">Many tones at once</text>
@@ -254,31 +275,31 @@
       <rect x="206.8" y="188.0" width="6.0" height="58.0" fill="var(--amber)"/>
       <rect x="216.5" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
       <rect x="226.2" y="188.0" width="6.0" height="58.0" fill="var(--violet)"/>
-      <path d="M-2 246.5H238" stroke="var(--ink)"/>
+      <path d="M-2 246.5H238" stroke="currentColor"/>
       <rect x="2" y="259" width="9" height="9" fill="var(--amber)"/>
       <text x="17" y="268" text-anchor="start" class="s">known pattern</text>
       <rect x="120" y="259" width="9" height="9" fill="var(--violet)"/>
       <text x="135" y="268" text-anchor="start" class="s">data</text>
-      <path d="M248 218H284" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fw)"/>
-      <path d="M296 42H824" stroke="var(--ink-soft)" stroke-width="3"/>
-      <path d="M296 246H824" stroke="var(--ink)" stroke-width="1.5"/>
-      <rect x="312" y="172" width="84" height="58" rx="4" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
-      <path d="M302 245l10-15h84l10 15z" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
-      <rect x="763" y="168" width="34" height="77" rx="6" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+      <path d="M248 218H284" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#fw)"/>
+      <path d="M296 42H824" stroke="currentColor" stroke-opacity="0.66" stroke-width="3"/>
+      <path d="M296 246H824" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="312" y="172" width="84" height="58" rx="4" fill="var(--card)" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M302 245l10-15h84l10 15z" fill="var(--card)" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="763" y="168" width="34" height="77" rx="6" fill="var(--card)" stroke="currentColor" stroke-width="1.5"/>
       <circle cx="771" cy="176" r="3" fill="var(--violet)"/>
       <circle cx="771" cy="237" r="3" fill="var(--violet)"/>
       <path d="M415.8 211.0A14 14 0 0 1 415.8 229.0" fill="none" stroke="var(--violet)" stroke-width="2"/>
       <path d="M423.5 204.6A24 24 0 0 1 423.5 235.4" fill="none" stroke="var(--violet)" stroke-width="2"/>
       <path d="M431.2 198.2A34 34 0 0 1 431.2 241.8" fill="none" stroke="var(--violet)" stroke-width="2"/>
       <path d="M449 218L756 180" stroke="var(--violet)" stroke-width="2.5" marker-end="url(#fwv)"/>
-      <path d="M439 186L602.5 45L756 170" fill="none" stroke="var(--ink-soft)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#fwa)"/>
+      <path d="M439 186L602.5 45L756 170" fill="none" stroke="currentColor" stroke-opacity="0.66" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#fwa)"/>
       <text x="602.5" y="232" text-anchor="middle">direct sound</text>
       <text x="602.5" y="114" text-anchor="middle">an echo</text>
       <text x="602.5" y="131" text-anchor="middle" class="s">arrives a little later</text>
       <text x="296" y="32" text-anchor="start" class="s">a wall or ceiling</text>
       <text x="358" y="266" text-anchor="middle">laptop speaker</text>
       <text x="824" y="266" text-anchor="end">phone microphones</text>
-      <path d="M836 218H872" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fw)"/>
+      <path d="M836 218H872" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#fw)"/>
       <circle cx="895" cy="161" r="11" fill="var(--violet)"/>
       <text x="895" y="165.5" text-anchor="middle" class="n">2</text>
       <text x="914" y="166" text-anchor="start" class="h">Some tones came out weak</text>
@@ -306,9 +327,9 @@
       <rect x="1090.8" y="227.7" width="6.0" height="18.3" fill="var(--amber)"/>
       <rect x="1100.5" y="242.0" width="6.0" height="4.0" fill="var(--violet)"/>
       <rect x="1110.2" y="233.7" width="6.0" height="12.3" fill="var(--violet)"/>
-      <path d="M882 246.5H1122" stroke="var(--ink)"/>
+      <path d="M882 246.5H1122" stroke="currentColor"/>
       <text x="886" y="268" text-anchor="start" class="s">the echo cancelled part of them</text>
-      <path d="M1002.0 134V104" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fw)"/>
+      <path d="M1002.0 134V104" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#fw)"/>
       <circle cx="895" cy="19" r="11" fill="var(--violet)"/>
       <text x="895" y="23.5" text-anchor="middle" class="n">3</text>
       <text x="914" y="24" text-anchor="start" class="h">Blocks, repaired and tested</text>
@@ -329,13 +350,13 @@
     <svg class="signal-narrow" viewBox="-2 0 344 876" role="img" aria-label="Data is cut into blocks and spread across many tones, drawn here as equally strong. A laptop speaker plays them. Each phone microphone hears the direct sound and, a little later, an echo from a wall. The two add up for some tones and cancel for others, so some arrive weak. The receiver compares the tones that carry a known pattern with what was sent, repairs the data and tests each block. One block of six fails and is reported as lost.">
       <defs>
       <marker id="fn" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0 0L8 4L0 8z" fill="var(--ink)"/>
+      <path d="M0 0L8 4L0 8z" fill="currentColor"/>
       </marker>
       <marker id="fnv" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
       <path d="M0 0L8 4L0 8z" fill="var(--violet)"/>
       </marker>
       <marker id="fna" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse">
-      <path d="M0 0L8 4L0 8z" fill="var(--ink-soft)"/>
+      <path d="M0 0L8 4L0 8z" fill="currentColor" fill-opacity="0.66"/>
       </marker>
       </defs>
       <text x="0" y="16" text-anchor="start" class="h">Your data, cut into blocks</text>
@@ -351,7 +372,7 @@
       <path d="M249.5 51.8h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
       <rect x="288.3" y="30" width="51.7" height="51.7" rx="3" fill="var(--card)" stroke="var(--violet)" stroke-width="1.5"/>
       <path d="M307.2 51.8h14m-14 8h9" stroke="var(--violet)" stroke-width="2"/>
-      <path d="M170.0 96V122" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fn)"/>
+      <path d="M170.0 96V122" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#fn)"/>
       <circle cx="11" cy="145" r="11" fill="var(--violet)"/>
       <text x="11" y="149.5" text-anchor="middle" class="n">1</text>
       <text x="30" y="150" text-anchor="start" class="h">Many tones at once</text>
@@ -379,31 +400,31 @@
       <rect x="297.8" y="172.0" width="8.7" height="58.0" fill="var(--amber)"/>
       <rect x="311.8" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
       <rect x="325.9" y="172.0" width="8.7" height="58.0" fill="var(--violet)"/>
-      <path d="M-2 230.5H342" stroke="var(--ink)"/>
+      <path d="M-2 230.5H342" stroke="currentColor"/>
       <rect x="2" y="243" width="9" height="9" fill="var(--amber)"/>
       <text x="17" y="252" text-anchor="start" class="s">known pattern</text>
       <rect x="120" y="243" width="9" height="9" fill="var(--violet)"/>
       <text x="135" y="252" text-anchor="start" class="s">data</text>
-      <path d="M170.0 264V290" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fn)"/>
-      <path d="M0 326H340" stroke="var(--ink-soft)" stroke-width="3"/>
-      <path d="M0 530H340" stroke="var(--ink)" stroke-width="1.5"/>
-      <rect x="16" y="456" width="84" height="58" rx="4" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
-      <path d="M6 529l10-15h84l10 15z" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
-      <rect x="279" y="452" width="34" height="77" rx="6" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/>
+      <path d="M170.0 264V290" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#fn)"/>
+      <path d="M0 326H340" stroke="currentColor" stroke-opacity="0.66" stroke-width="3"/>
+      <path d="M0 530H340" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="16" y="456" width="84" height="58" rx="4" fill="var(--card)" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M6 529l10-15h84l10 15z" fill="var(--card)" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="279" y="452" width="34" height="77" rx="6" fill="var(--card)" stroke="currentColor" stroke-width="1.5"/>
       <circle cx="287" cy="460" r="3" fill="var(--violet)"/>
       <circle cx="287" cy="521" r="3" fill="var(--violet)"/>
       <path d="M119.8 495.0A14 14 0 0 1 119.8 513.0" fill="none" stroke="var(--violet)" stroke-width="2"/>
       <path d="M127.5 488.6A24 24 0 0 1 127.5 519.4" fill="none" stroke="var(--violet)" stroke-width="2"/>
       <path d="M135.2 482.2A34 34 0 0 1 135.2 525.8" fill="none" stroke="var(--violet)" stroke-width="2"/>
       <path d="M153 502L272 464" stroke="var(--violet)" stroke-width="2.5" marker-end="url(#fnv)"/>
-      <path d="M143 470L212.5 329L272 454" fill="none" stroke="var(--ink-soft)" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#fna)"/>
+      <path d="M143 470L212.5 329L272 454" fill="none" stroke="currentColor" stroke-opacity="0.66" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#fna)"/>
       <text x="212.5" y="516" text-anchor="middle">direct sound</text>
       <text x="0" y="360" text-anchor="start">an echo</text>
       <text x="0" y="377" text-anchor="start" class="s">arrives a little later</text>
       <text x="0" y="316" text-anchor="start" class="s">a wall or ceiling</text>
       <text x="62" y="550" text-anchor="middle">laptop speaker</text>
       <text x="340" y="550" text-anchor="end">phone microphones</text>
-      <path d="M170.0 562V588" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fn)"/>
+      <path d="M170.0 562V588" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#fn)"/>
       <circle cx="11" cy="611" r="11" fill="var(--violet)"/>
       <text x="11" y="615.5" text-anchor="middle" class="n">2</text>
       <text x="30" y="616" text-anchor="start" class="h">Some tones came out weak</text>
@@ -431,9 +452,9 @@
       <rect x="297.8" y="677.7" width="8.7" height="18.3" fill="var(--amber)"/>
       <rect x="311.8" y="692.0" width="8.7" height="4.0" fill="var(--violet)"/>
       <rect x="325.9" y="683.7" width="8.7" height="12.3" fill="var(--violet)"/>
-      <path d="M-2 696.5H342" stroke="var(--ink)"/>
+      <path d="M-2 696.5H342" stroke="currentColor"/>
       <text x="2" y="718" text-anchor="start" class="s">the echo cancelled part of them</text>
-      <path d="M170.0 730V756" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#fn)"/>
+      <path d="M170.0 730V756" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#fn)"/>
       <circle cx="11" cy="779" r="11" fill="var(--violet)"/>
       <text x="11" y="783.5" text-anchor="middle" class="n">3</text>
       <text x="30" y="784" text-anchor="start" class="h">Blocks, repaired and tested</text>
@@ -452,7 +473,7 @@
       <text x="2" y="867.667" text-anchor="start" class="s">a block that fails is reported as lost</text>
       </svg>
     <figcaption>
-      Drawn to explain, not from a recording. The numbers match the three steps below.
+      This is a drawing, not a recording. The numbers match the three steps below.
     </figcaption>
   </figure>
 
@@ -461,9 +482,9 @@
       <p class="step-number">01</p>
       <h3>Spread data across many tones</h3>
       <p>
-        Hundreds of tones at different pitches each carry a small piece of the
-        data at the same time. Spare information is added first, so that the
-        receiver can repair mistakes. (Engineers: this is OFDM with
+        Hundreds of tones at different pitches play at once, each carrying a
+        small piece of the data. We add spare information first, so that the
+        receiver can repair mistakes. (If you're an engineer: OFDM with
         convolutional coding.)
       </p>
     </article>
@@ -471,17 +492,18 @@
       <p class="step-number">02</p>
       <h3>Measure what the room changed</h3>
       <p>
-        Some tones carry nothing but a known pattern. Comparing what arrived
-        with what was sent reveals timing, echoes and dead spots. With two
-        microphones, the receiver can use the better parts of each.
+        Some tones carry only a pattern that the receiver already knows. The
+        difference between what was sent and what arrived shows the timing, the
+        echoes and which tones came out weak. A receiver with two microphones can use
+        the better parts of each.
       </p>
     </article>
     <article>
       <p class="step-number">03</p>
       <h3>Repair and verify each block</h3>
       <p>
-        The receiver uses the spare information to repair damaged bits, then
-        tests every 256-byte block against a checksum. A block that fails is
+        The spare information goes into repairing damaged bits. Then every
+        256-byte block is tested against a checksum, and one that fails is
         reported as lost.
       </p>
     </article>
@@ -493,10 +515,10 @@
     <p class="eyebrow">Uses</p>
     <h2>What could you do with it?</h2>
     <p>
-      Sound can put data inside a recording, or send it through a microphone
-      and its wiring, using equipment that is already there. Cyrinx is not
-      always the best tool for that, so here is the open source package we
-      would try first.
+      Sound can put data inside a recording, or send it through a microphone and
+      its wiring, using equipment that is already there. Cyrinx is not always the
+      best tool for that. For each use, here is the open source package we would
+      try first.
     </p>
   </div>
 
@@ -514,12 +536,12 @@
         <tr role="row">
           <th role="rowheader" scope="row">Put the scene, date or place inside every recording in a room</th>
           <td role="cell"><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a>, or provisionally Cyrinx in a good recording</strong></td>
-          <td role="cell">Provisionally first for short labels if the recording is kept at 64 kbit/s or better: 16 bytes took 0.64 seconds of sound and ggwave’s 1.83, and in one garage it was read more often under speech or music. Third if you cannot choose the compression: nothing could be read after heavy speech compression</td>
+          <td role="cell">Provisionally first for short labels if the recording is kept at 64 kbit/s or better. 16 bytes took 0.64 seconds of sound against 1.83 for ggwave, and in one garage it was read more often under speech or music. Third if you can't choose the compression: none of ours could be read after heavy speech compression</td>
         </tr>
         <tr role="row">
           <th role="rowheader" scope="row">Label a mixing desk by sending a code through each microphone</th>
           <td role="cell"><strong><a href="https://github.com/ggerganov/ggwave">ggwave</a> or Cyrinx</strong></td>
-          <td role="cell">Shared first. Shorter sounds, sturdier under speech or music, but ggwave has more examples to start from</td>
+          <td role="cell">Shared first. Its sounds are shorter and held up better under speech or music, but ggwave has more examples to start from</td>
         </tr>
         <tr role="row" class="cyrinx-row">
           <th role="rowheader" scope="row">Teach a class networking that it can hear</th>
@@ -527,12 +549,12 @@
           <td role="cell">First. Connecting, taking turns and receipts are built in</td>
         </tr>
         <tr role="row" class="cyrinx-row">
-          <th role="rowheader" scope="row">Keep a synthesizer’s settings inside the recording of a performance</th>
+          <th role="rowheader" scope="row">Keep a synthesizer's settings inside the recording of a performance</th>
           <td role="cell"><strong>Cyrinx, provisionally</strong></td>
-          <td role="cell">Up to about 2,800 bytes in a recording kept as MP3 at 128 kbit/s. Larger ones did worse, and none survived MP3 at 64</td>
+          <td role="cell">About 2,800 bytes in a recording kept as MP3 at 128 kbit/s, read in 26 of 32 tries. Larger ones did worse, and none survived MP3 at 64</td>
         </tr>
         <tr role="row">
-          <th role="rowheader" scope="row">Send text through an old lift’s intercom or a walkie-talkie</th>
+          <th role="rowheader" scope="row">Send text through an old elevator's intercom or a walkie-talkie</th>
           <td role="cell"><strong>None tested</strong></td>
           <td role="cell">Not suitable. <a href="https://github.com/aicodix/rattlegram">Rattlegram</a> and <a href="https://github.com/aicodix/modem">aicodix modem</a> are designed for narrow voice channels. Do not rely on any of them in an emergency</td>
         </tr>
@@ -547,15 +569,16 @@
 
   <p class="use-note">
     <strong>Only the last use has been shown working with Cyrinx.</strong> The
-    rest are ideas. The ranks are our judgment, from two tests of our
-    own. In simulation, we ran Cyrinx and five other packages through the same 24
-    made-up rooms, which came from Cyrinx’s own simulator. With real sound, two phones lying still in one garage played
+    rest are ideas, and the ranks are our own judgment from two tests we ran
+    ourselves. The first was a simulation: Cyrinx and five other packages went
+    through the same 24 made-up rooms, which came from Cyrinx's own simulator. In
+    the second, with real sound, two phones lying still in one garage played
     messages from Cyrinx, ggwave and aicodix modem to each other. Cyrinx did
-    poorly there too: its largest message, 5,376 bytes in one sound, arrived whole
-    in 14 of 32 tries. The packages met different passages of speech and music, and
-    recordings were compressed on a computer afterwards, not by a phone’s own
-    recorder. For sound that
-    people should not hear, for a web page or for a small chip, choose ggwave.
+    poorly there too: its largest message in that test, 5,376 bytes in one sound,
+    arrived whole in 14 of 32 tries. The packages also met different passages of speech and
+    music, and we compressed the recordings on a computer afterwards, not with a
+    phone's own recorder. If you want sound that people can hardly hear, or need it
+    in a web page or on a small chip, choose ggwave.
     <a href="https://github.com/dweekly/cyrinx/blob/main/docs/COMPARISON.md">See every rank, number and doubt</a>
   </p>
 </section>
@@ -565,8 +588,9 @@
     <p class="eyebrow">Comparison</p>
     <h2>How does that compare?</h2>
     <p>
-      These studies use different hardware, distances and definitions of speed,
-      so read them as reference points, not a ranking. Cyrinx does not claim a speed record.
+      Don't read this table as a ranking. The studies use different hardware and
+      distances, and they don't even count speed the same way. Cyrinx does not
+      claim a speed record.
     </p>
   </div>
 
@@ -586,7 +610,7 @@
           <th role="rowheader" scope="row">Cyrinx 2.0</th>
           <td role="cell"><strong>65.9 kbps</strong></td>
           <td role="cell">Built-in MacBook speaker to built-in Pixel microphones; phone resting on the laptop</td>
-          <td role="cell">Audible. Counts only data that arrived correct, pauses included</td>
+          <td role="cell">Audible. Counts only data that arrived correct, and the pauses count against it</td>
         </tr>
         <tr role="row">
           <th role="rowheader" scope="row">
@@ -594,14 +618,14 @@
           </th>
           <td role="cell"><strong>72 kbps</strong></td>
           <td role="cell">Commercial audio equipment; 1 m, hand-held</td>
-          <td role="cell">A higher rate at a greater distance than the Cyrinx benchmark, counted differently: the abstract, all we have read, gives an information bit rate, not data checked on arrival</td>
+          <td role="cell">A higher rate at a greater distance than our benchmark, but counted differently: it is an information bit rate, not data checked on arrival. We have read only the abstract</td>
         </tr>
         <tr role="row">
           <th role="rowheader" scope="row">
             <a href="https://web.eecs.utk.edu/~jliu/publications/bai2020batcomm.pdf">BatComm, 2020</a>
           </th>
           <td role="cell"><strong>47.5 kbps</strong></td>
-          <td role="cell">Separate ultrasonic speaker to a phone or tablet microphone; a few centimetres</td>
+          <td role="cell">Separate ultrasonic speaker to a phone or tablet microphone; a few centimeters</td>
           <td role="cell">Inaudible. 4.3% of bits wrong at that rate; 17.8 kbps at 2.3 m</td>
         </tr>
         <tr role="row">
@@ -618,7 +642,7 @@
           </th>
           <td role="cell"><strong>4 kbps</strong></td>
           <td role="cell">Built-in laptop speakers and microphones; up to 5 m</td>
-          <td role="cell">Near-ultrasonic, at 18 to 20 kHz, and much longer range. A signalling rate: bit errors depended on distance, direction and volume</td>
+          <td role="cell">Near-ultrasonic, at 18 to 20 kHz, and much longer range. A signaling rate: bit errors depended on distance, direction and volume</td>
         </tr>
       </tbody>
     </table>
@@ -631,15 +655,16 @@
       <p>
         On one MacBook and iPhone, touching, Cyrinx 1.0 delivered 36.47 kbps and
         the fastest <a href="https://github.com/ggerganov/ggwave">ggwave</a>
-        setting delivered 0.267 kbps, about 137 times less. The jobs differed:
-        Cyrinx sent large frames, and ggwave sent one 32-byte message. ggwave
-        describes itself as a tiny library for small amounts of data.
+        setting delivered 0.267 kbps, about 137 times less. The jobs
+        differed a lot, though: Cyrinx was sending large frames and ggwave one 32-byte
+        message, and ggwave describes itself as a tiny library for small amounts
+        of data.
       </p>
       <p>
         <strong>Evidence class: historical aggregate record, not public replay.</strong>
-        In plain terms, the repository keeps the summary numbers but not the
-        original recordings, so nobody outside the project can re-check this
-        ratio from the repository alone.
+        In other words, the repository keeps the summary numbers but not the
+        original recordings, so nobody outside the project can re-check this ratio from
+        the repository.
       </p>
       <a href="/cyrinx-acoustic-link.pdf">See the controlled comparison</a>
     </div>
@@ -661,21 +686,22 @@
     <p class="eyebrow">Use Cyrinx</p>
     <h2>How do I add it to my app?</h2>
     <p>
-      There are two ways in. One finds the other device and sends messages for
-      you, and is still a preview. The other is the fast codec from version
-      2.0, where your app does the playing, recording and retrying.
+      You have two choices. The preview library finds the other device and sends
+      messages for you. The other is the released codec, version 2.0, which is
+      behind the 65.9 kbps benchmark but leaves the playing, recording and
+      retrying to your app.
     </p>
   </div>
 
   <h3 class="route-title" id="add-messages">Send messages between devices (preview)</h3>
   <p class="route-intro">
-    Two copies of your app find each other by sound and swap short messages,
-    such as a contact card. Your app hears back when a message is confirmed. A
-    small library, <code>SoundMessenger</code>, does this on a Mac and on Android.
-    It is new. With real sound it has run between two Android phones in one garage,
-    where <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/message-library-garage-2026-12-25.md">all 14 runs worked</a>.
-    On a Mac it has run in simulation only, though the parts below it have
-    linked a Mac with a phone. The iPhone sound code has run only in Apple’s simulator, never on an iPhone.
+    Two copies of your app find each other by sound and swap short messages, such
+    as a contact card, and your app hears back when a message is confirmed. The
+    library is called <code>SoundMessenger</code>, for Mac and Android. It is new. With real sound it has run between two Android phones in
+    one garage, where <a href="https://github.com/dweekly/cyrinx/blob/main/docs/research/message-library-garage-2026-12-25.md">all 14 runs worked</a>.
+    On a Mac it has run in simulation only, though the parts below it have linked
+    a Mac with a phone. The iPhone sound code has run only in Apple's simulator,
+    never on an iPhone.
   </p>
 
   <div class="integration-grid">
@@ -708,17 +734,17 @@ for await event in messenger.events {
 }</code></pre>
       <p class="code-note">
         The library opens the microphone and speaker, finds the other device and
-        connects. The same calls exist in Kotlin for Android. <code>show</code>
-        and <code>tell</code> are yours to write. <code>mark</code> is a few bytes
-        that all of your app’s messages, <code>myCard</code> too, begin with. Check
-        the rest of a message as well: anyone can send one. The guide adds
-        permissions, errors and how to stop.
+        connects. Kotlin on Android has the same calls. You write
+        <code>show</code> and <code>tell</code>. <code>mark</code> is a few bytes
+        that all of your app's messages begin with, <code>myCard</code> too. Check
+        the rest of a message as well, because anyone can send one. The guide
+        covers permissions, errors and how to stop.
       </p>
     </article>
 
     <article class="integration-card">
       <p class="label">What to expect</p>
-      <h3>Seconds, not instant, and audible</h3>
+      <h3>It takes seconds, and you can hear it</h3>
       <ul class="check-list">
         <li>
           Two phones in a garage, running an app made from our guide, had
@@ -726,22 +752,22 @@ for await event in messenger.events {
           (6 runs). Once connected, a short text took about 3 seconds.
         </li>
         <li>
-          A Mac and a phone were last timed with an older, slower control
-          sound: 15 of 20 tries were done within 90 seconds. No Mac
-          has exchanged messages with the new one yet.
+          We last timed a Mac and a phone with an older, slower control sound: 15
+          of 20 tries were done within 90 seconds. No Mac has exchanged messages
+          with the new one yet.
         </li>
         <li>
-          A message of 5,000 bytes, the size of a small picture, took 8
-          seconds to be confirmed from one of those phones, and 13 to 27 from
-          the other. Why the slowest took so long is being looked into.
+          A message of 5,000 bytes, the size of a small picture, took 8 seconds to
+          be confirmed from one of those phones, and 13 to 27 from the other. We
+          are still looking into why the slowest took so long.
         </li>
       </ul>
-      <h3>Know before you ship</h3>
+      <h3>Before you ship it</h3>
       <ul class="dash-list">
         <li>Anyone in earshot can receive a message. Nothing is encrypted</li>
-        <li>It connects to any device nearby that uses Cyrinx with the same settings, and nothing proves whose it is, so ask before you save anything</li>
-        <li>It is on the main branch, not in a release, and can change</li>
-        <li>On Android you build it from source: there is no package to download</li>
+        <li>It connects to any nearby device that uses Cyrinx with the same settings. Nothing proves whose device it is, so ask before you save anything</li>
+        <li>It is on the main branch and not in a release, so it can change</li>
+        <li>On Android you build it from source. There is no package to download</li>
       </ul>
       <p class="start-link">
         <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ADD_TO_YOUR_APP.md">Follow the step-by-step guide</a>
@@ -752,10 +778,10 @@ for await event in messenger.events {
 
   <h3 class="route-title">Turn bytes into sound yourself (version 2.0)</h3>
   <p class="route-intro">
-    The released codec turns a block of bytes into audio samples, and a
-    recording back into bytes, on a Mac, an iPhone or another system with a C
-    compiler.
-    Your app does the rest, including splitting long messages and trying again.
+    The released codec turns a block of bytes into audio samples, and a recording
+    back into bytes. It runs on a Mac, an iPhone or another system with a C
+    compiler, though this version has not been measured on an iPhone. Everything else is up to your app, including splitting long messages
+    and trying again.
   </p>
 
   <div class="integration-grid">
@@ -805,12 +831,13 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
     return result.payload
 }</code></pre>
       <p class="code-note">
-        This preset is the signal behind the 65.9 kbps result, for a phone
-        resting on the laptop. The benchmark sent five frames with pauses of
-        250 ms and used the Pixel’s two microphones in this order. It is not a good default for other devices or distances, so
-        test volume and reliability on yours. <code>encode</code> needs exactly
-        <code>payloadBytes</code> bytes; fill unused space with varied bytes,
-        because a frame that is mostly zeros can be lost.
+        This preset is the signal behind the 65.9 kbps result, for a phone resting
+        on the laptop. The benchmark sent five frames with pauses of 250 ms and
+        used the Pixel's two microphones in this order. It is not a good default for
+        other devices or distances, so test volume and reliability on yours.
+        <code>encode</code> needs exactly <code>payloadBytes</code> bytes. Fill
+        unused space with varied bytes, because a frame that is mostly zeros can
+        be lost.
       </p>
     </article>
 
@@ -818,7 +845,7 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
       <p class="label">Portable C</p>
       <h3>Use the same codec without Swift</h3>
       <p>
-        The canonical implementation is C. In SwiftPM, add
+        The codec itself is written in C. In SwiftPM, add
         <code>.product(name: "CCyrinx", package: "cyrinx")</code> to a C
         target and include <code>&lt;cyrinx/cyrinx_bulk.h&gt;</code>. Then fill a
         <code>cyrinx_bulk_config</code>, compute its geometry, modulate one
@@ -895,11 +922,11 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
 <section class="section section-dark" id="status">
   <div class="section-heading">
     <p class="eyebrow">Project status</p>
-    <h2>What is released, and what is coming.</h2>
+    <h2>What is released and what is coming</h2>
     <p>
-      Version 2.0 is the released library. Version 3.0 is meant to add
-      everything needed to send a message between two devices. It is not
-      released, and its code can still change.
+      Version 2.0 is the released library. Version 3.0 is meant to add everything
+      you need to send a message between two devices. It isn't released, and its
+      code can still change.
     </p>
   </div>
 
@@ -909,7 +936,7 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
       <ul>
         <li>Encoding and decoding, in C and Swift</li>
         <li>Audible formats for a phone resting on a laptop</li>
-        <li>Use of two microphones, chosen automatically</li>
+        <li>Choosing automatically between one microphone and both</li>
         <li>A report of which data arrived intact</li>
         <li>Open source under Apache 2.0, with tests and papers</li>
       </ul>
@@ -928,9 +955,9 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
 
   <p class="status-note">
     Messages are not encrypted and devices are not identified, so anyone in
-    earshot could listen in or pretend to be the other device. There is no silent mode: a one-way
-    ultrasonic experiment reached about 9 kbps, but the phone could not
-    answer the same way.
+    earshot could listen in or pretend to be the other device. There is no silent
+    mode either. We got a one-way ultrasonic experiment to about 9 kbps, but the
+    phone could not answer the same way.
     <a href="https://github.com/dweekly/cyrinx/blob/main/docs/ULTRASONIC_BAND.md">Read the ultrasonic findings</a>
     or <a href="https://github.com/dweekly/cyrinx/blob/main/ROADMAP.md">the plan</a>.
   </p>
@@ -939,12 +966,12 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
 <section class="section" id="evidence">
   <div class="section-heading">
     <p class="eyebrow">Evidence</p>
-    <h2>Inspect the work, including the setbacks.</h2>
+    <h2>Check our work</h2>
     <p>
-      The papers describe how each test was set up, how speed was counted and
-      what failed. For the 65.9 kbps result the repository keeps the block
-      counts and fingerprints of the test plan, run manifest and decoder, but
-      not the recordings, so the decoding cannot be repeated from outside.
+      The papers describe how we set up each test, how we counted speed and what
+      failed. For the 65.9 kbps result the repository keeps the block counts and
+      fingerprints of the test plan, run manifest and decoder, but not the
+      recordings, so the decoding cannot be repeated from outside.
     </p>
   </div>
   <div class="evidence-grid">
@@ -965,7 +992,7 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
     </a>
     <a href="https://github.com/dweekly/cyrinx">
       <span>Source code</span>
-      <strong>Build, test, and inspect Cyrinx</strong>
+      <strong>Build Cyrinx and run its tests</strong>
       <small>GitHub · Apache-2.0</small>
     </a>
   </div>
