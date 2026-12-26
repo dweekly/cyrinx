@@ -10,11 +10,9 @@ one file each, until a release collects them here.
 
 ## v3.0.0-beta.1 — 2026-12-26
 
-A test version. The [release notes](docs/releases/v3.0.0-beta.1.md) say what it does, what was measured and what is not
-known. In short: two devices find each other by sound alone, connect, and send messages both ways, and the sender
-learns whether each one was confirmed; `SoundMessenger` does this for an app, in Swift and Kotlin. It was tried with
-real sound between two Android phones in one garage. It has never run on an iPhone with real sound. Below is every change since
-2.0, roughly in the order made, so later entries can replace what earlier ones say.
+A test version: two devices find each other by sound, connect, and send each other messages. So far two Android phones
+in one garage have done it, and no iPhone. The [release notes](docs/releases/v3.0.0-beta.1.md) say how fast it is and what
+is missing. Below is every change since 2.0, roughly in the order made, so a later entry can replace an earlier one.
 
 - **A frame with room to spare repeats its blocks.** A short message, or the last
   few pieces of a long one, used to be padded with filler. Now the pieces go out
