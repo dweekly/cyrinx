@@ -15,8 +15,8 @@ When every line is true, the notes of 3.0.0 are written from those of the last t
 > are named, and every attempt is counted, including the failures.
 
 The devices, an iPhone among them, the placements, *Y* and the time limit *T* are fixed and written down before the
-first attempt; only *X* comes from the result. The numbers above describe earlier builds and must not be quoted as
-3.0 results.
+first attempt; only *X* comes from the result. Numbers from earlier builds, the test version
+included, must not be quoted as 3.0 results.
 
 ## What is left before release
 

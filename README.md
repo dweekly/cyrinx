@@ -88,7 +88,7 @@ version for browsers or small chips, and its messaging is audible.
 |---|---|
 | Send messages between devices from your own app | [ADD_TO_YOUR_APP.md](docs/ADD_TO_YOUR_APP.md), step by step, then [MESSAGING.md](docs/MESSAGING.md) for the whole library |
 | Encode and decode bytes in a Swift app | [Using the library](#using-the-library-swiftpm), then [BATCH_PHY.md](docs/BATCH_PHY.md) |
-| Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
+| Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) in the test version, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
 | Try two devices talking to each other | [LIVE_LINK.md](docs/LIVE_LINK.md) and its silent `--dry-run` |
 | See a sample app | [The chat sample](Apps/Chat/README.md) for Mac, iOS (tried in Apple's simulator only) and Android |
 | Try the Android chat app without building it | [How to install the test build](Apps/Chat/LIVE.md#running-it). The download needs a GitHub sign-in. The app has a silent demo. To chat by sound, the other device can be a second Android phone with a build of the same age, or a Mac running this repository's chat app. An experiment: the test build itself has only been tried on an emulator without sound |

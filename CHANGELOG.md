@@ -529,7 +529,7 @@ real sound between two Android phones in one garage. It has never run on an iPho
   of throwing them away at once. The app also says when it is connected, no longer warns about an ending that you
   chose, and keeps the newest messages and the start buttons in sight (PR 383).
 - **The message library has run with real sound for the first time:** 14 runs between two Android phones in a garage,
-  every message confirmed. Some messages of 5,000 bytes took 26 seconds because of a fault that is being looked into
+  every message confirmed. Some messages of 5,000 bytes took 26 seconds; a likely cause was fixed afterwards (PR 387)
   ([record](/docs/research/message-library-garage-2026-12-25.md), PR 383).
 - **The app guide shows a complete small Android app, and the checks build it.** Its screen says what is
   happening and has a Stop button, a swap begins to stop after two minutes at the latest, and a card that arrives from a device that

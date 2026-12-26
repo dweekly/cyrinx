@@ -5,7 +5,7 @@ like: messages wait, play, arrive or fail, and the app says which. It runs in tw
 
 - **Simulated (the default).** Two pretend devices inside one app, with no microphone or speaker.
   Every platform supports it, and most of the tests use it.
-- **Live, on macOS and Android only.** Real sound, through the experimental
+- **Live, on macOS, Android and iPhone** (the iPhone only in Apple's simulator so far). Real sound, through the experimental
   [live link](../../docs/LIVE_LINK.md). What has and has not been tried is in [`LIVE.md`](LIVE.md).
 
 The two platforms share a written specification: [`ENVELOPE.md`](ENVELOPE.md) defines the bytes of

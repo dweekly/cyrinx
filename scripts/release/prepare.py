@@ -38,10 +38,11 @@ STABLE = (
 )
 # Said of something that no release has yet, in the pages people read first. Only a person can rewrite it.
 FIRST_PAGES = ("README.md", "CHANGELOG.md", "site/index.html", "docs/ADD_TO_YOUR_APP.md", "docs/MESSAGING.md",
-               "docs/LIVE_LINK.md", "docs/BATCH_PHY.md", "docs/APPLE_AUDIO.md", "docs/ANDROID_AUDIO.md")
+               "docs/RELEASE_3.0.md", "docs/LIVE_LINK.md", "docs/BATCH_PHY.md", "docs/APPLE_AUDIO.md", "docs/ANDROID_AUDIO.md")
 ONLY_BEFORE = re.compile(
     r"not (?:yet )?(?:in (?:a|any) release|released|in (?:version )?\d\.\d)|on `main`, not"
     r'|branch:? (?:`main`|"main")|Released in \d|Version \S+ is the released library|and v2\S+ releases;')
+TEST_VERSION = re.compile(r"\d+\.\d+\.\d+-[A-Za-z]+\.\d+")  # one that an earlier test version left behind
 # A test compares this file with what the library writes, its version included.
 FIXTURE = "Tests/Fixtures/diag/bundle-v1.json"
 WAITING = re.compile(r"^## Unreleased(?: — )?(.*)$", re.M)
@@ -126,8 +127,9 @@ def check(root, version):
             page = page[:HEADING.search(page).start()]
         # A phrase can be broken over two lines.
         page_text = re.sub(r"\s", " ", page)
+        others = (found for found in TEST_VERSION.finditer(page_text) if found[0] != version)
         preview = [] if "-" in version else re.finditer(r"test version", page_text)
-        for found in (*ONLY_BEFORE.finditer(page_text), *preview):
+        for found in (*ONLY_BEFORE.finditer(page_text), *others, *preview):
             line = page.count("\n", 0, found.start()) + 1
             left.append(f"{name}:{line}: still true after the release? {found[0]}")
     if f'"library_version":"{version}"' not in (root / FIXTURE).read_text():

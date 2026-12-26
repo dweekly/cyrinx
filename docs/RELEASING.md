@@ -55,8 +55,8 @@ The commands say `3.0.0`; write your number, without a `v` where there is none h
 6. **Try it from outside,** before telling anyone: a new Swift project with
    `.package(url: "https://github.com/dweekly/cyrinx.git", exact: "3.0.0")` builds, and so does the
    guide's Android app with the repository at the tag.
-7. **Make the GitHub release.** `--prerelease` leaves the previous one marked as the latest; the README's "latest
-   release" must then say so.
+7. **Make the GitHub release.** `--prerelease` is for a test version and leaves the previous one
+   marked as the latest; the README must then say so. Leave it out for a full release.
 
    ```sh
    gh release create v3.0.0 --verify-tag --prerelease --notes-file docs/releases/v3.0.0.md \

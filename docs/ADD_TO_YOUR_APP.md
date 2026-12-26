@@ -49,7 +49,7 @@ second person's tap. Once connected, a short text took about 3 seconds, and 5,00
 On a Mac with Swift 6:
 
 ```sh
-git clone https://github.com/dweekly/cyrinx.git && cd cyrinx
+git clone --branch v3.0.0-beta.1 https://github.com/dweekly/cyrinx.git && cd cyrinx
 swift run -c release cyrinx-example-add-to-your-app
 ```
 
@@ -220,7 +220,10 @@ Manager, and Java 17 or 21.
 
 ```sh
 git submodule add https://github.com/dweekly/cyrinx.git third_party/cyrinx
+git -C third_party/cyrinx checkout v3.0.0-beta.1
 ```
+
+Use the same version on both devices: others may not understand each other.
 
 Then include its two libraries. These are the complete files of a small new app. This repository's checks build that
 app from this page. In an app that you already have, add the lines that name `cyrinx` to your own files, and the
@@ -563,8 +566,9 @@ unchanged, and was confirmed ([every run](research/message-library-garage-2026-1
 | 5,000 bytes, the same | 13.1 to 26.9 | 7.9 to 8.0 |
 | 20,000 bytes, the same, 1 run each | 47.3 | 11.7 |
 
-The two slowest messages of 5,000 bytes, 26.5 and 26.9 seconds, came when the Moto had connected first. The
-cause is being looked into. The chat app, with an older build, was slow in the same way when a first long
+The two slowest messages of 5,000 bytes, 26.5 and 26.9 seconds, came when the Moto had connected first. A
+likely cause [was fixed afterwards](https://github.com/dweekly/cyrinx/pull/387), but the library has not been timed
+again. The chat app, with an older build, was slow in the same way when a first long
 sound did not come; these runs kept no record of single sounds.
 
 **Earlier, with the parts below the library.** More messages were timed the same day [in a test of the live
@@ -700,7 +704,8 @@ The codec is in version 2.0 for iOS 17 and newer: it turns bytes into sound samp
 bytes. An earlier Swift version of the decoder was [measured on an iPhone](IOS_HIL.md); the released one has
 not been. If you use the codec alone, your app must play and record the sound, find the other device and send
 again what was lost. Start with [Using the library](../README.md#using-the-library-swiftpm). For devices apart
-on a desk use [`BatchPHY`](BATCH_PHY.md#desk-profiles).
+on a desk use [`BatchPHY`](BATCH_PHY.md#desk-profiles), which is new in the test version: ask for
+`exact: "3.0.0-beta.1"`.
 
 `SoundMessenger` compiles for an iPhone, but `start` throws `notSupportedHere`. Code that plays, records and
 connects on an iPhone is there, below the library, and has never run on one. In Apple's simulator, two
