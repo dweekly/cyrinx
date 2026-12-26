@@ -627,6 +627,12 @@ is missing. Below is every change since 2.0, roughly in the order made, so a lat
   took 19 s against 57.5 s (12 and 6 starts, all passed; the slowest 51 and 64 s)
   ([results](/docs/LIVE_LINK.md#what-has-and-has-not-been-shown),
   [rules](/docs/SESSION_MESSAGES.md), [frame](/docs/CONTROL_BEARER.md)).
+- **cyrinx.org has a dark version.** On a device set to dark the whole page,
+  the drawing included, now uses dark colours. Before, there was only a light
+  version, and on an iPhone that darkened the page the drawing stayed near-black
+  on gray (PR #409).
+- **The text of cyrinx.org is rewritten to be easier to read.** The newest
+  measured picture times are in it (PR #409).
 
 ### Live messages between devices, 2026-12-02 to 2026-12-24
 
