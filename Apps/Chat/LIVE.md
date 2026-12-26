@@ -334,7 +334,7 @@ The test sends its text the moment the phones are connected; somebody who sends 
 **18 runs with the 3.0.0-beta.1 code** (e6977dc6, 2026-12-26; plan and pass rules fixed before the first run, every run counted). Ten
 fresh starts with a text each way all met January's rule (below): both texts confirmed 9.1 to 24.1 s after the second app's start, median 12.0. In
 eight more runs both phones sent a text on connecting and one then sent a card and the small picture: all 32 messages arrived
-once, texts confirmed after 3.2 to 3.5 s, cards 3.1 to 3.2, pictures 6.8 to 6.9. None of the 36 first texts was a turn late. Two runs took about 20 s
+once, texts confirmed after 3.2 to 3.5 s, cards 3.1 to 3.2, pictures 6.8 to 6.9. None of the 36 first texts was a turn late. Two runs took 19 to 24 s
 to connect, because neither phone heard the first five sounds. One goodbye of 18 was not heard, and that phone showed "connected" for about 23 s more, until the run ended.
 The two texts never competed: the phone that opens the connection is connected about 2 s earlier, and the other sends when that first text
 arrives. Two people pressing send at the same moment later on was not tried.
