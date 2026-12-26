@@ -8,7 +8,623 @@ Detailed evidence for every claim is in the cited document and its reproduction
 commands or content hashes. Newer entries wait in [changelog.d](changelog.d/README.md),
 one file each, until a release collects them here.
 
-## Unreleased — live messages between devices, 2026-12-02 to 2026-12-24
+## v3.0.0-beta.1 — 2026-12-26
+
+- **A frame with room to spare repeats its blocks.** A short message, or the last
+  few pieces of a long one, used to be padded with filler. Now the pieces go out
+  again until the frame is full, so a piece sent twice survives the loss of one
+  copy. The gain is simulated only ([PR 300](https://github.com/dweekly/cyrinx/pull/300)).
+- **Profile 16**, experimental: four times the bytes of profile 14 in a frame
+  of about the same length. The 44 blocks of a 10.8 KB message fit in one frame of 4.5 s.
+  Between two still phones in one garage every block of it arrived, 282 of 282
+  each way; nothing uses it by default
+  ([docs/DESK_PROFILES.md](/docs/DESK_PROFILES.md),
+  [PR 300](https://github.com/dweekly/cyrinx/pull/300)).
+- **One tone the speaker cannot play no longer spoils a frame** (2026-12-24):
+  phone speakers fall silent near the top of desk profiles 11 to 13, and a
+  single such tone could make the receiver distrust all the others. On 546
+  recorded frames, 302 instead of 290 are whole, and 9,998 instead of 9,719
+  blocks arrive; 27 of those frames lost a few blocks
+  (PR #298, [study](/docs/research/dead-tones-2026-12-24.md)).
+- **A quicker conversation with the compact control frame** (follow-up to
+  PR #297): once both sides are quiet, the device that did not open the
+  connection sends without waiting to be given a turn, and calls are spaced to
+  collide less often. In simulation with a phone's 0.25 s delay, that device's
+  40-byte text is confirmed after 3.0 s on average instead of about 8, and a
+  cold start with a text and receipt each way averages about 13.5 s instead of
+  17.1 (worst of 180: 35 s).
+  Simulation only ([rules](/docs/SESSION_ENGINE.md#connections-and-turns),
+  [settings](/docs/LIVE_LINK.md#engine-configuration)).
+- **A device that restarts while another is calling it is connected to again
+  sooner** (PR #288). A restarted device comes back under a new identity, and
+  the caller went on asking for the old one. Simulated: 69 to 91 seconds until
+  the two were connected; before, five of six pairs were still apart after
+  five minutes.
+- **Faults in tools, reports and tests** (PR #288).
+  - Release builds of the Android test app refuse the older bench commands, and
+    debug builds keep their files inside the app's own directory.
+  - Diagnostic bundles accept session steps that carry a message or a bulk
+    frame. The limit was 64 bytes and is now 65,536. Older libraries refuse to
+    decode such a step.
+  - Channel reports hold out-of-range values at the limit instead of wrapping.
+  - `cyrinx_send_stream` with the largest retry limit gives up after 256
+    attempts instead of trying for ever.
+  - The ranging functions no longer report an arrival inside a stretch the
+    caller blanked.
+- **Sends tied to a connection** (PR #296, `cyrinx_link_send_on`): the link refuses a
+  message whose connection has ended, instead of moving it to the connection
+  that took its place. `cyrinx_link_mailbox_peek_entry` says on which connection
+  a received message arrived, and what its device called itself. Neither proves
+  who is there. Both are available on Android too.
+  Simulation only.
+- **The app example now listens for both sound formats** (PR #303), so it can
+  also connect to a device of its own kind. In simulation, messages passed from
+  Mac to phone, phone to Mac, phone to phone and Mac to Mac. Two Macs have never
+  been tried with real sound
+  ([guide](/docs/ADD_TO_YOUR_APP.md)).
+- **Stopping, closing and restarting audio loses less and reports more**
+  (#219). Tested with fake devices; not yet run on a phone or over the air.
+  - A frame that ends just before `stop()` is now decoded, on the Mac, the
+    iPhone and Android. It used to be dropped, because the receiver was still
+    waiting for the samples after it.
+  - The Mac and iPhone link keeps the speakers chosen while it runs when it
+    restarts, cancels unsent messages with an event each when it closes, and no
+    longer turns the difference between two microphones' clocks into a made-up
+    number of missing samples. Its report counts every overload; several close
+    together counted as one.
+  - The Mac link follows the default device only in the direction it uses, so
+    changing the microphone no longer interrupts a device that is only sending.
+  - On Android a message given to `TransmitStream.send` while the stream stops
+    is refused, instead of being accepted and never sent.
+- **What could not be measured is no longer reported as clean.**
+  `AcousticCalibration.calculateTHD` returns NaN when it cannot measure the
+  distortion; it returned 0, the best possible value, so the gain search could
+  settle on a capture it could not judge. `VDSPPHY.demodulateOFDM` throws when
+  no length matches the one expected; it returned data of another length.
+- **The bench ranging tools say when a distance may rest on an echo** (#240).
+  Direct sound under half as strong as an echo was missed the same way in every
+  chirp, so a wrong distance looked precise.
+- **The Mac's `cyrinx-air-send` and `cyrinx-air-receive` tools** decode a
+  recording that ends right after a frame, stop with an error when the link
+  fails, and refuse an output directory that already holds a run.
+- **A phone whose app dies in the middle of a conversation is connected to
+  again sooner.** The other phone waited for the old connection to time out,
+  because a restarted app comes back under a new identity. It now gives up once
+  the old one has been silent for longer than a turn normally takes and a new device that
+  accepts connections has appeared. Only simulated: 12 restarts took 71 to 120
+  seconds from the restart to the new connection, 90 seconds on average, instead
+  of 149 to 173, 158 on average.
+- **One receiver can listen for several sound formats.** Formats that begin with
+  the same chirp share one streaming receiver, and each frame is read as soon as
+  its own length has arrived. This is a step towards shorter sounds for short
+  messages; it is internal, and nothing uses it yet
+  ([docs/STREAM_RX.md](/docs/STREAM_RX.md),
+  [PR 312](https://github.com/dweekly/cyrinx/pull/312)).
+- **Profiles 17 and 18**, experimental: short sounds for small messages and
+  repairs, 744 bytes in 1.4 s and 2,976 bytes in 1.7 s. Between two still phones
+  in one garage they lost nothing except one frame under a burst of outside
+  noise, with both of the Pixel's microphones; with one at a time profile 18
+  lost a fifth of its blocks. Nothing uses them by default
+  ([docs/DESK_PROFILES.md](/docs/DESK_PROFILES.md)).
+- **A rule for which sound to use next**, internal and not used yet. The device
+  that listens asks for a sturdy or a dense sound, from how good the path is
+  (now measured over both microphones) and from what arrives; the device that
+  sends picks the short or the long one. In an exploratory simulation choosing
+  between profiles 14 and 16 cut the time for a 10.8 KB message from 23.9 to
+  17.9 s.
+- **Control message events say how good the path is** (`effective_snr_db`), at
+  the end of the event. A program built with the older, shorter event still
+  works and does not get the number.
+- **The app guide, README and website give the times of the short control sound** (PR #308, PR #326),
+  now that it is the default. Two still phones in one quiet garage, at about half volume, connected and
+  confirmed a 40-byte text each way a median 12.4 seconds after the second phone
+  started. Times for longer messages are
+  simulated, and the program and every run are in the repository
+  ([guide](/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
+- **The iPhone test app listens for phones as well as Macs**, as the Android one
+  does, so an iPhone and an Android phone can find each other on their defaults.
+  Its `link` command can also use the short control sound. Not run on an iPhone
+  yet ([docs](/docs/IOS_HIL.md)).
+- **The live link uses the short control sound by default**, with short texts, on
+  the Mac, on Android and in the chat. Before, every control message took a
+  four-second sound. An end on the old default does not hear one on the new, so
+  update both; `CYRINX_LINK_BEARER_FRAME` still selects the old one
+  ([docs](/docs/LIVE_LINK.md#bearer-mapping-and-airtime)).
+- **When two devices connect, the second one's first text no longer waits a whole
+  turn.** Its application hears of the connection as the first transmission is
+  being prepared, so a text sent in answer just missed it. Starting cold, with a
+  text each way, both receipts came after 11.3 instead of 14.9 seconds
+  (simulated, mean of 200 starts)
+  ([docs](/docs/SESSION_ENGINE.md#connections-and-turns)).
+- **A reply sent soon after a long message was received goes out at once** instead
+  of waiting up to 6 seconds for the other side's next offer. What the listener
+  had heard before its own receipt was still counted as sound on the channel
+  ([docs](/docs/SESSION_ENGINE.md#connections-and-turns)).
+- **Two of the older tone codecs read back their own messages again** (PR #314), on the
+  Mac and on Android. The basic codec's decoder read every byte one place late, so it
+  lost every message that was not empty. The keypad-tone codec chose its timing badly
+  and missed 14 of 40 clean recordings and got one wrong; it now reads all 40. The basic
+  codec also no longer takes another codec's sound for its own, and waits for a message
+  that has only partly arrived. All six tone codecs now have a test in each language
+  and, in Swift, a comment on what they send and what they cannot do. The live link does
+  not use them.
+- **A small messaging library for apps, `SoundMessenger`**, in Swift and Kotlin:
+  it opens the sound, finds and connects to a nearby device, sends bytes, and
+  says how each message ended. Experimental and not published as a package.
+  Tested in simulation only ([how to use it](/docs/MESSAGING.md), [PR 315](https://github.com/dweekly/cyrinx/pull/315)).
+- **A noisy first microphone no longer loses the frame** (2026-12-24): when a
+  two-microphone desk frame is incomplete, the receiver now also decodes the
+  second microphone alone and adds what it finds. In simulated rooms with the
+  first microphone noisy from a quarter of the way in, 1,091 of 1,940 blocks
+  arrived instead of none
+  (PR #316, [study](/docs/research/second-microphone-2026-12-24.md)).
+- **More simulated-room studies** (2026-12-24, all numbers simulated): the tables were rerun
+  after the receiver changes of the day, and two questions were added. Error made
+  by a phone's own speaker costs little. Shorter frames get through more often
+  from a phone held in the hand, but carry less per second
+  (PR #316, [study](/docs/research/simulated-rooms-2026-12-24.md)).
+- **Stopping a live link loses fewer messages that had already arrived.** A
+  message that waited for room in the link's mailbox was always dropped at
+  `stop`, even when its sender had been told that it was delivered. Now it moves
+  into the mailbox if there is room by then, and can be claimed after the stop.
+  So claim what is there before you stop. Simulation only
+  ([PR 315](https://github.com/dweekly/cyrinx/pull/315)).
+- **A device no longer mistakes its own sound, heard late, for another
+  station** (#236). Phones play sound a moment after the app hands it over,
+  0.2 to 0.3 seconds on the two bench phones. The live link then could take its
+  own frame for somebody else's and wait for it to end before sending again. It
+  now measures that delay from its own beacons. Only simulated: with playback
+  250 to 490 milliseconds late, a device sends as promptly as with none after
+  its first beacon, and still waits for another device that starts at about the
+  same time.
+- **A data block that belongs to no known message no longer keeps a dead
+  connection open.** Any block naming an older message used to count as hearing
+  the peer and postponed the connection's timeout, even if that message was
+  never announced or the block could not be part of it. Tested in the simulated
+  session tests only.
+- **A decoder that runs out of memory at its last step says so.** It reported a
+  clean frame as wholly damaged, or crashed; the streaming receiver now tries
+  the frame again. Tested by failing each of those allocations.
+- **The Android test app's `link` and `link_selftest` commands refuse an
+  `out_name` that an earlier run used.** The events file was overwritten, but the
+  earlier run's received messages and summary stayed and could be taken for the
+  new run's.
+- **Following moving echoes takes less time.** The echo-following receiver now
+  starts from one typical guess, a phone held in a hand, and searches for a better
+  one only if that fails. It gives up after six rounds without a valid block, or 20 in
+  all. On 618 recorded frames these limits alone kept as many whole as before (471),
+  lost 25 of 14,968 blocks, accepted no wrong one, and took a third less time on the
+  frames that needed it. The guess more than halves the time where it fits
+  ([PR 331](https://github.com/dweekly/cyrinx/pull/331)).
+- **The streaming receiver can use it, for frames of the right format only.** A caller
+  can mark formats for echo-following. The receiver runs it once per frame,
+  after checking that the guard intervals are where that format has them and, when
+  it listens for several formats, that the sound has ended. SIMULATED, 40 rooms: 233
+  of 240 frames of profile 17 arrived whole, against 201. Internal, and nothing asks
+  for it yet ([docs/STREAM_RX.md](/docs/STREAM_RX.md)).
+- **A device that takes the end of its own sound for the start of a long one no
+  longer waits it out.** Once its peer is heard to say something else, it listens
+  on and may answer. In one of 50 garage recordings this had cost 3.5 seconds; the
+  replayed recording no longer shows the wait
+  ([docs](/docs/LIVE_LINK.md)).
+- **The app guide, its example and the website use `SoundMessenger`** (PR #322)
+  in place of a file to copy and hand-written audio code, for Mac and for Android
+  ([guide](/docs/ADD_TO_YOUR_APP.md)).
+- **The guide, README and website give the newest measured times for short texts** (PR #322), from
+  [two phones in a garage](/docs/research/garage-short-sounds-2026-12-24.md).
+- **A chat message goes out only on the connection it was written for.** One that was still waiting when
+  its connection ended could have gone to the next device that connected. It now fails, and the app shows
+  that. If the app falls so far behind that it misses what happened to the connection, it ends the session
+  and says so. Simulation only (PR 318).
+- **The website explains the modem with a drawing** (PR #322) of the tones, the direct sound, an echo and the
+  tested blocks, in place of five boxes.
+- **A lost sound costs a shorter silence.** With `CYRINX_SESSION_SPEAK_UP`, which
+  the link sets with the compact control frame, the side that lent a turn takes it
+  back after 3 seconds without a sound (4.4 after a long sound, or the second time
+  in a row) instead of after the whole lease, unless a repair or a last receipt
+  depends on that turn. With one
+  sound in ten lost and both sides sending 40-byte texts, the mean time from send
+  to receipt fell from 9.1 to 5.6 seconds and the slowest tenth from 16.4 to 13.0
+  (simulated, 216 texts), and for 2,000 bytes the mean fell from 24.5 to 16.1
+  seconds. A message whose sender still announces it is given up later,
+  after as many repeats as the receiver has rounds ([docs](/docs/SESSION_ENGINE.md#connections-and-turns)).
+- **A study of short texts between two phones in a garage**, with every attempt of
+  2026-12-24: 43 of 43 cold starts passed. A text each way was confirmed 12.6
+  seconds after a cold start (median of 6) with the compact control frame and one
+  sound per turn, against 57.5 seconds with the default settings (6 starts). About
+  half volume changed neither. One room, two still phones
+  ([study](/docs/research/garage-short-sounds-2026-12-24.md)).
+- **The chat app and the messaging library say how long things take with the short control sound.** Connecting
+  usually takes less than half a minute instead of a minute or two. In simulation, a short text then arrives in
+  1 to 2 seconds on average and a picture of 5,400 bytes in 10 to 12, between two phones (PR 324).
+- **The iPhone page starts with a plain summary** (PR #326): the speeds there were measured in
+  June 2026 with older decoders in Swift and Python, and today's C code has never run on an
+  iPhone ([docs](/docs/IOS_HIL.md)).
+- **A receipt is no longer left out because its sender decided too early.** With
+  `CYRINX_SESSION_SPEAK_UP` the session engine puts nothing together while a sound is
+  still coming in. Before, a text or an offered turn that fell due in that time went out
+  right after the peer's text without its receipt, which came about 3 seconds later
+  ([docs](/docs/SESSION_ENGINE.md#connections-and-turns)).
+- **Whole conversations in simulated rooms** (2026-12-24, all numbers simulated): two copies of
+  the link code now talk through the simulator's random rooms, timed from pressing send to
+  confirmed. Short texts take about 3 seconds from a still or a held phone. Photos from a held
+  phone often stall, and more often with both phones held; the receiver that follows moving echoes, still switched
+  off, brought 79 of 80 through (PR #330, [study](/docs/research/simulated-conversations-2026-12-24.md)).
+- **The security page now covers messages between devices** (PR #329): `SoundMessenger` and the live link
+  neither encrypt nor prove who sent a message, and receipts can be forged ([SECURITY.md](/SECURITY.md)). The contributor page, roadmap,
+  examples page, glossary and test app page were brought up to date with the
+  C core, the merged iPhone audio code and the short control sound. The comments of
+  the live link and of the Android link settings now say how to begin.
+- **A third device in the room disturbs a conversation less.** It announced itself every few seconds even while two
+  others were connected, and could cover their messages; it now does so about a third as often. If it was asking one of
+  them for a connection, it stops once it hears the two take turns. And a device waiting to repeat an unanswered text is
+  no longer held back by a third device's announcements. Only simulated, 48 runs of 10 texts with a third device
+  arriving during the conversation: average time to confirmation 3.8 seconds instead of 6.7, and nine in ten within 5.3
+  instead of 15.8.
+- **The 3.0 plan, the glossary and the control-signal header describe today's code.** The
+  [plan](/docs/CYRINX_3_PLAN.md) no longer says that control messages travel as full data frames, that
+  the iPhone path is unmerged, or that no messaging library exists. The [glossary](/docs/GLOSSARY.md)
+  lists profiles 17 and 18, and `cyrinx_control.h` opens with the short signal the live link uses.
+- **The Mac chat app sends pictures of nearly twice the size in the same time** (PR 334)**.** A "small" picture from a Mac now fills
+  one of its sound frames, 10,321 bytes instead of 5,361, and "large" goes in one part instead of two. In
+  simulation, from connecting to the receipt, small still takes 9 seconds, medium holds 20,737 bytes in 13, and
+  large 31,153 in 17, where 32,451 took 29. Phones send as before.
+- **The chat app no longer forgets to confirm a picture when the connection breaks just after it arrived** (PR 334)**.**
+  It keeps that answer for the device it is owed to and sends it when the two connect again. Both apps must keep
+  running, and it gives up after ten tries. Until now the sender waited a minute and then sent the last part again.
+- **The live link keeps three seconds of captured audio while its worker is busy, not
+  two.** On a slow phone one hard frame can take that long to decode, and sound that
+  arrived meanwhile was lost ([docs](/docs/LIVE_LINK.md#limits)).
+- **A phone no longer takes the echo at the end of the other's sound for a new sound.**
+  It held its answer back for 1.4 seconds when that happened
+  ([docs](/docs/LIVE_LINK.md)).
+- **Small corrections in the README and three pages.** `BatchPHY` offers eight settings for devices
+  apart on a desk, not six. [RESULTS.md](/docs/RESULTS.md) links
+  to the times measured between two phones on 2026-12-24, [ANDROID_AUDIO.md](/docs/ANDROID_AUDIO.md) says
+  how many of those tries passed, and a garbled sentence in [PRD_VS_AS_BUILT.md](/docs/PRD_VS_AS_BUILT.md) is repaired.
+- **More pages begin in plain English:** the [Android test app](/Apps/HIL/android/README.md), the
+  [list of design decisions](/docs/adr/README.md), the publication journal, the September review of
+  possible speeds and the golden test files. [DIAGNOSTICS.md](/docs/DIAGNOSTICS.md) now says that a full
+  recorder drops its newest record although ADR 0002 asks for the oldest.
+- **Two real phones have chatted with the present chat app.** Six runs between a Pixel 7a and a Moto G
+  in a garage: all 18 texts, contact cards and small pictures arrived and were confirmed. A text was seen on
+  the other phone after 1.7 to 1.9 seconds, a picture of at most 5,361 bytes after 10.4 to 15.9. Phones in the hand,
+  larger pictures and noisy rooms are not tried. The measuring mode now sends any picture size, can pause between
+  messages, and records a picture's size and when the counts of sounds changed
+  ([times](/Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25), PR 340).
+- **The app guide, README and website give the first times for pictures sent with real sound.** Between two
+  phones in a garage, a picture of at most 5,361 bytes was confirmed 13 to 18 seconds after sending, in six of six
+  tries ([every run](/Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25)). Larger pictures and a Mac at one
+  end are still simulated only, and the pages say so.
+- **The second phone's next message no longer waits when it is sent right after a
+  receipt.** The device that did not open the connection keeps its turn for 150 ms
+  after a receipt, so what the application sends on being told goes at once. In
+  simulation a short text then took 2.5 seconds from sending to its receipt, not 4.8
+  ([docs](/docs/SESSION_ENGINE.md)). A longer message goes in that turn too, without
+  asking for more time first: 5,000 bytes took 11.5 seconds, not 15.6.
+- **A device that found the start of a sound late no longer waits after the sound is
+  over** before it answers ([docs](/docs/LIVE_LINK.md)).
+- **Messages of a few sentences take one 1.4-second sound, not 4.2 seconds, between two
+  phones,** and so does the last part of a longer one. In simulation 700 bytes were
+  confirmed after 7.2 seconds on average, not 11.2. Each device says when connecting
+  whether it reads the short sound; a development build from before this change does not
+  understand that and cannot connect to one with it
+  ([docs](/docs/SESSION_MESSAGES.md#the-short-data-frame)).
+- **The comments of `SoundMessenger`, in Swift and Kotlin, now explain every call, event and error.** They say
+  what to expect in time, that messages go out one at a time and in order, that the library never changes the
+  volume, and that the next connection may be with somebody else ([Messages by sound](/docs/MESSAGING.md)). No code changed.
+- **After a lost sound in the middle of a long message, the device that opened the
+  connection no longer stays silent for up to 30 seconds.** It says after about four
+  seconds what is missing. In simulation with one sound in ten lost, the slowest of 192
+  messages of 2,500 bytes took 58 seconds, not 100
+  ([docs](/docs/SESSION_ENGINE.md)).
+- **Something that sounds like the start of a data frame no longer hides a real one that
+  begins after it** ([docs](/docs/STREAM_RX.md)).
+- **A live receiver spends a limited time on moving echoes.** The streaming receiver
+  now ends the echo-following decode of one frame after a fixed amount of work, since
+  the link's audio waits meanwhile. It goes on from the ordinary decode instead of
+  repeating it, and starts a second microphone where the first does best. Decoding
+  recordings has no such limit. Nothing asks for echo-following yet
+  ([docs/STREAM_RX.md](/docs/STREAM_RX.md),
+  [PR 357](https://github.com/dweekly/cyrinx/pull/357)).
+- **A sound that begins just before a gap in the recording is noticed.** When audio was
+  lost within about 40 ms of the end of a frame's opening chirp, the receiver could
+  miss the chirp, and the live link could then talk over the rest of the frame.
+- **The chat apps say goodbye.** When a person ends a chat, leaves the Android app or quits the Mac app, the app
+  tells the other device, which then shows that the chat has ended. Before, it showed the device as connected
+  for up to two and a half minutes and took messages for it. A receipt still owed goes out as well (PR 345).
+- **The app guide no longer promises that a message reported as not delivered never arrived.** It also warns that
+  the next connection may be with somebody else ([step 4](/docs/ADD_TO_YOUR_APP.md#mac)).
+- **Short messages from a phone that moves fast** (2026-12-25): when the short control sound cannot be read,
+  the receiver now works out the changing echoes from the sound's own pilots and tries once more. SIMULATED at
+  10 cm/s: 220 of 240 text sounds read with one microphone instead of 181, and in 40 whole conversations 23
+  of 320 texts lost, never sent or slower than 5 seconds instead of 95. The sound itself is unchanged, and slower or
+  still phones read as before (PR #351, [how](/docs/CONTROL_BEARER.md#the-compact-frame-wire-format-version-2)).
+- **The short control sound survives MP3, AAC and Opus at 64 kbit/s** (2026-12-25):
+  in 24 simulated rooms, 16 to 140 bytes were read from the compressed audio in
+  at least 23. Bulk frames are dependable only at higher rates, and no Cyrinx signal got through Opus at
+  16. Real compression, simulated rooms, no sound played
+  ([study](/docs/research/audio-compression-2026-12-25.md)).
+- **Cyrinx compared with five other open source sound modems** (2026-12-25): in
+  24 simulated rooms, Cyrinx read 140 bytes in 24 and 5,376 bytes in 22. aicodix/modem
+  read 128 bytes in 22, ggwave 140 bytes in 23 with eight times as much sound. ggwave and aicodix do better after very heavy
+  compression. No sound played
+  ([study](/docs/research/open-source-modems-2026-12-25.md)).
+- **A quiet connection's second device sends a longer message at once too,** up to what
+  fits in one turn (about 10 kilobytes), where it used to ask for its turn first. In
+  simulation a message of 700 bytes was confirmed after 3.4 seconds, not 6.0, and one of
+  5,000 bytes after 10.6, not 13.2 ([docs](/docs/SESSION_ENGINE.md)).
+- **When nothing is heard back, a message of a few sentences is repeated at once,** not
+  only announced again. In simulation with one sound in ten lost, 700 bytes were confirmed
+  after 9.6 seconds on average, not 12.2 ([docs](/docs/SESSION_MESSAGES.md)).
+- **Either device can end a quiet connection at once.** The one that did not open it
+  waited up to 20 seconds for a turn before it said so, and could give up before that.
+- **A lost turn is noticed sooner when a third device is near, or when the other device sends a text meanwhile.**
+  The device that opened a connection waits for an answer after it hands over the turn. If that turn was lost,
+  every sound of a third device made it wait longer, and so did a text the other side had sent without a turn.
+  The same now goes for the end of a longer message. Only simulated: of 80 conversations beside a third device, 12 had a lower mean and 1 a higher one,
+  the mean time to the receipt went from 3.7 to 3.6 seconds, and the slowest text took 28 seconds instead of 31.
+- **A page compares Cyrinx with other open source packages that send data by sound**, use by use, including
+  the ones where another package is the better choice ([docs](/docs/COMPARISON.md)). Most of its numbers are simulated.
+  The README and the website carry a short version.
+- **Two older statements about other packages are corrected:** minimodem's faster settings failed on one pair of
+  devices, not on every pair, and Quiet uses mostly single-carrier signals, not OFDM.
+- **The guide, the README and the website give shorter simulated message times,** after the 1.4-second data sound and the
+  quicker turns: 4.8 seconds for 300 bytes, not 10, and for 10,000 bytes 7.4 seconds from a Mac and 20.8 from a phone,
+  not 10.2 and 23.5 ([docs](/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
+- **A Mac reaches a phone in someone's hand more often.** Messages of up to 2,728 bytes, and what is
+  left of a longer one after its dense sound broke, now go in the sturdier sound that phones send. In
+  simulated rooms with one device held, 2,500 bytes were confirmed within two minutes in 44 of 50 rooms,
+  not 25, and photos of 10,800 bytes 82 times of 120, not 45. Nothing changes between two phones
+  ([rules](/docs/SESSION_MESSAGES.md#the-sturdy-data-frame)).
+- **Pull requests use fewer Mac minutes** (PR #354): the tone codec tests run few recordings under the
+  sanitizers, and the research suites that need no Mac run on Linux, and on a Mac only after a merge.
+- **A study of longer messages between two phones in a garage**: 176 of 176 messages confirmed, none sent
+  twice. 40 bytes took about 3 seconds from sending to confirmed; 700 bytes from the phone that had not opened
+  the connection took 4.0 with PR #350 and 7.3 before; 5,000 bytes 11 to 15. One room, two still phones
+  ([study](/docs/research/garage-quick-turns-2026-12-25.md)).
+- **Echoes hold back an answer less often.** A phone sometimes took the echo of a greeting for the start of
+  a long sound, or the end of a data sound for the start of a short one, and kept quiet until that sound would
+  have ended. It now drops such a start once the other phone is heard to say something else, however late, and
+  soon ignores a faint one in or right after a data sound it has just read. In a garage, before this change, that
+  delayed 2 of 6 first connections by about 2 seconds and 4 of 12 longer messages by 1.1 to 1.5.
+- **The guide, the README and the website give the message times measured with real sound on 2026-12-25** beside the
+  simulated ones: between two still phones in one garage, a 40-byte text took about 3 seconds from sending to confirmed,
+  700 bytes 4 to 5 and 5,000 bytes about 12 ([docs](/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
+- **Making or reading a sound no longer crashes when memory runs out.** The bulk codec used its first
+  buffers without checking that it had got them: about 20 while encoding a frame and 28 while decoding
+  one. Both calls now report the failure. Tested by refusing each request in turn; the sounds and the
+  decoded results are unchanged for all 18 profiles.
+- **Simulated conversations with sudden noise, and with fast phones** (2026-12-25): `scratch/sim/conversation.py
+  --knocks SECONDS` interrupts a conversation with short loud bursts of noise. SIMULATED, both phones still: with one
+  about every 7 seconds all messages in 40 rooms were still confirmed, many of them later. A new table shows what the
+  echo-following receiver, still switched off, does for moving phones, alone and with the second attempt at the control
+  sound ([results](/docs/research/simulated-conversations-2026-12-24.md#moving-phones-with-both-changes)).
+- **A chat by sound stays readable after it has ended.** Both chat apps kept the messages but put the list of
+  devices in front of them. They now say "The other device ended the chat." instead of an internal word. If another
+  device connects, they ask before you write to it, so that a message begun for one person does not reach
+  another (PR 361).
+- **Measured again with real sound:** between two phones in a garage a small picture now takes 10 seconds from
+  either phone. It took 15 from the one that had not opened the connection (PR 361).
+- **The guide, the README and the website give the sample chat app's newer times with real sound:** 42 of 42 messages
+  confirmed between two phones in a garage, ten pictures of 5,078 bytes in 13 to 15 seconds and two of 21,318 bytes in 43
+  ([docs](/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
+- **A conversation goes on after a phone loses some audio without knowing how much.**
+  A phone whose recording stops for a moment, as when a headset is plugged in or another app takes
+  the microphone, often can't tell for how long. The link then looked for its own sounds in the wrong place
+  and could take the other phone's answers for them. Only simulated: after 0.8 to 2 seconds of lost recording,
+  messages all but stopped; now a short one takes 2.9 seconds from sending to the receipt, against 2.8 with nothing lost.
+- **A phone that restarted is answered sooner, also when it restarts while the two are connecting.**
+  After a restart a phone has a new number. The other one could keep calling the old number, for up to five
+  minutes, and ignore calls from the new one; or, having answered the old one, wait for it until its time ran out.
+  A phone whose goodbye was lost is missed sooner too.
+  After two restarts the other phone calls the number it heard last, not the one in between.
+  Only simulated: in four conversations with random breaks both messaged again after 31 to 74 seconds instead of
+  118 to 197.
+- **The basic tone codec of the 2.x test tools decodes about 70 times faster** (PR #362), with the same
+  results on 48 random recordings: it measured the same stretch of sound again and again. The live link does
+  not use it.
+- **Photos go faster between two phones that lie still.** What does not fit in one of the phones' data
+  sounds (2,728 bytes) now goes in a dense one of the same length that holds 11,656. A phone uses it only
+  while it hears the other one clearly, and goes back to the sturdier sound when it breaks. In 39 simulated
+  rooms that were not used to set the rule, 10,800 bytes were confirmed after 13.9 seconds on average instead
+  of 20.4. About half the rooms gain nothing. With phones held in the hand there was no gain
+  ([rules](/docs/LIVE_LINK.md)).
+- **Quicker recovery from a data sound that broke.** The listener asks for the missing parts as soon as the
+  sound is over, 3 seconds sooner than before when the phone that did not open the connection was sending.
+- **The iPhone chat app can use real sound.** It had only a simulated chat. It now opens with a start screen like
+  Android's, asks for the microphone, and ends the chat when you leave the app or a call takes over the sound.
+  Two copies have chatted in Apple's simulator, SIMULATED and without air between them; it has never run on a
+  phone (PR 366).
+- **Test commands for the Mac and iPhone chat apps** match Android's: they can send a contact card and a picture
+  after the text, wait for several messages, and record when each was sent, seen and confirmed (PR 366).
+- **The Mac chat app no longer loses a message that arrived just before its connection ended** while the app had
+  fallen behind. The sender had been told that it was delivered. Seen in a test, not in use (PR 366).
+- **How much steady noise a conversation survives, simulated** (2026-12-25): `scratch/sim/conversation.py --noise
+  DB` sets it. SIMULATED, both phones still, 40 rooms, noise 5 dB below the data sound: all 152 texts that were sent
+  were confirmed. 24 of 40 conversations got as far as a 10.8 KB photo, and 22 confirmed it
+  ([table](/docs/research/simulated-conversations-2026-12-24.md#steady-noise)).
+- **Comments that today's faster messages had made wrong are corrected.** `SoundMessenger` (Swift and Kotlin) gives the
+  times measured in a garage and says that messages of up to 744 bytes normally need no sound of 4 seconds. The C
+  headers say what the second device may send without waiting for its turn, and that the profile list goes up to 18.
+- **The guide's card swap now ends by itself.** In [the app guide](/docs/ADD_TO_YOUR_APP.md), `swapCards` stops when both
+  cards are across, and the Android part shows how to ask for the microphone and run one swap at a time.
+- **The second attempt at a short control sound copes with one disturbed microphone and with a loud late echo**
+  (2026-12-25): it now also tries each microphone alone, and allows for direct sound up to 8.3 ms before a louder echo.
+  SIMULATED: with a knock against one of two microphones, 73 of 80 texts from a phone moving at 10 cm/s were read instead of
+  66 ([how](/docs/CONTROL_BEARER.md#the-compact-frame-wire-format-version-2)).
+- **Cyrinx, ggwave and aicodix/modem compared in real sound** (2026-12-25): between two
+  still phones in one garage, equally loud in the files. Played alone, Cyrinx's 16- and 140-byte messages were
+  all read at every level, and its 16-byte sound held up best under speech and music. Its 5,376-byte frame
+  arrived whole in 14 of 32 tries, counting one microphone. After compressing the same recordings, the short
+  messages survived at 64 kbit/s; below that ggwave does better
+  ([study](/docs/research/side-by-side-garage-2026-12-25.md)).
+- **More of the messaging code is tested automatically** (PR #371). On Android,
+  the unit tests now run the message library and the chat's live link with the
+  real C code, two at a time and without sound; before, that needed a phone. The
+  Mac chat's live connection is tested on Linux. A test refuses the live link
+  memory, request by request: no message was lost or damaged.
+- **The website shows measured message times beside the 65.9 kbps benchmark, and reads better on a phone.** The three
+  headline numbers are now all from real sound; before, one came from a simulation. The table of published results no
+  longer hides its last columns on a narrow screen, and code can be scrolled with a keyboard (#373).
+- **A device no longer talks over a data sound that begins right behind a false start.** What it took for the
+  start of its own last sound hid the other device's sound behind it, so it thought the room was quiet. Only
+  simulated: it spoke during the other's sound in 18 of 18 cases before, and in none now.
+- **The good pieces of a damaged data sound are kept when its first piece is lost.** If such a sound followed the
+  device's own closely, all of it was thrown away as its own. Only simulated: 12 of 42 pieces were kept in a
+  noisy case that kept none before.
+- **The app guide has today's connecting times, and a complete Android screen.** In simulation, two devices connected in
+  3 to 13 seconds; earlier that day the slowest needed 35. The card examples in
+  [the guide](/docs/ADD_TO_YOUR_APP.md) now ignore messages that do not begin with your app's own mark (#373).
+- **Photos and messages get through in more noise.** When a block of data cannot be read, the receiver now
+  keeps what it heard of it and adds it up with the next copy. The live link already sends lost blocks again, and
+  fills a data sound that has room to spare with copies, so nothing changes on the air. SIMULATED, 60 rooms with
+  steady noise 5 dB below the signal: 50 photos of 10.8 KB confirmed within two minutes instead of 28, and
+  59 messages of 600 bytes instead of 34. Costs 267 KB for each data receiver
+  ([docs/STREAM_RX.md](/docs/STREAM_RX.md)).
+- **Simulated conversations through measured speakers and microphones** (2026-12-25): `scratch/sim/conversation.py
+  --devices` sends the sound through what was measured between a Mac and a Pixel 7a. SIMULATED, both phones still: 38 of
+  40 photos were confirmed instead of 40, which can be chance, and 4 took more than 3 seconds longer; all 6 were among
+  the 10 rooms with noise less than 15 dB below the data sound
+  ([table](/docs/research/simulated-conversations-2026-12-24.md#through-measured-speakers-and-microphones)).
+- **The comparison with other open source packages now has real sound.** [It](/docs/COMPARISON.md) adds a test of Cyrinx,
+  ggwave and aicodix modem between two still phones in one garage (#368). Cyrinx is now the provisional first choice for
+  short labels in recordings kept at 64 kbit/s or better. ggwave stays first when the compression is unknown, because
+  nothing from Cyrinx could be read after a 16 kbit/s speech setting (#377).
+- **When an app restarts during a conversation, the other phone finds it again sooner.** It used to wait up to a
+  minute for the old connection. Now, when it hears a device it did not know, it asks its partner whether it is
+  still there, and moves on after three questions without an answer. Only simulated: the next message was confirmed
+  after 37 to 39 seconds on average instead of 59 to 62.
+- **A release can be tried without publishing it** (PR #379, `release-rehearsal`, [steps](/docs/RELEASING.md)). It sets
+  the version on a throwaway copy, collects the changelog and uses the library from outside projects: on a Mac,
+  for iPhone, on Linux, and in an Android app made from the app guide.
+- **A program written in C can use the Swift package on Linux.** It did not link, because the package did not
+  ask for the maths library.
+- **The Android messaging library's own tests also run inside another project.**
+- **The iPhone audio code compiles with Xcode 16.4 again.** It used a name that only Xcode 26 knows.
+- **A message that fits in one data sound now needs no other sound around it.** What announces it and what
+  hands over the turn travel in the unused end of its last block. In simulation, with two still phones and
+  nothing lost, 700 bytes are confirmed after 2.6 seconds instead of 3.4 to 4.2, and 10,800 bytes after 5.7
+  instead of 6.5 to 7.3. After a sound that could not be read, the listener asks for it again at once
+  ([rules](/docs/SESSION_MESSAGES.md#the-announcement-and-the-turn-inside-the-last-block)).
+- **Photos arrive between moving phones.** When a data sound between two phones arrives with parts missing, the
+  live link now tries again with the receiver that follows moving echoes. SIMULATED, 24 rooms, both phones held or
+  one carried at 3 cm/s: 48 of 48 photos of 10.8 KB confirmed, the slowest after 41 s. Without it: 38 of 48. This
+  takes the slowest phone tried up to 2.6 s of processor time for a damaged sound. No real moving phone has been
+  tried yet. Applies to profiles 14 and 17.
+- **A decode that is refused memory while it looks for the clock difference now says that it failed.** It went on
+  without the correction before and could lose blocks without a word.
+- **The garage trial held again in simulation** (2026-12-25): the simulator gives the typical times of 20 real
+  conversations to within 0.3 s when nothing else is going on, and too few of the rare delays
+  ([comparison](/docs/research/simulated-garage-2026-12-25.md)). `scratch/sim/conversation.py --devices` now takes a
+  pair, and `pixel-moto` uses what was measured between a Pixel 7a and a Moto G, a phone's own sound included.
+- **The Android chat app's screen stays in place while you type.** The keyboard used to push the title, the way out
+  and the safety notice off the screen. "Back" now ends a running chat and keeps its messages on the screen, instead
+  of throwing them away at once. The app also says when it is connected, no longer warns about an ending that you
+  chose, and keeps the newest messages and the start buttons in sight (PR 383).
+- **The message library has run with real sound for the first time:** 14 runs between two Android phones in a garage,
+  every message confirmed. Some messages of 5,000 bytes took 26 seconds because of a fault that is being looked into
+  ([record](/docs/research/message-library-garage-2026-12-25.md), PR 383).
+- **The app guide shows a complete small Android app, and the checks build it.** Its screen says what is
+  happening and has a Stop button, a swap begins to stop after two minutes at the latest, and a card that arrives from a device that
+  has just left is no longer lost, also in the Swift example. The guide, the README and the website now give the times
+  measured with the app library and real sound between two phones. In simulation, 10,000 bytes from a phone now take 7.9
+  seconds, not 20.8 (#384).
+- **Phones connect sooner when sounds get lost.** A phone that asks for a connection and some seconds later
+  still hears the other one greeting takes this as a sign that its request was lost. It then asks again within
+  about two seconds, where it could wait up to 36. Only simulated: with two in five sounds lost, connecting took
+  32 seconds on average instead of 35; without lost sounds the times stayed the same.
+- **Two slowdowns between phones, new in this development version, are gone.** A phone decoded the long sounds it
+  played itself, which put 0.5 seconds between one and the next. And when the echo of its own short sound resembled
+  the start of a long one, it kept quiet for up to 14 seconds (seen with two phones in a garage; fixed in simulation).
+- **The app guide says what to expect of phones that are held or move slowly.** It gives the simulated result of
+  [#380](https://github.com/dweekly/cyrinx/pull/380), 48 of 48 long messages confirmed within two minutes against 38,
+  and says that no moving phone has been tried with real sound
+  ([guide](/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes)). A link in an earlier entry works again. No code
+  changes.
+- **A message whose data sound is lost twice is sent again sooner.** The receiver now says what is
+  missing when it gets the turn without having heard the data. Before, it handed the turn back
+  without a word, and the sender needed another exchange to ask. In a simulation in which three in
+  ten sounds are lost, a message of 3,000 bytes was confirmed after 31.9 s instead of 34.1 on average
+  (384 messages). Only simulated, not measured with devices.
+- **The script that tests the chat app between two devices is in the repository.** `scratch/chat_trial/` starts
+  the app on both, compares what one sent with what the other received, and puts the phones back as they were.
+  It made the garage trials with a Pixel 7a and a Moto G, and will make the test planned for January; with an
+  iPhone it has been tried only against a pretend one ([how to run it](/Apps/Chat/LIVE.md#running-it), PR 388).
+- **Two phones lying still use the faster long sound more often** ([#403](https://github.com/dweekly/cyrinx/pull/403)).
+  The sender now accepts a peer heard at 14 dB
+  (was 15) and a clarity that wavers by less than 1.5 dB (was 0.6) between control sounds. Simulated, a 10,800-byte
+  message is confirmed after 13.5 s on average instead of 14.1; between held phones the gain is within chance.
+  Between a Pixel 7a and a Moto G in one garage, together with two other changes, 21,318 bytes from the Pixel took
+  17.6 and 17.7 s, before that 44.8 in one run.
+- **The live link reports how clearly it hears the other device:** `heard_least_cdb` and `heard_most_cdb` in its snapshot,
+  over the last four control sounds, in hundredths of a decibel.
+- **A low rumble no longer keeps two phones from finding each other.** A fan or an engine makes strong sound
+  far below the pitches that announce a Cyrinx signal. It covered nothing, but the receiver compared each signal with all the sound
+  around it and missed it. The live link now takes out what lies below 500 Hz first. Only simulated:
+  beside noise like a fan's, two phones never found each other in six of six rooms, and now they do in all six.
+- **Which rooms and distances stop two phones, in simulation** (2026-12-25): phones lying still up to 3 m apart got
+  everything through unless the noise was loud; low rumble like a fan's could keep them from connecting, and photos to a
+  held phone still fail from 2 m on ([study](/docs/research/simulated-distances-2026-12-25.md),
+  `scratch/sim/distance_study.py`).
+- **Pictures between two real phones take about half the time or less.** In a garage, a Pixel 7a and a Moto G confirmed a picture of 21,318
+  bytes after about 17.6 seconds instead of 47.4 to 47.9, and one of 5,078 bytes after 6.7 to 7.1 instead of 13.5 to 28.7. All 180 messages of
+  the 60 runs behind these numbers arrived ([times and versions](/Apps/Chat/LIVE.md#two-phones-in-a-garage-2026-12-25), PRs 395, 400 and 405).
+- **The Android chat app's measuring mode records how the phone opened its microphone** and how many samples
+  the phone is known to have dropped. It also records how clearly the other phone
+  is heard, over time.
+- **A long message survives the loss of its announcement.** The listener now keeps data that comes before the
+  announcement and asks for the announcement alone. In simulation, 30,000 bytes are then confirmed after 19 seconds
+  instead of 73, and 44,000 after 23 instead of 105
+  ([rules](/docs/SESSION_MESSAGES.md#rules)).
+- **The guide, README and website give the shorter simulated message times.** With [#382](https://github.com/dweekly/cyrinx/pull/382),
+  300 bytes are confirmed after 3.2 seconds instead of 4.8, and 10,000 bytes after 5.8 from a Mac and 6.3 from a phone
+  instead of 7.4 and 7.9. SIMULATED, with no echo, noise or loss ([times](/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes)).
+- **A Mac chooses the sturdier data sound sooner for a phone that is held or moves.** A Mac's own data sound
+  carries more than the phones' sturdy one but breaks more easily. When the Mac hears the phone poorly, it now
+  begins a longer message in the sturdy sound instead of losing a round first. SIMULATED, 72 conversations in 24
+  rooms: 10,800 bytes were confirmed after 20.7 instead of 23.1 seconds on average, sooner in 23 and later in
+  one; 5,000 bytes sooner in 9 and later in 6. One conversation of the 72 stalled with the rule and one without.
+  Not yet tried on real devices ([rule](/docs/LIVE_LINK.md)).
+- **An app's quick answer to a picture or other long message goes along with the receipt.** The listener waits up
+  to 0.2 seconds for it. In simulation the answer to 10,800 bytes arrives 6.5 seconds after sending instead of
+  8.1 to 8.6 ([rules](/docs/SESSION_MESSAGES.md#rules)).
+- **A phone gives up a partner that is still there less often when a third phone appears.** It counted turns
+  lent before the third phone was heard as unanswered questions, and it threw away the
+  partner's own question when that named an older turn. Only simulated.
+- **A picture sent right after a greeting was confirmed no longer waits for another turn.** A device keeps its turn up to
+  0.2 s for the application's next message. Between a Pixel 7a and a Moto G in one garage, 5,078 bytes were confirmed
+  after 6.8 to 6.9 s in all eight runs; before, some took 9.3.
+- **The guide, README and website give the newest measured picture times.** With real sound between a Pixel 7a and a
+  Moto G in one garage, a picture of 5,078 bytes was confirmed after 6.8 to 6.9 seconds in 8 of 8 runs, where an earlier
+  trial that day took 12.6 to 14.8, and one of 21,318 bytes after about 18 instead of 43 ([times](/docs/ADD_TO_YOUR_APP.md#how-long-a-message-takes),
+  [#406](https://github.com/dweekly/cyrinx/pull/406)). The simulated times were measured again: 0.06 to 0.07 seconds
+  longer for longer messages.
+- **A text sent the moment an app learns that it is connected goes out in the first sound, on slow phones too.** Before,
+  the phone's clock was behind after decoding, and the text could wait for the next turn, about 2 s.
+- **Receipt, text and change of turn in one sound**, with the compact control
+  frame: a turn that needed up to three sounds takes one, and a text of up to 54
+  bytes uses the 0.81-second sound instead of the 1.15-second one. In simulation
+  with a phone's 0.25 s delay, a 40-byte text is confirmed after 2.9 s (the
+  device that opened the connection) or 2.5 s (the other), medians, against 3.6
+  and 2.7. What shares a sound is lost together, so a connection over a very
+  lossy path ends early more often. Simulation only
+  ([rules](/docs/SESSION_MESSAGES.md#bundles)).
+- **A compact control frame** (PR #272, off by default): beacons, turns and
+  receipts can travel as one coded OFDM frame of 0.64 to 0.81 s instead of a
+  whole 4-second bulk frame. In simulation a short message each way with receipts
+  takes about 28 s from a cold start instead of about 69 s. Simulation only
+  ([frame](/docs/CONTROL_BEARER.md), [link](/docs/LIVE_LINK.md)).
+- **Short texts in one sound** (PR #297), with the compact control frame only, off
+  by default: a message of up to 238 bytes travels whole in 1.15 s instead of an
+  announcement and a 4-second frame. Between two still phones in one quiet
+  garage, a 40-byte text was confirmed a median 5.3 s after sending, against 26 s
+  with default settings, and a cold start to a text each way with both receipts
+  took 19 s against 57.5 s (12 and 6 starts, all passed; the slowest 51 and 64 s)
+  ([results](/docs/LIVE_LINK.md#what-has-and-has-not-been-shown),
+  [rules](/docs/SESSION_MESSAGES.md), [frame](/docs/CONTROL_BEARER.md)).
+
+### Live messages between devices, 2026-12-02 to 2026-12-24
 
 Experimental. The over-the-air results are from one desk in one room.
 
@@ -96,7 +712,7 @@ Experimental. The over-the-air results are from one desk in one room.
   ([how and how well](scratch/moving/README.md)).
 - **Heavy Mac tests run on GitHub's machines** (PRs #261, #266).
 
-## Unreleased — landing, 2026-12-01 to 2026-12-02
+### Landing, 2026-12-01 to 2026-12-02
 
 Pull requests from the launch push that merged afterwards. All of it is
 experimental, and none of it had been sent over the air from `main` when it
@@ -130,7 +746,7 @@ merged; the entry above records what has been since.
 - **Linux gates on GitHub-hosted runners** (PR #129), and the desk profile
   doc and screen script (PR #147).
 
-## Unreleased — launch push, 2026-11-30 to 2026-12-01
+### Launch push, 2026-11-30 to 2026-12-01
 
 What merged to `main` in the session recorded in
 [docs/LAUNCH_PUSH_2026-11-30.md](docs/LAUNCH_PUSH_2026-11-30.md). Work from
@@ -169,7 +785,7 @@ that session that is still in open pull requests is not listed here.
   stack on `main`. A record keeps a payload's length and SHA-256, never its
   bytes. Nothing feeds the recorder yet.
 
-## Unreleased — over-the-air screen of the scrambled profiles: no answer
+### Over-the-air screen of the scrambled profiles: no answer
 
 - **The screen ran and could not answer.** The Mac played dense control
   frames and 128-byte records, on scrambled profiles 7 and 6 and their
@@ -184,7 +800,7 @@ that session that is still in open pull requests is not listed here.
 - The screen is still open. It needs the phones placed where the parent
   profiles decode, by someone at the bench.
 
-## Unreleased — scrambled profiles in Swift, Kotlin and the replay
+### Scrambled profiles in Swift, Kotlin and the replay
 
 - **`BatchPHY` offers the scrambled profiles.** `Profile(id:)` finds IDs 6
   to 10, `Profile.registeredIncludingScrambled()` lists all ten, and
@@ -206,7 +822,7 @@ that session that is still in open pull requests is not listed here.
 - None of this had been sent over the air; the entry above records the
   first attempt.
 
-## Unreleased — scrambled profiles in the C core
+### Scrambled profiles in the C core
 
 - **Profiles 6 to 10 are profiles 1 to 5 with a payload scrambler.** The
   sender XORs each frame's payload and CRC bits with a fixed pseudorandom
@@ -230,7 +846,7 @@ that session that is still in open pull requests is not listed here.
   scrambled frame's peak-to-RMS ratio is 4.0, against 23.7 for the same
   payload unscrambled.
 
-## Unreleased — conformance: full result records, sanitizers, negative controls
+### Conformance: full result records, sanitizers, negative controls
 
 - **Every binding now reports the whole decode result**, and the replay
   runner compares it field by field: status, identity, decisions and counts
@@ -248,7 +864,7 @@ that session that is still in open pull requests is not listed here.
   the field. Partial work toward C3-08; see the status ledger in
   [docs/CYRINX_3_PLAN.md](docs/CYRINX_3_PLAN.md).
 
-## Unreleased — 32-bit x86 supported by the C core
+### 32-bit x86 supported by the C core
 
 - **The Cyrinx 3 batch and profile structures now have one layout on every
   ABI.** The batch channel view was 28 bytes on 32-bit x86 and 32 everywhere
@@ -263,7 +879,7 @@ that session that is still in open pull requests is not listed here.
   macOS arm64 build on the five checkout replay fixtures
   (`scripts/check-x86-32.py`). The Android runtime on 32-bit x86 is untested.
 
-## Unreleased — layout checked on four Android ABIs; released waveforms pinned
+### Layout checked on four Android ABIs; released waveforms pinned
 
 - **The C structures' layout assertions now compile for arm64-v8a,
   armeabi-v7a, x86_64 and x86** (`.venv/bin/python scripts/check-abi-layout.py`). They hold
@@ -281,7 +897,7 @@ that session that is still in open pull requests is not listed here.
   38 Swift Testing tests, with the C core instrumented, and no report from
   either. The script first proves each sanitizer catches a known defect.
 
-## Unreleased — why sparse payloads fail; scrambler plan
+### Why sparse payloads fail; scrambler plan
 
 - **The zero-payload failure is the transmitter's amplitude clip.** An
   all-zero fill puts about 95% of data bins on one constellation point, the
@@ -294,7 +910,7 @@ that session that is still in open pull requests is not listed here.
   proposed scrambled profiles under new IDs beside the existing five. The
   entry at the top records what has since been built.
 
-## Unreleased — research: acknowledged acoustic file transfers
+### Research: acknowledged acoustic file transfers
 
 - **Acknowledged acoustic file transfers, bench-coordinated.** A Mac delivered
   a 64 KiB file to a Pixel 7a and a Moto G (2026) with the file data and the
@@ -309,7 +925,7 @@ that session that is still in open pull requests is not listed here.
   after a reversible XOR mask and neither plain record; a Pixel 7a recovered
   both either way. Same record.
 
-## Unreleased — Swift batch binding candidate and cross-binding replay
+### Swift batch binding candidate and cross-binding replay
 
 - **`BatchPHY`, an experimental Swift binding to the C batch contract**, with a
   migration example in [docs/BATCH_PHY.md](docs/BATCH_PHY.md). It is a
@@ -326,7 +942,7 @@ that session that is still in open pull requests is not listed here.
   rejects a short payload; the C entry point still zero-pads. No scrambler
   has been built.
 
-## Unreleased — local gates run on the current toolchain; simulator plan
+### Local gates run on the current toolchain; simulator plan
 
 - **Swift Format advanced to 604.0.0.** The tree needed no reformatting under
   the new version.
@@ -345,7 +961,7 @@ that session that is still in open pull requests is not listed here.
 - Roadmap entry and a first plan for a measured-channel replay simulator.
   Nothing built.
 
-## Unreleased — research: live two-microphone link, ranging, speaker matrix
+### Research: live two-microphone link, ranging, speaker matrix
 
 - Live at 2.5 ft with the research receiver: combining the phone's two
   microphones carried 39.0 kbps Mac → Pixel (867 of 870 blocks, five runs);
@@ -360,7 +976,7 @@ that session that is still in open pull requests is not listed here.
 - Fixed the Android HIL `playrec_pcm` command, which rejected a static output
   track before its buffer was written and so never ran.
 
-## Unreleased — research: pilot timing fit and blind clock correction
+### Research: pilot timing fit and blind clock correction
 
 - Offline replay of the retained 2.5 ft captures found that the decoder's
   per-symbol pilot timing fit loses whole frames on wide, long symbols, in
@@ -373,7 +989,7 @@ that session that is still in open pull requests is not listed here.
 - The shipped decoder is unchanged in behaviour: its two pilot-fit call sites
   now go through a macro that defaults to the existing fit.
 
-## Unreleased — audit fixes: BPSK mapping, chirp search cost, Android X25519
+### Audit fixes: BPSK mapping, chirp search cost, Android X25519
 
 - Fixed the Python reference modem's BPSK mapping (`uint8` wraparound under
   NumPy 2 sent a 1 bit as +255). This was the whole of the "1-bit bins are
@@ -389,7 +1005,7 @@ that session that is still in open pull requests is not listed here.
   the config holds when the envelope is off. It now passes the RFC 7748
   vectors. The envelope remains an unreviewed, off-by-default prototype.
 
-## Unreleased — C3-03..05 reconstruction: versioned ABI, profile registry, batch contract
+### C3-03..05 reconstruction: versioned ABI, profile registry, batch contract
 
 - Reconstructed the rejected `c3-02-05-batch-demod` branch work fresh against
   the reviewed contracts ([docs/reviews/C3_03_05_RECONSTRUCTION.md](docs/reviews/C3_03_05_RECONSTRUCTION.md)):
@@ -402,7 +1018,7 @@ that session that is still in open pull requests is not listed here.
   classified `experimental` in the API inventory until the C3-05 review
   freezes the v1 layouts.
 
-## Unreleased — documentation and claim-boundary corrections
+### Documentation and claim-boundary corrections
 
 - Replaced the unqualified C-ABI stability claim with the actual boundary: a
   public 2.x API, a versioned receiver contract, and an active ABI migration.

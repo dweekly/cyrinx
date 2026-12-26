@@ -5,7 +5,7 @@ import XCTest
 
 final class CyrinxTests: XCTestCase {
     func testVersionMatchesRelease() {
-        XCTAssertEqual(Cyrinx.version, "2.0.0")
+        XCTAssertEqual(Cyrinx.version, "3.0.0-beta.1")
     }
 
     func testStatusHelpersExposeNamesAndDescriptions() {

@@ -1,7 +1,7 @@
 # cyrinx
 
 **Send data between devices with sound.** [cyrinx.org](https://cyrinx.org) ·
-[latest release, 2.0.0](https://github.com/dweekly/cyrinx/releases/tag/v2.0.0) ·
+[latest release, 3.0.0-beta.1](https://github.com/dweekly/cyrinx/releases/tag/v3.0.0-beta.1) ·
 [glossary](docs/GLOSSARY.md)
 
 Cyrinx lets a laptop and a phone pass data to each other using the speakers and microphones they
@@ -100,7 +100,7 @@ version for browsers or small chips, and its messaging is audible.
 
 ```swift
 // Package.swift
-.package(url: "https://github.com/dweekly/cyrinx.git", from: "2.0.0")
+.package(url: "https://github.com/dweekly/cyrinx.git", from: "3.0.0-beta.1")
 // target dependency: .product(name: "Cyrinx", package: "cyrinx")
 ```
 
