@@ -740,7 +740,7 @@ for await event in messenger.events {
       <ul class="dash-list">
         <li>Anyone in earshot can receive a message. Nothing is encrypted</li>
         <li>It connects to any device nearby that uses Cyrinx with the same settings, and nothing proves whose it is, so ask before you save anything</li>
-        <li>It is on the main branch, not in a release, and can change</li>
+        <li>It is in a test version, 3.0.0-beta.1, and can change</li>
         <li>On Android you build it from source: there is no package to download</li>
       </ul>
       <p class="start-link">
@@ -765,7 +765,7 @@ for await event in messenger.events {
       <pre tabindex="0" role="region" aria-label="Swift code: add the package"><code>dependencies: [
     .package(
         url: "https://github.com/dweekly/cyrinx.git",
-        from: "3.0.0-beta.1"
+        from: "2.0.0"
     )
 ],
 targets: [
@@ -897,15 +897,15 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
     <p class="eyebrow">Project status</p>
     <h2>What is released, and what is coming.</h2>
     <p>
-      Version 2.0 is the released library. Version 3.0 is meant to add
-      everything needed to send a message between two devices. It is not
-      released, and its code can still change.
+      Version 2.0 is the stable library. A test version of 3.0 adds
+      everything needed to send a message between two devices. Its code can
+      still change, and it has not been tried on an iPhone or in a second room.
     </p>
   </div>
 
   <div class="status-grid">
     <article>
-      <p class="status-kicker ready">Released in 2.0</p>
+      <p class="status-kicker ready">Stable since 2.0</p>
       <ul>
         <li>Encoding and decoding, in C and Swift</li>
         <li>Audible formats for a phone resting on a laptop</li>
@@ -915,7 +915,7 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
       </ul>
     </article>
     <article>
-      <p class="status-kicker research">In the source code, experimental</p>
+      <p class="status-kicker research">In the test version of 3.0, experimental</p>
       <ul>
         <li>Formats with longer gaps, for devices apart on a desk</li>
         <li>Continuous listening and sending on Mac and Android</li>

@@ -2,13 +2,19 @@
 
 Validated, backward-looking milestones — what was built, measured, and proven,
 by date. Forward-looking work lives in [ROADMAP.md](ROADMAP.md). The repository
-has public v1.0.0 and v2.0.0 releases; intervening research milestones remain
-date-labelled.
+has the public releases v1.0.0 and v2.0.0 and the test version v3.0.0-beta.1; the
+research milestones between them remain date-labelled.
 Detailed evidence for every claim is in the cited document and its reproduction
 commands or content hashes. Newer entries wait in [changelog.d](changelog.d/README.md),
 one file each, until a release collects them here.
 
 ## v3.0.0-beta.1 — 2026-12-26
+
+A test version. The [release notes](docs/releases/v3.0.0-beta.1.md) say what it does, what was measured and what is not
+known. In short: two devices find each other by sound alone, connect, and send messages both ways, and the sender
+learns whether each one was confirmed; `SoundMessenger` does this for an app, in Swift and Kotlin. It was tried with
+real sound between two Android phones in one garage. It has never run on an iPhone with real sound. Below is every change since
+2.0, roughly in the order made, so later entries can replace what earlier ones say.
 
 - **A frame with room to spare repeats its blocks.** A short message, or the last
   few pieces of a long one, used to be padded with filler. Now the pieces go out

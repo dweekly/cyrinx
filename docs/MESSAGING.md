@@ -7,8 +7,8 @@ microphone, finds a nearby device that also runs Cyrinx, connects by itself, and
 each message. You write no audio code and choose no signal formats.
 
 There is one for Swift and one for Kotlin, with the same calls, events and rules; the few differences are
-[listed below](#where-swift-and-kotlin-differ). Both are experimental: they are on `main` and not in a release
-or a package registry, and they can still change. They play real sound on a Mac and on Android 9 or newer.
+[listed below](#where-swift-and-kotlin-differ). Both are experimental: they are in the test version
+`3.0.0-beta.1`, not in a package registry, and they can still change. They play real sound on a Mac and on Android 9 or newer.
 **It has run with real sound once:** in 14 runs between two Android phones in a garage every message arrived and was
 confirmed ([times and a fault](research/message-library-garage-2026-12-25.md)). With a Mac it has only been
 run in simulation. The parts below it, the [live link](LIVE_LINK.md) and the audio code, have been tried with real

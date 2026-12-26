@@ -27,10 +27,14 @@ PLACES = (
     ("Sources/CCyrinx/cyrinx_version_internal.h", '#define CYRINX_VERSION_STR "{}"'),
     ("Tests/CyrinxTests/CyrinxTests.swift", 'XCTAssertEqual(Cyrinx.version, "{}")'),
     ("README.md", "[latest release, {}](https://github.com/dweekly/cyrinx/releases/tag/v{})"),
-    ("README.md", '.package(url: "https://github.com/dweekly/cyrinx.git", from: "{}")'),
     ("site/index.html", '"softwareVersion": "{}"'),
-    ("site/index.html", 'from: "{}"'),
     ("site/index.html", 'releases/tag/v{}">Release</a>'),
+    ("docs/ADD_TO_YOUR_APP.md", '.package(url: "https://github.com/dweekly/cyrinx.git", exact: "{}")'),
+)
+# The way to the stable codec: a test version, such as 3.0.0-beta.1, leaves it alone.
+STABLE = (
+    ("README.md", '.package(url: "https://github.com/dweekly/cyrinx.git", from: "{}")'),
+    ("site/index.html", 'from: "{}"'),
 )
 # Said of something that no release has yet, in the pages people read first. Only a person can rewrite it.
 FIRST_PAGES = ("README.md", "CHANGELOG.md", "site/index.html", "docs/ADD_TO_YOUR_APP.md", "docs/MESSAGING.md",
@@ -42,6 +46,10 @@ ONLY_BEFORE = re.compile(
 FIXTURE = "Tests/Fixtures/diag/bundle-v1.json"
 WAITING = re.compile(r"^## Unreleased(?: — )?(.*)$", re.M)
 HEADING = re.compile(r"^## ", re.M)
+
+
+def places(version):
+    return PLACES if "-" in version else PLACES + STABLE
 
 
 def pattern(text):
@@ -85,7 +93,7 @@ def collect(root, version, date):
         sys.exit(f"v{version} exists already, and a version is never used twice")
     files = entries(root)
     changed = {}
-    for name, text in PLACES:
+    for name, text in places(version):
         before = changed.get(name) or (root / name).read_text()
         changed[name], count = pattern(text).subn(lambda _, text=text: text.replace("{}", version), before)
         if count == 0:
@@ -107,7 +115,7 @@ def next_version(root):
 def check(root, version):
     """What is left to do, one line each."""
     left = []
-    for name, text in PLACES:
+    for name, text in places(version):
         found = pattern(text).findall((root / name).read_text())
         wrong = [each for each in found if each != text.replace("{}", version)]
         if wrong or not found:

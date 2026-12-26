@@ -1,7 +1,8 @@
 # cyrinx
 
 **Send data between devices with sound.** [cyrinx.org](https://cyrinx.org) ·
-[latest release, 3.0.0-beta.1](https://github.com/dweekly/cyrinx/releases/tag/v3.0.0-beta.1) ·
+[latest release, 3.0.0-beta.1](https://github.com/dweekly/cyrinx/releases/tag/v3.0.0-beta.1), a test version
+([2.0.0](https://github.com/dweekly/cyrinx/releases/tag/v2.0.0) is the last stable one) ·
 [glossary](docs/GLOSSARY.md)
 
 Cyrinx lets a laptop and a phone pass data to each other using the speakers and microphones they
@@ -16,8 +17,8 @@ finished file-transfer product.
 
 | Situation | What was measured | Where the code is |
 |---|---|---|
-| Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. This is a benchmark, not what to expect across a desk. | Released in 2.0 |
-| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. Those attempts used long control sounds. **With the short ones that are now the default, texts take seconds:** see below. | On `main`, experimental, not released |
+| Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. This is a benchmark, not what to expect across a desk. | In every release since 2.0 |
+| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. Those attempts used long control sounds. **With the short ones that are now the default, texts take seconds:** see below. | In the test version 3.0.0-beta.1, experimental |
 
 **How long does a message take?** Between two phones lying still in one garage, both at full volume, all 176 messages of a
 trial on 2026-12-25 were [confirmed, and none was sent twice](docs/research/garage-quick-turns-2026-12-25.md). On a
@@ -100,7 +101,7 @@ version for browsers or small chips, and its messaging is audible.
 
 ```swift
 // Package.swift
-.package(url: "https://github.com/dweekly/cyrinx.git", from: "3.0.0-beta.1")
+.package(url: "https://github.com/dweekly/cyrinx.git", from: "2.0.0")
 // target dependency: .product(name: "Cyrinx", package: "cyrinx")
 ```
 
@@ -126,7 +127,8 @@ Two things that catch people out:
 - `BulkPHY()` uses a conservative setting meant for touching distance. It is not the 65.9 kbps
   setting, and it recovered nothing across a desk.
 
-Newer code on `main`, all experimental and not in 2.0:
+New in the test version, all experimental. Its interfaces and sounds can still change, so name it with
+`exact:` if you build on these:
 
 - [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including eight
   for devices apart on a desk.

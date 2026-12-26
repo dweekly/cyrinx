@@ -26,8 +26,8 @@ The commands say `3.0.0`; write your number, without a `v` where there is none h
    on a throwaway copy and uses it from outside: on a Mac, for iPhone, on Linux, and in an Android app made from
    [the app guide](ADD_TO_YOUR_APP.md). Its summary lists what step 2 leaves to a person.
 2. **Prepare, in one pull request.** Leave it open until everything else is ready.
-   - `python3 scripts/release/prepare.py collect 3.0.0` sets the version in the C core, its test, the README
-     and the website, and moves the files of `changelog.d` into `CHANGELOG.md`. Run it again when more arrive.
+   - `python3 scripts/release/prepare.py collect 3.0.0` sets the version in the C core, its test, the README,
+     the app guide and the website, and moves the files of `changelog.d` into `CHANGELOG.md`. Run it again when more arrive.
    - `CYRINX_DIAG_WRITE_FIXTURES=1 swift test --filter exportMatchesTheCommittedFixture` writes the stored
      diagnostic file anew: it names the version, and a test compares it. On Linux, first run
      `swift build --product cyrinxPackageTests` and add `--skip-build`.
