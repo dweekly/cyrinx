@@ -39,7 +39,9 @@
 }
 
 :root {
+  color-scheme: light dark;
   --paper: #f7f5ef;
+  --tint: #f0ede5;
   --paper-warm: #eeebe2;
   --card: #fffefa;
   --ink: #191624;
@@ -53,12 +55,42 @@
   --line: #d8d3c8;
   --dark: #17131f;
   --dark-soft: #bcb5c7;
+  --button: var(--ink);
+  --button-text: white;
+  --panel: var(--ink);
+  --glow: rgba(91, 33, 182, 0.13);
+  --row: rgba(232, 137, 12, 0.12);
   --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
   --body: "IBM Plex Sans", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
   --content: 74rem;
   --measure: 46rem;
   --gutter: clamp(1.25rem, 5vw, 4rem);
+}
+
+/* The same page for a device set to dark. Every colour that changes is named
+   here, so nothing below needs its own dark rule. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #15121c;
+    --paper-warm: #221d2c;
+    --tint: #1b1724;
+    --card: #211c2b;
+    --ink: #f1edf6;
+    --ink-soft: #b9b1c5;
+    --violet: #bda0f5;
+    --violet-dark: #d8c6fb;
+    --violet-wash: #33284a;
+    --amber: #f0a441;
+    --green: #79d3a5;
+    --red: #f0928a;
+    --line: #3c3547;
+    --dark: #0c0a11;
+    --button-text: #15121c;
+    --panel: #241d33;
+    --glow: rgba(189, 160, 245, 0.13);
+    --row: rgba(240, 164, 65, 0.14);
+  }
 }
 
 * {
@@ -107,13 +139,13 @@ a:hover {
   left: 1rem;
   top: -5rem;
   padding: 0.65rem 0.9rem;
-  background: var(--ink);
-  color: white;
+  background: var(--button);
+  color: var(--button-text);
 }
 
 .skip-link:focus {
   top: 1rem;
-  color: white;
+  color: var(--button-text);
 }
 
 .topbar {
@@ -175,7 +207,7 @@ a:hover {
   right: 0;
   width: min(48vw, 43rem);
   height: 36rem;
-  background: radial-gradient(closest-side, rgba(91, 33, 182, 0.13), transparent);
+  background: radial-gradient(closest-side, var(--glow), transparent);
   content: "";
   pointer-events: none;
 }
@@ -253,13 +285,13 @@ p {
 }
 
 .button-primary {
-  background: var(--ink);
-  color: white;
+  background: var(--button);
+  color: var(--button-text);
 }
 
 .button-primary:hover {
   background: var(--violet-dark);
-  color: white;
+  color: var(--button-text);
 }
 
 .button-secondary {
@@ -542,7 +574,7 @@ p {
 }
 
 .comparison .cyrinx-row {
-  background: linear-gradient(90deg, rgba(232, 137, 12, 0.12), transparent 82%);
+  background: linear-gradient(90deg, var(--row), transparent 82%);
 }
 
 .same-bench {
@@ -553,7 +585,7 @@ p {
   align-items: center;
   padding: clamp(1.6rem, 4vw, 2.5rem);
   border-radius: 0.5rem;
-  background: var(--ink);
+  background: var(--panel);
   color: white;
 }
 
@@ -634,7 +666,7 @@ p {
 .section-tint::before {
   top: 0;
   height: 100%;
-  background: #f0ede5;
+  background: var(--tint);
 }
 
 .signal-figure {
@@ -653,8 +685,10 @@ p {
   margin: 0 auto;
 }
 
+/* The words and black lines take the colour of the text around them, so a
+   browser add-on that recolours the page's text recolours the drawing too. */
 .signal-figure text {
-  fill: var(--ink);
+  fill: currentColor;
   font-family: var(--body);
   font-size: 14px;
 }
@@ -665,7 +699,7 @@ p {
 }
 
 .signal-figure .s {
-  fill: var(--ink-soft);
+  fill-opacity: 0.75;
   font-size: 13px;
 }
 
