@@ -685,8 +685,8 @@ p {
   margin: 0 auto;
 }
 
-/* The words and black lines take the colour of the text around them, so a
-   browser add-on that recolours the page's text recolours the drawing too. */
+/* The words and black lines take the colour of the text around them, so that
+   they also follow a browser add-on that recolours the page's text. */
 .signal-figure text {
   fill: currentColor;
   font-family: var(--body);
@@ -699,7 +699,7 @@ p {
 }
 
 .signal-figure .s {
-  fill-opacity: 0.75;
+  fill-opacity: 0.66;
   font-size: 13px;
 }
 
