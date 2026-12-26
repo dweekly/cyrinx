@@ -27,21 +27,30 @@ PLACES = (
     ("Sources/CCyrinx/cyrinx_version_internal.h", '#define CYRINX_VERSION_STR "{}"'),
     ("Tests/CyrinxTests/CyrinxTests.swift", 'XCTAssertEqual(Cyrinx.version, "{}")'),
     ("README.md", "[latest release, {}](https://github.com/dweekly/cyrinx/releases/tag/v{})"),
-    ("README.md", '.package(url: "https://github.com/dweekly/cyrinx.git", from: "{}")'),
     ("site/index.html", '"softwareVersion": "{}"'),
-    ("site/index.html", 'from: "{}"'),
     ("site/index.html", 'releases/tag/v{}">Release</a>'),
+    ("docs/ADD_TO_YOUR_APP.md", '.package(url: "https://github.com/dweekly/cyrinx.git", exact: "{}")'),
+)
+# The way to the stable codec: a test version, such as 3.0.0-beta.1, leaves it alone.
+STABLE = (
+    ("README.md", '.package(url: "https://github.com/dweekly/cyrinx.git", from: "{}")'),
+    ("site/index.html", 'from: "{}"'),
 )
 # Said of something that no release has yet, in the pages people read first. Only a person can rewrite it.
 FIRST_PAGES = ("README.md", "CHANGELOG.md", "site/index.html", "docs/ADD_TO_YOUR_APP.md", "docs/MESSAGING.md",
-               "docs/LIVE_LINK.md", "docs/BATCH_PHY.md", "docs/APPLE_AUDIO.md", "docs/ANDROID_AUDIO.md")
+               "docs/RELEASE_3.0.md", "docs/LIVE_LINK.md", "docs/BATCH_PHY.md", "docs/APPLE_AUDIO.md", "docs/ANDROID_AUDIO.md")
 ONLY_BEFORE = re.compile(
     r"not (?:yet )?(?:in (?:a|any) release|released|in (?:version )?\d\.\d)|on `main`, not"
     r'|branch:? (?:`main`|"main")|Released in \d|Version \S+ is the released library|and v2\S+ releases;')
+TEST_VERSION = re.compile(r"\d+\.\d+\.\d+-[A-Za-z]+\.\d+")  # one that an earlier test version left behind
 # A test compares this file with what the library writes, its version included.
 FIXTURE = "Tests/Fixtures/diag/bundle-v1.json"
 WAITING = re.compile(r"^## Unreleased(?: — )?(.*)$", re.M)
 HEADING = re.compile(r"^## ", re.M)
+
+
+def places(version):
+    return PLACES if "-" in version else PLACES + STABLE
 
 
 def pattern(text):
@@ -85,7 +94,7 @@ def collect(root, version, date):
         sys.exit(f"v{version} exists already, and a version is never used twice")
     files = entries(root)
     changed = {}
-    for name, text in PLACES:
+    for name, text in places(version):
         before = changed.get(name) or (root / name).read_text()
         changed[name], count = pattern(text).subn(lambda _, text=text: text.replace("{}", version), before)
         if count == 0:
@@ -107,7 +116,7 @@ def next_version(root):
 def check(root, version):
     """What is left to do, one line each."""
     left = []
-    for name, text in PLACES:
+    for name, text in places(version):
         found = pattern(text).findall((root / name).read_text())
         wrong = [each for each in found if each != text.replace("{}", version)]
         if wrong or not found:
@@ -117,7 +126,10 @@ def check(root, version):
         if name == "CHANGELOG.md":
             page = page[:HEADING.search(page).start()]
         # A phrase can be broken over two lines.
-        for found in ONLY_BEFORE.finditer(re.sub(r"\s", " ", page)):
+        page_text = re.sub(r"\s", " ", page)
+        others = (found for found in TEST_VERSION.finditer(page_text) if found[0] != version)
+        preview = [] if "-" in version else re.finditer(r"test version", page_text)
+        for found in (*ONLY_BEFORE.finditer(page_text), *others, *preview):
             line = page.count("\n", 0, found.start()) + 1
             left.append(f"{name}:{line}: still true after the release? {found[0]}")
     if f'"library_version":"{version}"' not in (root / FIXTURE).read_text():

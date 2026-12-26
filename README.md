@@ -1,7 +1,8 @@
 # cyrinx
 
 **Send data between devices with sound.** [cyrinx.org](https://cyrinx.org) ·
-[latest release, 2.0.0](https://github.com/dweekly/cyrinx/releases/tag/v2.0.0) ·
+[latest release, 3.0.0-beta.1](https://github.com/dweekly/cyrinx/releases/tag/v3.0.0-beta.1), a test version
+([2.0.0](https://github.com/dweekly/cyrinx/releases/tag/v2.0.0) is the last stable one) ·
 [glossary](docs/GLOSSARY.md)
 
 Cyrinx lets a laptop and a phone pass data to each other using the speakers and microphones they
@@ -16,8 +17,8 @@ finished file-transfer product.
 
 | Situation | What was measured | Where the code is |
 |---|---|---|
-| Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. This is a benchmark, not what to expect across a desk. | Released in 2.0 |
-| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. Those attempts used long control sounds. **With the short ones that are now the default, texts take seconds:** see below. | On `main`, experimental, not released |
+| Phone resting on the laptop, one way | **65.9 kbps** (about 8 kilobytes a second) from a MacBook Pro to a Pixel 7a, with 98.5% of blocks recovered. The phone recorded; the laptop decoded afterwards. This is a benchmark, not what to expect across a desk. | In every release since 2.0 |
+| Devices roughly 20 to 65 cm apart on a desk (estimated by sound), both ways | Two idle devices found each other and swapped a short text with receipts within 90 seconds in **23 of 30 attempts** (a Mac, a Pixel 7a and a Moto G, in pairs). A repeat series stopped early, after 3 passes and one attempt that was cut off. Half the receipts took longer than about 70 seconds. The two phones needed one setting changed by hand; with that fixed they passed 7 of 8 on 2026-12-24. Each device decoded for itself. Those attempts used long control sounds. **With the short ones that are now the default, texts take seconds:** see below. | In the test version 3.0.0-beta.1, experimental |
 
 **How long does a message take?** Between two phones lying still in one garage, both at full volume, all 176 messages of a
 trial on 2026-12-25 were [confirmed, and none was sent twice](docs/research/garage-quick-turns-2026-12-25.md). On a
@@ -87,7 +88,7 @@ version for browsers or small chips, and its messaging is audible.
 |---|---|
 | Send messages between devices from your own app | [ADD_TO_YOUR_APP.md](docs/ADD_TO_YOUR_APP.md), step by step, then [MESSAGING.md](docs/MESSAGING.md) for the whole library |
 | Encode and decode bytes in a Swift app | [Using the library](#using-the-library-swiftpm), then [BATCH_PHY.md](docs/BATCH_PHY.md) |
-| Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) on `main`, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
+| Use the codec from C | [`cyrinx_batch.h`](Sources/CCyrinx/include/cyrinx/cyrinx_batch.h) in the test version, or [`cyrinx_bulk.h`](Sources/CCyrinx/include/cyrinx/cyrinx_bulk.h) in 2.0. The C interface can still change: [what is kept](docs/API_INVENTORY.md), [the rules](docs/adr/0001-canonical-ownership-and-versioning.md) |
 | Try two devices talking to each other | [LIVE_LINK.md](docs/LIVE_LINK.md) and its silent `--dry-run` |
 | See a sample app | [The chat sample](Apps/Chat/README.md) for Mac, iOS (tried in Apple's simulator only) and Android |
 | Try the Android chat app without building it | [How to install the test build](Apps/Chat/LIVE.md#running-it). The download needs a GitHub sign-in. The app has a silent demo. To chat by sound, the other device can be a second Android phone with a build of the same age, or a Mac running this repository's chat app. An experiment: the test build itself has only been tried on an emulator without sound |
@@ -126,7 +127,8 @@ Two things that catch people out:
 - `BulkPHY()` uses a conservative setting meant for touching distance. It is not the 65.9 kbps
   setting, and it recovered nothing across a desk.
 
-Newer code on `main`, all experimental and not in 2.0:
+New in the test version, all experimental. Its interfaces and sounds can still change, so name it with
+`exact:` if you build on these:
 
 - [`BatchPHY`](docs/BATCH_PHY.md): the same job with named settings, called profiles, including eight
   for devices apart on a desk.

@@ -6,7 +6,7 @@ This guide shows how to let two copies of your app find each other and swap shor
 card, using only their speakers and microphones. A small library, `SoundMessenger`, does the work on a Mac and
 on Android. You can run it silently first, without a second device.
 
-It is a preview. The library is on `main`, not in a release, and can still change. On 2026-12-25 it ran with
+It is a preview. The library is in the test version `3.0.0-beta.1` and can still change. On 2026-12-25 it ran with
 real sound for the first time: a small app made from an earlier version of this guide [swapped cards between
 two Android phones](research/message-library-garage-2026-12-25.md) in one garage. All 6 swaps
 worked, and so did 8 runs with other messages. Nobody has tried it on a Mac with real sound, in another room, or with phones that move. The parts below it have
@@ -20,7 +20,7 @@ Where a number here is simulated, it says so.
 |---|---|
 | Mac, macOS 13 or newer | Finding a device, connecting, messages and receipts. With real sound, the parts below the library did this with an older, slower control sound |
 | Android 9 or newer | The same, by building this repository's libraries with your app. Tried with real sound between a Pixel 7a (Android 17) and a Moto G (Android 16) |
-| iPhone, iOS 17 or newer | Turning bytes into sound samples and back. Code for playing, recording, connecting and receipts is on `main`, but it has only run in simulation, never on an iPhone |
+| iPhone, iOS 17 or newer | Turning bytes into sound samples and back. Code for playing, recording, connecting and receipts is there, but it has only run in simulation, never on an iPhone |
 | Another system with a C11 compiler, threads and lock-free 32- and 64-bit atomics | The same C code, if you supply the playing and recording |
 
 A Mac can talk to an Android phone, and two Android phones can talk to each other. Two Macs can in simulation,
@@ -49,7 +49,7 @@ second person's tap. Once connected, a short text took about 3 seconds, and 5,00
 On a Mac with Swift 6:
 
 ```sh
-git clone https://github.com/dweekly/cyrinx.git && cd cyrinx
+git clone --branch v3.0.0-beta.1 https://github.com/dweekly/cyrinx.git && cd cyrinx
 swift run -c release cyrinx-example-add-to-your-app
 ```
 
@@ -74,11 +74,11 @@ takes](#how-long-a-message-takes) has the times of an Android app that did the s
 [`main.swift`](../Examples/AddToYourApp/main.swift) is the whole program that you just ran, in about 120
 lines.
 
-**1. Add the package.** You need Swift 6 and macOS 13 or newer. The library is not in version 2.0, so point at
-`main`. For anything you ship, use a commit that you have tested instead of the branch.
+**1. Add the package.** You need Swift 6 and macOS 13 or newer. The library came after version 2.0, so
+ask for the test version by its exact number. The next one may change calls or sounds.
 
 In Xcode, choose File, then Add Package Dependencies, enter `https://github.com/dweekly/cyrinx.git`, choose
-the branch `main`, and add `CyrinxMessaging` to your app. In a `Package.swift`:
+Exact Version, `3.0.0-beta.1`, and add `CyrinxMessaging` to your app. In a `Package.swift`:
 
 ```swift
 // swift-tools-version: 6.0
@@ -88,7 +88,7 @@ let package = Package(
     name: "MyApp",
     platforms: [.macOS(.v13)],  // without this line it does not build
     dependencies: [
-        .package(url: "https://github.com/dweekly/cyrinx.git", branch: "main")
+        .package(url: "https://github.com/dweekly/cyrinx.git", exact: "3.0.0-beta.1")
     ],
     targets: [
         .executableTarget(
@@ -220,7 +220,10 @@ Manager, and Java 17 or 21.
 
 ```sh
 git submodule add https://github.com/dweekly/cyrinx.git third_party/cyrinx
+git -C third_party/cyrinx checkout v3.0.0-beta.1
 ```
+
+Use the same version on both devices: others may not understand each other.
 
 Then include its two libraries. These are the complete files of a small new app. This repository's checks build that
 app from this page. In an app that you already have, add the lines that name `cyrinx` to your own files, and the
@@ -563,8 +566,9 @@ unchanged, and was confirmed ([every run](research/message-library-garage-2026-1
 | 5,000 bytes, the same | 13.1 to 26.9 | 7.9 to 8.0 |
 | 20,000 bytes, the same, 1 run each | 47.3 | 11.7 |
 
-The two slowest messages of 5,000 bytes, 26.5 and 26.9 seconds, came when the Moto had connected first. The
-cause is being looked into. The chat app, with an older build, was slow in the same way when a first long
+The two slowest messages of 5,000 bytes, 26.5 and 26.9 seconds, came when the Moto had connected first. A
+likely cause [was fixed afterwards](https://github.com/dweekly/cyrinx/pull/387), but the library has not been timed
+again. The chat app, with an older build, was slow in the same way when a first long
 sound did not come; these runs kept no record of single sounds.
 
 **Earlier, with the parts below the library.** More messages were timed the same day [in a test of the live
@@ -700,10 +704,11 @@ The codec is in version 2.0 for iOS 17 and newer: it turns bytes into sound samp
 bytes. An earlier Swift version of the decoder was [measured on an iPhone](IOS_HIL.md); the released one has
 not been. If you use the codec alone, your app must play and record the sound, find the other device and send
 again what was lost. Start with [Using the library](../README.md#using-the-library-swiftpm). For devices apart
-on a desk use [`BatchPHY`](BATCH_PHY.md#desk-profiles) from `main`.
+on a desk use [`BatchPHY`](BATCH_PHY.md#desk-profiles), which is new in the test version: ask for
+`exact: "3.0.0-beta.1"`.
 
 `SoundMessenger` compiles for an iPhone, but `start` throws `notSupportedHere`. Code that plays, records and
-connects on an iPhone is on `main`, below the library, and has never run on one. In Apple's simulator, two
+connects on an iPhone is there, below the library, and has never run on one. In Apple's simulator, two
 copies of the chat app connected and confirmed texts through [a silent virtual sound
 device](../Apps/Chat/LIVE.md), with no air in between. So treat it as something to try, not to ship. Even `LiveLinkAudioIO.plan` takes over your app's audio settings and can
 stop other apps' sound: [what it changes and what your app must do](APPLE_AUDIO.md#ios).

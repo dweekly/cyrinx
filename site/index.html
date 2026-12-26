@@ -37,7 +37,7 @@
       "@type": "SoftwareSourceCode",
       "@id": "https://cyrinx.org/#code",
       "name": "Cyrinx",
-      "softwareVersion": "2.0.0",
+      "softwareVersion": "3.0.0-beta.1",
       "codeRepository": "https://github.com/dweekly/cyrinx",
       "programmingLanguage": ["C", "Swift"],
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
@@ -759,14 +759,14 @@ for await event in messenger.events {
         <li>
           A message of 5,000 bytes, the size of a small picture, took 8 seconds to
           be confirmed from one of those phones, and 13 to 27 from the other. We
-          are still looking into why the slowest took so long.
+          have since fixed a likely cause of the slowest ones, but haven't timed them again.
         </li>
       </ul>
       <h3>Before you ship it</h3>
       <ul class="dash-list">
         <li>Anyone in earshot can receive a message. Nothing is encrypted</li>
         <li>It connects to any nearby device that uses Cyrinx with the same settings. Nothing proves whose device it is, so ask before you save anything</li>
-        <li>It is on the main branch and not in a release, so it can change</li>
+        <li>It is in a test version, 3.0.0-beta.1, so it can change</li>
         <li>On Android you build it from source. There is no package to download</li>
       </ul>
       <p class="start-link">
@@ -924,15 +924,16 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
     <p class="eyebrow">Project status</p>
     <h2>What is released and what is coming</h2>
     <p>
-      Version 2.0 is the released library. Version 3.0 is meant to add everything
-      you need to send a message between two devices. It isn't released, and its
-      code can still change.
+      Version 2.0 is the stable library. You can already try 3.0 as a test version,
+      3.0.0-beta.1, which adds everything you need to send a message between two
+      devices. Its code can still change, and nobody has tried it on an iPhone or
+      in a second room.
     </p>
   </div>
 
   <div class="status-grid">
     <article>
-      <p class="status-kicker ready">Released in 2.0</p>
+      <p class="status-kicker ready">Stable since 2.0</p>
       <ul>
         <li>Encoding and decoding, in C and Swift</li>
         <li>Audible formats for a phone resting on a laptop</li>
@@ -942,7 +943,7 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
       </ul>
     </article>
     <article>
-      <p class="status-kicker research">In the source code, experimental</p>
+      <p class="status-kicker research">In the test version of 3.0, experimental</p>
       <ul>
         <li>Formats with longer gaps, for devices apart on a desk</li>
         <li>Continuous listening and sending on Mac and Android</li>
@@ -1004,7 +1005,7 @@ func receive(_ mic0: [Float], _ mic1: [Float]) -> Data? {
   <p>© 2026 Primatech Paper Co LLC · Apache-2.0 · Cyrinx is a research prototype.</p>
   <nav aria-label="Footer navigation">
     <a href="https://github.com/dweekly/cyrinx">Source</a>
-    <a href="https://github.com/dweekly/cyrinx/releases/tag/v2.0.0">Release</a>
+    <a href="https://github.com/dweekly/cyrinx/releases/tag/v3.0.0-beta.1">Release</a>
     <a href="/cyrinx-2-goodput.pdf">Paper</a>
   </nav>
 </footer>

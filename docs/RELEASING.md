@@ -26,8 +26,8 @@ The commands say `3.0.0`; write your number, without a `v` where there is none h
    on a throwaway copy and uses it from outside: on a Mac, for iPhone, on Linux, and in an Android app made from
    [the app guide](ADD_TO_YOUR_APP.md). Its summary lists what step 2 leaves to a person.
 2. **Prepare, in one pull request.** Leave it open until everything else is ready.
-   - `python3 scripts/release/prepare.py collect 3.0.0` sets the version in the C core, its test, the README
-     and the website, and moves the files of `changelog.d` into `CHANGELOG.md`. Run it again when more arrive.
+   - `python3 scripts/release/prepare.py collect 3.0.0` sets the version in the C core, its test, the README,
+     the app guide and the website, and moves the files of `changelog.d` into `CHANGELOG.md`. Run it again when more arrive.
    - `CYRINX_DIAG_WRITE_FIXTURES=1 swift test --filter exportMatchesTheCommittedFixture` writes the stored
      diagnostic file anew: it names the version, and a test compares it. On Linux, first run
      `swift build --product cyrinxPackageTests` and add `--skip-build`.
@@ -55,8 +55,8 @@ The commands say `3.0.0`; write your number, without a `v` where there is none h
 6. **Try it from outside,** before telling anyone: a new Swift project with
    `.package(url: "https://github.com/dweekly/cyrinx.git", exact: "3.0.0")` builds, and so does the
    guide's Android app with the repository at the tag.
-7. **Make the GitHub release.** `--prerelease` leaves the previous one marked as the latest; the README's "latest
-   release" must then say so.
+7. **Make the GitHub release.** `--prerelease` is for a test version and leaves the previous one
+   marked as the latest; the README must then say so. Leave it out for a full release.
 
    ```sh
    gh release create v3.0.0 --verify-tag --prerelease --notes-file docs/releases/v3.0.0.md \
