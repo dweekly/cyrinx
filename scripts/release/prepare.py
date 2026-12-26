@@ -125,7 +125,9 @@ def check(root, version):
         if name == "CHANGELOG.md":
             page = page[:HEADING.search(page).start()]
         # A phrase can be broken over two lines.
-        for found in ONLY_BEFORE.finditer(re.sub(r"\s", " ", page)):
+        page_text = re.sub(r"\s", " ", page)
+        preview = [] if "-" in version else re.finditer(r"test version", page_text)
+        for found in (*ONLY_BEFORE.finditer(page_text), *preview):
             line = page.count("\n", 0, found.start()) + 1
             left.append(f"{name}:{line}: still true after the release? {found[0]}")
     if f'"library_version":"{version}"' not in (root / FIXTURE).read_text():
