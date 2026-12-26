@@ -928,7 +928,7 @@ cyrinx_abi_status_t session_handle_send(cyrinx_session_engine_t *session,
     memset(bytes, 0, session->max_message_bytes);
     memcpy(bytes, input->data, length);
     msg->outbound_used[slot] = true;
-    session->conn.replies_missed = 0; /* it does say something */
+    memset(session->conn.replies_missed, 0, sizeof(session->conn.replies_missed)); /* it does say something */
     transfer->direction = CYRINX_SESSION_DIRECTION_OUTBOUND;
     transfer->flags = input->arg1;
     transfer->length = length;
