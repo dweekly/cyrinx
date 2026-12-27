@@ -336,6 +336,10 @@ fresh starts with a text each way all met January's rule (below): both texts con
 eight more runs both phones sent a text on connecting and one then sent a card and the small picture: all 32 messages arrived
 once, texts confirmed after 3.2 to 3.5 s, cards 3.1 to 3.2, pictures 6.8 to 6.9. None of the 36 first texts was a turn late. Two runs took 19 to 24 s
 to connect, because neither phone heard the first five sounds. One goodbye of 18 was not heard, and that phone showed "connected" for about 23 s more, until the run ended.
+The slow connections were bad luck, not a
+fault: in the 137 kept garage runs, 418 of 419 calls that overlapped nothing were heard once both apps ran. In 26 runs both phones called within
+about 0.7 s of each other before connecting, and then almost always neither heard the other; each time costs about 4.6 s, and it happened twice in both slow runs. Two
+phones calling at random moments, 2 to 8 s after their last call, collide about that often (simulated 4,000 times).
 The two texts never competed: the phone that opens the connection is connected about 2 s earlier, and the other sends when that first text
 arrives. Two people pressing send at the same moment later on was not tried.
 
